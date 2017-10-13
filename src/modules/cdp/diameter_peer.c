@@ -426,5 +426,5 @@ void diameter_peer_destroy()
 	shm_free(handlers);
 
 	free_dp_config(config);
-	LM_CRIT("Bye Bye from C Diameter Peer test\n");
+	LM_DBG("Diameter peer succesfully destroyed\n");
 }
