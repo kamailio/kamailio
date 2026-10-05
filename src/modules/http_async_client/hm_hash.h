@@ -110,12 +110,8 @@ typedef struct http_m_cell
 	struct http_m_global *global;
 
 	CURL *easy;
-	curl_socket_t sockfd;
 	int action;
 	http_m_params_t params;
-
-	struct event *ev;
-	int evset;
 
 	char *url;
 	char error[CURL_ERROR_SIZE];

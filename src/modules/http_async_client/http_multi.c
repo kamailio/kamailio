@@ -83,81 +83,16 @@ void timer_cb(int fd, short kind, void *userp)
 /* Called by libevent when we get action on a multi socket */
 void event_cb(int fd, short kind, void *userp)
 {
-	struct http_m_global *g;
+	struct http_m_global *g = (struct http_m_global *)userp;
 	CURLMcode rc;
-	CURL *easy = (CURL *)userp;
-	struct http_m_cell *cell;
-
-	cell = http_m_cell_lookup(easy);
-	if(cell == NULL) {
-		LM_INFO("Cell for handler %p not found in table\n", easy);
-		return;
-	}
-
-	g = cell->global;
+	char error[CURL_ERROR_SIZE];
 	int action = (kind & EV_READ ? CURL_CSELECT_IN : 0)
 				 | (kind & EV_WRITE ? CURL_CSELECT_OUT : 0);
 
 	LM_DBG("activity %d on socket %d: action %d\n", kind, fd, action);
-	if(kind == EV_TIMEOUT) {
-		LM_DBG("handle %p timeout on socket %d (cell=%p, param=%p)\n",
-				cell->easy, fd, cell, cell->param);
-		update_stat(timeouts, 1);
-		const char *error = "TIMEOUT";
-
-		strcpy(cell->error, error);
-
-		reply_error(cell);
-
-		easy = cell->easy;
-		/* we are going to remove the cell and the handle here:
-		   pass NULL as sockptr */
-		curl_multi_assign(g->multi, cell->sockfd, NULL);
-
-		LM_DBG("cleaning up cell %p\n", cell);
-		if(cell->evset && cell->ev) {
-			LM_DBG("freeing event %p\n", cell->ev);
-			event_del(cell->ev);
-			event_free(cell->ev);
-			cell->ev = NULL;
-			cell->evset = 0;
-		}
-		unlink_http_m_cell(cell);
-		free_http_m_cell(cell);
-
-		LM_DBG("removing handle %p\n", easy);
-		curl_multi_remove_handle(g->multi, easy);
-		curl_easy_cleanup(easy);
-		rc = curl_multi_socket_action(
-				g->multi, CURL_SOCKET_TIMEOUT, 0, &g->still_running);
-
-	} else {
-		LM_DBG("performing action %d on socket %d\n", action, fd);
-		rc = curl_multi_socket_action(g->multi, fd, action, &g->still_running);
-		LM_DBG("action %d on socket %d performed\n", action, fd);
-
-		if(rc == CURLM_CALL_MULTI_PERFORM) {
-			LM_DBG("received CURLM_CALL_MULTI_PERFORM, performing action "
-				   "again\n");
-			rc = curl_multi_socket_action(
-					g->multi, fd, action, &g->still_running);
-		}
-		if(check_mcode(rc, cell->error) < 0) {
-			LM_ERR("error: %s\n", cell->error);
-			reply_error(cell);
-			curl_multi_remove_handle(g->multi, easy);
-			curl_easy_cleanup(easy);
-			/* sock_cb with CURL_POLL_REMOVE (triggered by remove_handle above)
-			 * may have already freed cell->ev; guard before freeing here */
-			if(cell->evset && cell->ev) {
-				event_del(cell->ev);
-				event_free(cell->ev);
-				cell->ev = NULL;
-				cell->evset = 0;
-			}
-			unlink_http_m_cell(cell);
-			free_http_m_cell(cell);
-		}
+	rc = curl_multi_socket_action(g->multi, fd, action, &g->still_running);
+	if(check_mcode(rc, error) < 0) {
+		LM_ERR("curl_multi_socket_action error on socket %d: %s\n", fd, error);
 	}
 
 	/* the timer is owned by libcurl (multi_timer_cb): it may still be
@@ -166,30 +101,10 @@ void event_cb(int fd, short kind, void *userp)
 	check_multi_info(g);
 }
 
-/* Called by libevent for a socket that libcurl reported for an easy handle
- * without a cell: an internal handle, e.g. the one closing connections that
- * left the pool */
-static void internal_event_cb(int fd, short kind, void *userp)
-{
-	struct http_m_global *g = (struct http_m_global *)userp;
-	CURLMcode rc;
-	char error[CURL_ERROR_SIZE];
-	int action = (kind & EV_READ ? CURL_CSELECT_IN : 0)
-				 | (kind & EV_WRITE ? CURL_CSELECT_OUT : 0);
-
-	LM_DBG("activity %d on internal socket %d\n", kind, fd);
-	rc = curl_multi_socket_action(g->multi, fd, action, &g->still_running);
-	if(check_mcode(rc, error) < 0) {
-		LM_ERR("curl_multi_socket_action error on internal socket %d: %s\n", fd,
-				error);
-	}
-	check_multi_info(g);
-}
-
-static void free_internal_sock(
+static void free_sock_event(
 		struct http_m_global *g, curl_socket_t s, struct event *ev)
 {
-	LM_DBG("freeing event %p of internal socket %d\n", ev, s);
+	LM_DBG("freeing event %p of socket %d\n", ev, s);
 	event_del(ev);
 	event_free(ev);
 	curl_multi_assign(g->multi, s, NULL);
@@ -200,74 +115,64 @@ int sock_cb(CURL *e, curl_socket_t s, int what, void *cbp, void *sockp)
 {
 	struct http_m_cell *cell;
 	struct http_m_global *g = (struct http_m_global *)cbp;
-	/* only sockets watched for internal handles get a socketp */
-	struct event *iev = (struct event *)sockp;
+	struct event *ev = (struct event *)sockp;
 	const char *whatstr[] = {"none", "IN", "OUT", "INOUT", "REMOVE"};
 	short kind;
 
-	cell = http_m_cell_lookup(e);
-
 	LM_DBG("socket callback: s=%d e=%p what=%s\n", s, e, whatstr[what]);
 	if(what == CURL_POLL_REMOVE) {
-		/* if cell is NULL the handle has been removed by the event callback for timeout */
-		if(cell) {
-			if(cell->evset && cell->ev) {
-				LM_DBG("freeing event %p\n", cell->ev);
-				event_del(cell->ev);
-				event_free(cell->ev);
-				cell->ev = NULL;
-				cell->evset = 0;
-			}
-		} else if(!iev) {
-			LM_DBG("REMOVE action without cell, handler timed out.\n");
-		}
-		if(iev)
-			free_internal_sock(g, s, iev);
-	} else {
-		if(!cell) {
-			/* libcurl may report sockets of internal easy handles (e.g. a
-			 * connection being shut down after leaving the pool); they must
-			 * be watched as well, or they are never closed */
-			LM_DBG("watching internal socket %d: %s\n", s, whatstr[what]);
-			kind = (what & CURL_POLL_IN ? EV_READ : 0)
-				   | (what & CURL_POLL_OUT ? EV_WRITE : 0) | EV_PERSIST;
-			if(iev) {
-				event_del(iev);
-				if(event_assign(iev, g->evbase, s, kind, internal_event_cb, g)
-						< 0) {
-					event_free(iev);
-					iev = NULL;
-				}
-			} else {
-				iev = event_new(g->evbase, s, kind, internal_event_cb, g);
-			}
-			if(iev == NULL || event_add(iev, NULL) < 0) {
-				LM_ERR("cannot watch socket %d\n", s);
-				if(iev)
-					event_free(iev);
-				curl_multi_assign(g->multi, s, NULL);
-				return 0;
-			}
-			curl_multi_assign(g->multi, s, iev);
-		} else {
-			if(iev)
-				free_internal_sock(g, s, iev);
-			LM_DBG("Changing action from %s to %s\n", whatstr[cell->action],
-					whatstr[what]);
-			if(cell->action == CURL_POLL_IN && what == CURL_POLL_OUT) {
-				if(cell->reply) {
-					if(cell->reply->result) {
-						if(cell->reply->result->s)
-							shm_free(cell->reply->result->s);
-						shm_free(cell->reply->result);
-					}
-					shm_free(cell->reply);
-					cell->reply = NULL;
-				}
-			}
-			setsock(cell, s, e, what);
-		}
+		if(ev)
+			free_sock_event(g, s, ev);
+		return 0;
 	}
+
+	cell = http_m_cell_lookup(e);
+	if(cell) {
+		LM_DBG("Changing action from %s to %s\n", whatstr[cell->action],
+				whatstr[what]);
+		if(cell->action == CURL_POLL_IN && what == CURL_POLL_OUT) {
+			if(cell->reply) {
+				if(cell->reply->result) {
+					if(cell->reply->result->s)
+						shm_free(cell->reply->result->s);
+					shm_free(cell->reply->result);
+				}
+				shm_free(cell->reply);
+				cell->reply = NULL;
+			}
+		}
+		cell->action = what;
+	}
+
+	if(what == CURL_POLL_NONE) {
+		if(ev)
+			event_del(ev);
+		return 0;
+	}
+	kind = (what & CURL_POLL_IN ? EV_READ : 0)
+		   | (what & CURL_POLL_OUT ? EV_WRITE : 0) | EV_PERSIST;
+	if(ev) {
+		event_del(ev);
+		if(event_assign(ev, g->evbase, s, kind, event_cb, g) < 0) {
+			LM_ERR("cannot reassign event for socket %d\n", s);
+			event_free(ev);
+			curl_multi_assign(g->multi, s, NULL);
+			return 0;
+		}
+	} else {
+		ev = event_new(g->evbase, s, kind, event_cb, g);
+		if(ev == NULL) {
+			LM_ERR("cannot create event for socket %d\n", s);
+			return 0;
+		}
+		curl_multi_assign(g->multi, s, ev);
+	}
+	if(event_add(ev, NULL) < 0) {
+		LM_ERR("cannot watch socket %d\n", s);
+		free_sock_event(g, s, ev);
+		return 0;
+	}
+	LM_DBG("watching socket %d with event %p\n", s, ev);
 	return 0;
 }
 int check_mcode(CURLMcode code, char *error)
@@ -347,7 +252,7 @@ size_t write_cb(void *ptr, size_t size, size_t nmemb, void *data)
 	cell = http_m_cell_lookup(easy);
 	if(cell == NULL) {
 		LM_ERR("Cell for handler %p not found in table\n", easy);
-		return -1;
+		return 0;
 	}
 
 	if(cell->reply == NULL) {
@@ -355,7 +260,7 @@ size_t write_cb(void *ptr, size_t size, size_t nmemb, void *data)
 				(struct http_m_reply *)shm_malloc(sizeof(struct http_m_reply));
 		if(cell->reply == NULL) {
 			LM_ERR("Cannot allocate shm memory for reply\n");
-			return -1;
+			return 0;
 		}
 		memset(cell->reply, 0, sizeof(struct http_m_reply));
 		cell->reply->result = (str *)shm_malloc(sizeof(str));
@@ -363,7 +268,7 @@ size_t write_cb(void *ptr, size_t size, size_t nmemb, void *data)
 			LM_ERR("Cannot allocate shm memory for reply's result\n");
 			shm_free(cell->reply);
 			cell->reply = NULL;
-			return -1;
+			return 0;
 		}
 		memset(cell->reply->result, 0, sizeof(str));
 	}
@@ -379,7 +284,7 @@ size_t write_cb(void *ptr, size_t size, size_t nmemb, void *data)
 		shm_free(cell->reply->result);
 		shm_free(cell->reply);
 		cell->reply = NULL;
-		return -1;
+		return 0;
 	}
 	cell->reply->result->s = (char *)shm_reallocxf(
 			cell->reply->result->s, cell->reply->result->len);
@@ -388,7 +293,7 @@ size_t write_cb(void *ptr, size_t size, size_t nmemb, void *data)
 		shm_free(cell->reply->result);
 		shm_free(cell->reply);
 		cell->reply = NULL;
-		return -1;
+		return 0;
 	}
 	strncpy(cell->reply->result->s + old_len, ptr,
 			cell->reply->result->len - old_len);
@@ -590,6 +495,9 @@ int new_request(str *query, http_m_params_t *query_params, http_multi_cbe_t cb,
 		curl_easy_setopt(cell->easy, CURLOPT_FOLLOWLOCATION, 1L);
 	}
 	curl_easy_setopt(cell->easy, CURLOPT_ERRORBUFFER, cell->error);
+	curl_easy_setopt(
+			cell->easy, CURLOPT_TIMEOUT_MS, (long)cell->params.timeout);
+	curl_easy_setopt(cell->easy, CURLOPT_NOSIGNAL, 1L);
 	curl_easy_setopt(cell->easy, CURLOPT_PRIVATE, cell);
 	curl_easy_setopt(
 			cell->easy, CURLOPT_SSL_VERIFYPEER, cell->params.tls_verify_peer);
@@ -743,7 +651,13 @@ void check_multi_info(struct http_m_global *g)
 				curl_easy_cleanup(easy);
 				continue;
 			}
-			if(msg->data.result != 0) {
+			if(res == CURLE_OPERATION_TIMEDOUT) {
+				LM_DBG("handle %p timed out (cell=%p, param=%p): %s\n", easy,
+						cell, cell->param, cell->error);
+				update_stat(timeouts, 1);
+				strcpy(cell->error, "TIMEOUT");
+				reply_error(cell);
+			} else if(res != CURLE_OK) {
 				LM_ERR("handle %p returned error %d: %s\n", easy, res,
 						cell->error);
 				update_stat(errors, 1);
@@ -806,13 +720,6 @@ void check_multi_info(struct http_m_global *g)
 
 			if(cell != 0) {
 				LM_DBG("cleaning up cell %p\n", cell);
-				if(cell->evset && cell->ev) {
-					LM_DBG("freeing event %p\n", cell->ev);
-					event_del(cell->ev);
-					event_free(cell->ev);
-					cell->ev = NULL;
-					cell->evset = 0;
-				}
 				unlink_http_m_cell(cell);
 				free_http_m_cell(cell);
 			}
@@ -822,33 +729,4 @@ void check_multi_info(struct http_m_global *g)
 			curl_easy_cleanup(easy);
 		}
 	}
-}
-
-/* set cell's socket information and assign an event to the socket */
-void setsock(struct http_m_cell *cell, curl_socket_t s, CURL *e, int act)
-{
-
-	struct timeval timeout;
-
-	int kind = (act & CURL_POLL_IN ? EV_READ : 0)
-			   | (act & CURL_POLL_OUT ? EV_WRITE : 0) | EV_PERSIST;
-	struct http_m_global *g = cell->global;
-	cell->sockfd = s;
-	cell->action = act;
-	cell->easy = e;
-	if(cell->evset && cell->ev) {
-		event_del(cell->ev);
-		event_free(cell->ev);
-		cell->ev = NULL;
-		cell->evset = 0;
-	}
-	cell->ev = event_new(g->evbase, cell->sockfd, kind, event_cb, e);
-	LM_DBG("added event %p to socket %d\n", cell->ev, cell->sockfd);
-	cell->evset = 1;
-
-
-	timeout.tv_sec = cell->params.timeout / 1000;
-	timeout.tv_usec = (cell->params.timeout % 1000) * 1000;
-
-	event_add(cell->ev, &timeout);
 }

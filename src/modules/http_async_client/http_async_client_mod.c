@@ -281,6 +281,10 @@ static int mod_init(void)
 		LM_ERR("the 'workers' parameter must be >= 1\n");
 		return -1;
 	}
+	if(http_timeout < 0) {
+		LM_ERR("the 'connection_timeout' parameter must be >= 0\n");
+		return -1;
+	}
 
 	tls_verify_host = tls_verify_host ? 1 : 0;
 	tls_verify_peer = tls_verify_peer ? 1 : 0;
@@ -929,6 +933,10 @@ static int ah_set_req(
 			if(tval) {
 				if(!(tval->flags & PV_VAL_INT)) {
 					LM_ERR("invalid value type for $http_req(timeout)\n");
+					return -1;
+				}
+				if(tval->ri < 0) {
+					LM_ERR("invalid negative value for $http_req(timeout)\n");
 					return -1;
 				}
 				ah_params.timeout = tval->ri;

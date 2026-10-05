@@ -69,7 +69,6 @@ int check_mcode(CURLMcode code, char *error);
 int new_request(str *query, http_m_params_t *query_params, http_multi_cbe_t cb,
 		void *param);
 void check_multi_info(struct http_m_global *g);
-void setsock(struct http_m_cell *cell, curl_socket_t s, CURL *e, int act);
 void event_cb(int fd, short kind, void *userp);
 void reply_error(struct http_m_cell *cell);
 
