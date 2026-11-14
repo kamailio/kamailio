@@ -254,6 +254,12 @@ int redisc_init(void)
 
 				redis = redisConnectWithTimeout(sentinelAddr, port, tv_conn);
 				if(redis) {
+					if(redis->err || redisSetTimeout(redis, tv_cmd)) {
+						LM_ERR("Failed to connect to sentinel %s:%d: %s\n",
+								sentinelAddr, port, redis->errstr);
+						redisFree(redis);
+						continue;
+					}
 #ifdef WITH_SSL
 					if(enable_ssl & NDBR_SENTINEL_TLS) {
 						if(redisInitiateSSLWithContext(redis, sslCtxSentinel)
@@ -352,13 +358,6 @@ int redisc_init(void)
 			rsrv->ctxRedis = redisConnectWithTimeout(addr, port, tv_conn);
 		}
 
-#ifdef WITH_SSL
-		if(enable_ssl & NDBR_SERVER_TLS) {
-			/* Negotiate SSL/TLS handshake*/
-			redisInitiateSSLWithContext(rsrv->ctxRedis, rsrv->sslCtxRedis);
-		}
-#endif
-
 		LOG(ndb_redis_debug, "rsrv->ctxRedis = %p\n", rsrv->ctxRedis);
 
 		if(!rsrv->ctxRedis) {
@@ -375,6 +374,17 @@ int redisc_init(void)
 			LM_ERR("Failed to set timeout.\n");
 			goto err2;
 		}
+#ifdef WITH_SSL
+		if(enable_ssl & NDBR_SERVER_TLS) {
+			/* Negotiate SSL/TLS handshake*/
+			if(redisInitiateSSLWithContext(rsrv->ctxRedis, rsrv->sslCtxRedis)
+					!= REDIS_OK) {
+				LM_ERR("Failed to initiate TLS connection: %s\n",
+						rsrv->ctxRedis->errstr);
+				goto err2;
+			}
+		}
+#endif
 		if((haspass != 0) && redisc_check_auth(rsrv, pass)) {
 			LM_ERR("Authentication failed.\n");
 			goto err2;
@@ -691,6 +701,12 @@ int redisc_reconnect_server(redisc_server_t *rsrv)
 
 			redis = redisConnectWithTimeout(sentinelAddr, port, tv_conn);
 			if(redis) {
+				if(redis->err || redisSetTimeout(redis, tv_cmd)) {
+					LM_ERR("Failed to connect to sentinel %s:%d: %s\n",
+							sentinelAddr, port, redis->errstr);
+					redisFree(redis);
+					continue;
+				}
 #ifdef WITH_SSL
 				if(enable_ssl & NDBR_SENTINEL_TLS) {
 					if(redisInitiateSSLWithContext(redis, sslCtxSentinel)
@@ -786,12 +802,6 @@ int redisc_reconnect_server(redisc_server_t *rsrv)
 	} else {
 		rsrv->ctxRedis = redisConnectWithTimeout(addr, port, tv_conn);
 	}
-#ifdef WITH_SSL
-	if(enable_ssl & NDBR_SERVER_TLS) {
-		/* Negotiate SSL/TLS handshake*/
-		redisInitiateSSLWithContext(rsrv->ctxRedis, rsrv->sslCtxRedis);
-	}
-#endif
 	LM_DBG("rsrv->ctxRedis = %p\n", rsrv->ctxRedis);
 	if(!rsrv->ctxRedis)
 		goto err;
@@ -800,6 +810,14 @@ int redisc_reconnect_server(redisc_server_t *rsrv)
 	/* set command timeout before any command including AUTH */
 	if(redisSetTimeout(rsrv->ctxRedis, tv_cmd))
 		goto err2;
+#ifdef WITH_SSL
+	if(enable_ssl & NDBR_SERVER_TLS) {
+		/* Negotiate SSL/TLS handshake*/
+		if(redisInitiateSSLWithContext(rsrv->ctxRedis, rsrv->sslCtxRedis)
+				!= REDIS_OK)
+			goto err2;
+	}
+#endif
 	if((haspass) && redisc_check_auth(rsrv, pass))
 		goto err2;
 	if(redisCommandNR(rsrv->ctxRedis, "PING"))
