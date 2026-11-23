@@ -110,6 +110,31 @@ modparam("http_async_client", "connection_timeout", 1000)
 		</example>
 	</section>
 	<section>
+		<title><varname>connect_timeout</varname> (integer)</title>
+		<para>
+			Defines in milliseconds the maximum time for name resolution,
+			connection setup and TLS handshake (libcurl
+			CURLOPT_CONNECTTIMEOUT_MS). It allows to fail fast on unreachable
+			servers while keeping a longer <varname>connection_timeout</varname>
+			for the whole request. When it expires, <varname>$http_err</varname>
+			is set to <quote>TIMEOUT</quote>. A value of 0 leaves only
+			<varname>connection_timeout</varname> in effect.
+		</para>
+		<para>
+		<emphasis>
+			Default value is 0.
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>connect_timeout</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("http_async_client", "connect_timeout", 200)
+...
+</programlisting>
+		</example>
+	</section>
+	<section>
 		<title><varname>hash_size</varname> (integer)</title>
         <para>
 		    The size of the hash table internally used to keep the requests. A
@@ -579,6 +604,7 @@ xlog("L_INFO", "received reply for query $http_req_id\n");
 		<listitem><para><emphasis>body</emphasis>: sets/modifies/removes the request body</para></listitem>
 		<listitem><para><emphasis>method</emphasis>: sets the HTTP method: either "GET", "POST", "PUT", "DELETE" or "PATCH" (these are the supported methods). (Note: if the method is not set, curl will use GET, or POST if a body is specified)</para></listitem>
 		<listitem><para><emphasis>timeout</emphasis>: sets the HTTP timeout, in milliseconds, for the whole request (see <varname>connection_timeout</varname>). (Note, this timeout should be normally less than <literal>tm.fr_timer</literal> timeout, because transaction timeout has a higher priority over HTTP timeout)</para></listitem>
+		<listitem><para><emphasis>connect_timeout</emphasis>: sets the timeout, in milliseconds, for name resolution, connection setup and TLS handshake (see <varname>connect_timeout</varname>)</para></listitem>
 		<listitem><para><emphasis>tls_client_cert</emphasis>: sets the client certificate to use</para></listitem>
 		<listitem><para><emphasis>tls_client_key</emphasis>: sets the client certificate key to use</para></listitem>
 		<listitem><para><emphasis>tls_ca_path</emphasis>: sets the CA certificate path to use</para></listitem>
