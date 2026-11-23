@@ -497,6 +497,8 @@ int new_request(str *query, http_m_params_t *query_params, http_multi_cbe_t cb,
 	curl_easy_setopt(cell->easy, CURLOPT_ERRORBUFFER, cell->error);
 	curl_easy_setopt(
 			cell->easy, CURLOPT_TIMEOUT_MS, (long)cell->params.timeout);
+	curl_easy_setopt(cell->easy, CURLOPT_CONNECTTIMEOUT_MS,
+			(long)cell->params.connect_timeout);
 	curl_easy_setopt(cell->easy, CURLOPT_NOSIGNAL, 1L);
 	curl_easy_setopt(cell->easy, CURLOPT_PRIVATE, cell);
 	curl_easy_setopt(

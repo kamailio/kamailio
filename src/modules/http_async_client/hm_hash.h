@@ -80,6 +80,7 @@ typedef struct http_m_global
 typedef struct hm_params
 {
 	int timeout;
+	int connect_timeout;
 	int tls_verify_host;
 	int tls_verify_peer;
 	struct curl_slist *headers;

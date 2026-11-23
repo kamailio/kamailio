@@ -50,6 +50,7 @@
 extern int num_workers;
 
 extern int http_timeout; /* query timeout in ms */
+extern int http_connect_timeout;
 extern int tcp_keepalive;
 extern int tcp_ka_idle;
 extern int tcp_ka_interval;
@@ -106,6 +107,7 @@ struct query_params
 			follow_redirect : 1; /* follow any Location header in a 3xx response */
 
 	unsigned int timeout;
+	unsigned int connect_timeout;
 	struct header_list headers;
 	char *tls_client_cert;
 	char *tls_client_key;
@@ -118,7 +120,8 @@ struct query_params
 	unsigned int tcp_keepalive;
 	unsigned int tcp_ka_idle;
 	unsigned int tcp_ka_interval;
-	unsigned int http_version; /* 0=default, 1=HTTP/2 upgrade, 2=HTTP/2 prior knowledge */
+	unsigned int
+			http_version; /* 0=default, 1=HTTP/2 upgrade, 2=HTTP/2 prior knowledge */
 	unsigned int max_reply_size;
 };
 

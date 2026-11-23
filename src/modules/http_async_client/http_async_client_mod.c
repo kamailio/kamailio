@@ -68,6 +68,7 @@ int http_timeout = 500;	 /* query timeout in ms */
 int tcp_keepalive = 0;	 /* TCP keepalives (default disabled) */
 int tcp_ka_idle = 0;	 /* TCP keep-alive idle time wait */
 int tcp_ka_interval = 0; /* TCP keep-alive interval */
+int http_connect_timeout = 0;
 int hash_size = 2048;
 int tls_version =
 		0; // Use default SSL version in HTTPS requests (see curl/curl.h)
@@ -154,7 +155,8 @@ enum http_req_name_t
 	E_HRN_TCP_KA_INTERVAL,
 	E_HRN_FOLLOW_REDIRECT,
 	E_HRN_HTTP_VERSION,
-	E_HRN_MAX_REPLY_SIZE
+	E_HRN_MAX_REPLY_SIZE,
+	E_HRN_CONNECT_TIMEOUT
 };
 
 enum http_time_name_t
@@ -182,6 +184,7 @@ static cmd_export_t cmds[] = {
 static param_export_t params[] = {
 	{"workers", PARAM_INT, &num_workers},
 	{"connection_timeout", PARAM_INT, &http_timeout},
+	{"connect_timeout", PARAM_INT, &http_connect_timeout},
 	{"hash_size", PARAM_INT, &hash_size},
 	{"tls_version", PARAM_INT, &tls_version},
 	{"tls_verify_host", PARAM_INT, &tls_verify_host},
@@ -283,6 +286,10 @@ static int mod_init(void)
 	}
 	if(http_timeout < 0) {
 		LM_ERR("the 'connection_timeout' parameter must be >= 0\n");
+		return -1;
+	}
+	if(http_connect_timeout < 0) {
+		LM_ERR("the 'connect_timeout' parameter must be >= 0\n");
 		return -1;
 	}
 
@@ -814,6 +821,8 @@ static int ah_parse_req_name(pv_spec_p sp, str *in)
 				sp->pvp.pvn.u.isname.name.n = E_HRN_TLS_CLIENT_CERT;
 			else if(strncmp(in->s, "follow_redirect", 15) == 0)
 				sp->pvp.pvn.u.isname.name.n = E_HRN_FOLLOW_REDIRECT;
+			else if(strncmp(in->s, "connect_timeout", 15) == 0)
+				sp->pvp.pvn.u.isname.name.n = E_HRN_CONNECT_TIMEOUT;
 			else
 				goto error;
 			break;
@@ -1097,6 +1106,23 @@ static int ah_set_req(
 				ah_params.max_reply_size = (unsigned int)tval->ri;
 			} else {
 				ah_params.max_reply_size = default_max_reply_size;
+			}
+			break;
+		case E_HRN_CONNECT_TIMEOUT:
+			if(tval) {
+				if(!(tval->flags & PV_VAL_INT)) {
+					LM_ERR("invalid value type for "
+						   "$http_req(connect_timeout)\n");
+					return -1;
+				}
+				if(tval->ri < 0) {
+					LM_ERR("invalid negative value for "
+						   "$http_req(connect_timeout)\n");
+					return -1;
+				}
+				ah_params.connect_timeout = tval->ri;
+			} else {
+				ah_params.connect_timeout = http_connect_timeout;
 			}
 			break;
 	}

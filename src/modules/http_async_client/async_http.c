@@ -325,6 +325,7 @@ void notification_socket_cb(int fd, short event, void *arg)
 
 	memset(&query_params, 0, sizeof(http_m_params_t));
 	query_params.timeout = aq->query_params.timeout;
+	query_params.connect_timeout = aq->query_params.connect_timeout;
 	query_params.follow_redirect = aq->query_params.follow_redirect;
 	query_params.tls_verify_peer = aq->query_params.tls_verify_peer;
 	query_params.tls_verify_host = aq->query_params.tls_verify_host;
@@ -548,6 +549,7 @@ int async_send_query_xdata(sip_msg_t *msg, str *query, str *cbname,
 	aq->query_params.tls_verify_host = ah_params.tls_verify_host;
 	aq->query_params.suspend_transaction = suspend;
 	aq->query_params.timeout = ah_params.timeout;
+	aq->query_params.connect_timeout = ah_params.connect_timeout;
 	aq->query_params.follow_redirect = ah_params.follow_redirect;
 	aq->query_params.tcp_keepalive = ah_params.tcp_keepalive;
 	aq->query_params.tcp_ka_idle = ah_params.tcp_ka_idle;
@@ -713,6 +715,7 @@ void set_query_params(struct query_params *p)
 	p->tls_verify_peer = tls_verify_peer;
 	p->suspend_transaction = 1;
 	p->timeout = http_timeout;
+	p->connect_timeout = http_connect_timeout;
 	p->follow_redirect = curl_follow_redirect;
 	p->method = AH_METH_DEFAULT;
 	p->authmethod = default_authmethod;
