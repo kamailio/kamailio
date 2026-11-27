@@ -484,13 +484,13 @@ int dlg_dmq_handle_msg(
 					if(dlg->end_ts == 0)
 						dlg->end_ts = ksr_time_uint(NULL, NULL);
 
-					if(dlg->state != DLG_STATE_DELETED) {
-						run_dlg_callbacks(DLGCB_TERMINATED, dlg, NULL, NULL,
-								DLG_DIR_NONE, 0);
-					}
-
 					break;
 				default:
+					/* this was intentional fallthrough, don't err */
+					if(action == DLG_DMQ_UPDATE) {
+						state = dlg->state;
+						break;
+					}
 					LM_ERR("unhandled state update to state %u\n", state);
 					dlg_unref(dlg, unref);
 					goto error;
