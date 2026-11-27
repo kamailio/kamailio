@@ -1526,6 +1526,11 @@ modparam("dialog", "dmq_timeout_iflags_sync", 1)
 			callbacks to replicated dialogs.
 		</para>
 		<para>
+			If set to 1, the callbacks for the end of a dialog, such as
+			<quote>DLGCB_TERMINATED</quote>, run on the node where the dialog
+			ends, for example the node that processes the BYE.
+		</para>
+		<para>
 			While enabled, dialog variables are also included in subsequent DMQ
 			state messages. This keeps state used by the loaded callbacks, such as
 			the acc module's confirmed CDR start time, synchronized on the peer.
