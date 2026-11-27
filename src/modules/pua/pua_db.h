@@ -50,6 +50,7 @@
 
 void free_results_puadb(db1_res_t *res);
 int is_dialog_puadb(ua_pres_t *pres);
+int subscribe_state_puadb(ua_pres_t *dialog);
 int get_record_id_puadb(ua_pres_t *pres, str **rec_id);
 
 int convert_temporary_dialog_puadb(ua_pres_t *pres);
