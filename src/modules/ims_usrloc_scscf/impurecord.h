@@ -179,6 +179,12 @@ int update_impurecord(struct udomain *_d, str *public_identity,
 		int barring, int is_primary, ims_subscription **s, str *ccf1, str *ccf2,
 		str *ecf1, str *ecf2, struct impurecord **_r);
 
+/* Caller holds the IMPU/domain lock. Removing a list node frees it but
+ * leaves contact reference management to the caller. */
+int add_impucontact_to_list(impurecord_t *impu, impu_contact_t *impucontact);
+int remove_impucontact_from_list(
+		impurecord_t *impu, impu_contact_t *impucontact);
+
 int link_contact_to_impu(
 		impurecord_t *impu, ucontact_t *contact, int write_to_db);
 int unlink_contact_from_impu(impurecord_t *impu, ucontact_t *contact,
