@@ -44,6 +44,7 @@
 #include "../../lib/srdb1/db.h"
 #include "../../modules/tm/tm_load.h"
 #include "pua.h"
+#include "pua_db.h"
 #include "send_publish.h"
 #include "send_subscribe.h"
 #include "pua_bind.h"
@@ -64,6 +65,7 @@ int pua_default_expires = 3600;
 static str db_url = str_init(DEFAULT_DB_URL);
 str db_table = str_init("pua");
 int update_period = 100;
+int unsubscribe_timeout = 64;
 str outbound_proxy = {0, 0};
 int check_remote_contact = 1;
 int startup_time = 0;
@@ -129,6 +131,7 @@ static param_export_t params[] = {
 	{"min_expires", PARAM_INT, &min_expires},
 	{"default_expires", PARAM_INT, &pua_default_expires},
 	{"update_period", PARAM_INT, &update_period},
+	{"unsubscribe_timeout", PARAM_INT, &unsubscribe_timeout},
 	{"outbound_proxy", PARAM_STR, &outbound_proxy},
 	{"dlginfo_increase_version", PARAM_INT, &dlginfo_increase_version},
 	{"reginfo_increase_version", PARAM_INT, &reginfo_increase_version},
@@ -160,6 +163,11 @@ struct module_exports exports = {
 static int mod_init(void)
 {
 	LM_DBG("...\n");
+
+	if(unsubscribe_timeout <= 0) {
+		LM_ERR("unsubscribe_timeout must be positive\n");
+		return -1;
+	}
 
 	if(min_expires < 0)
 		min_expires = 0;
@@ -234,6 +242,10 @@ static int mod_init(void)
 		LM_ERR("callbacks initialization failed\n");
 		return -1;
 	}
+	if(pua_subscribe_init() < 0) {
+		LM_ERR("subscription cancellation initialization failed\n");
+		return -1;
+	}
 	pua_evlist = init_pua_evlist();
 	if(pua_evlist == 0) {
 		LM_ERR("when initializing pua_evlist\n");
@@ -304,6 +316,7 @@ static int child_init(int rank)
 
 static void destroy(void)
 {
+	pua_subscribe_destroy();
 	/* if dbmode is PUA_DB_ONLY, then HashT will be NULL
 	 * so db_update and destroy_htable won't get called */
 	if(pua_db && HashT)
@@ -626,6 +639,10 @@ static void hashT_clean(unsigned int ticks, void *param)
 		lock_get(&HashT->p_records[i].lock);
 		p = HashT->p_records[i].entity->next;
 		while(p) {
+			if(pua_subscribe_pending(p)) {
+				p = p->next;
+				continue;
+			}
 			print_ua_pres(p);
 			if(p->expires - update_period < now) {
 				if((p->desired_expires > p->expires + min_expires)
@@ -660,6 +677,7 @@ int update_pua(ua_pres_t *p)
 	int result;
 	uac_req_t uac_r;
 	int ret_code = 0;
+	int subscription_transaction = 0;
 	dlg_t *td = NULL;
 
 	if(p->desired_expires == 0)
@@ -709,6 +727,32 @@ int update_pua(ua_pres_t *p)
 		str met = {"SUBSCRIBE", 9};
 		ua_pres_t *cb_param = NULL;
 
+		if(pua_subscribe_pending(p)
+				|| (p->desired_expires
+						&& p->desired_expires <= (int)time(NULL))) {
+			LM_DBG("Skipping refresh for a closing subscription [%.*s]\n",
+					p->call_id.len, p->call_id.s);
+			goto done;
+		}
+		/* clean_puadb() may hold a row fetched before cancellation committed.
+		 * Recheck the exact dialog instead of refreshing that stale snapshot. */
+		if(dbmode == PUA_DB_ONLY) {
+			if(pua_dbf.start_transaction) {
+				if(pua_dbf.start_transaction(pua_db, db_table_lock) < 0) {
+					LM_ERR("Cannot start subscription refresh transaction\n");
+					ret_code = -1;
+					goto done;
+				}
+				subscription_transaction = 1;
+			}
+			result = subscribe_state_puadb(p);
+			if(result != 1) {
+				if(result < 0)
+					ret_code = -1;
+				goto done;
+			}
+		}
+
 		td = pua_build_dlg_t(p);
 		if(td == NULL) {
 			LM_ERR("while building tm dlg_t structure");
@@ -724,9 +768,17 @@ int update_pua(ua_pres_t *p)
 			ret_code = -1;
 			goto done;
 		}
-		cb_param = subs_cbparam_indlg(p, expires, REQ_ME);
+		/* Zero desired_expires means indefinite interest, even though each
+		 * individual SUBSCRIBE must carry a finite Expires value. */
+		cb_param = subs_cbparam_indlg(
+				p, p->desired_expires ? expires : -1, REQ_ME);
 		if(cb_param == NULL) {
 			LM_ERR("while constructing subs callback param\n");
+			ret_code = -1;
+			goto done;
+		}
+		if(pua_subscribe_refresh(p) < 0) {
+			shm_free(cb_param);
 			ret_code = -1;
 			goto done;
 		}
@@ -741,8 +793,20 @@ int update_pua(ua_pres_t *p)
 			ret_code = -1;
 			goto done;
 		}
+		if(uac_r.cb_flags & TMCB_LOCAL_REQUEST_DROP)
+			shm_free(cb_param);
 	}
 done:
+	if(subscription_transaction) {
+		if(ret_code >= 0 && pua_dbf.end_transaction
+				&& pua_dbf.end_transaction(pua_db) < 0) {
+			LM_ERR("Cannot commit subscription refresh transaction\n");
+			ret_code = -1;
+		}
+		if(ret_code < 0 && pua_dbf.abort_transaction
+				&& pua_dbf.abort_transaction(pua_db) < 0)
+			LM_ERR("Cannot abort subscription refresh transaction\n");
+	}
 	if(td != NULL) {
 		if(td->route_set)
 			free_rr(&td->route_set);

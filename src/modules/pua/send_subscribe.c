@@ -38,6 +38,7 @@
 #include "../../core/parser/contact/parse_contact.h"
 #include "../../core/parser/parse_from.h"
 #include "../../core/parser/parse_expires.h"
+#include "../../core/parser/parse_uri.h"
 #include "../presence/hash.h"
 #include "../../core/hashes.h"
 #include "hash.h"
@@ -49,6 +50,197 @@
 #include "../presence/subscribe.h"
 
 extern db_locking_t db_table_lock;
+
+typedef struct pua_pending_unsubscribe
+{
+	str call_id, from_tag, to_tag;
+	struct pua_pending_unsubscribe *next;
+} pua_pending_unsubscribe_t;
+
+static struct
+{
+	gen_lock_t lock;
+	pua_pending_unsubscribe_t *head;
+} *pending_unsubscribes;
+
+int pua_subscribe_init(void)
+{
+	pending_unsubscribes = shm_malloc(sizeof(*pending_unsubscribes));
+	if(!pending_unsubscribes) {
+		SHM_MEM_ERROR;
+		return -1;
+	}
+	memset(pending_unsubscribes, 0, sizeof(*pending_unsubscribes));
+	if(!lock_init(&pending_unsubscribes->lock)) {
+		LM_ERR("Cannot initialize the pending unsubscribe reservation lock\n");
+		shm_free(pending_unsubscribes);
+		pending_unsubscribes = NULL;
+		return -1;
+	}
+	return 0;
+}
+
+void pua_subscribe_destroy(void)
+{
+	pua_pending_unsubscribe_t *entry, *next;
+
+	if(!pending_unsubscribes)
+		return;
+	for(entry = pending_unsubscribes->head; entry; entry = next) {
+		next = entry->next;
+		shm_free(entry);
+	}
+	lock_destroy(&pending_unsubscribes->lock);
+	shm_free(pending_unsubscribes);
+	pending_unsubscribes = NULL;
+}
+
+/* Keep the dialog available to final NOTIFY processing in both DB modes.
+ * Only the callback owns the reservation; it is never written to the DB.
+ * This local guard prevents concurrent senders from generating duplicate
+ * in-dialog requests; RFC 3261 12.2.1.1 defines the CSeq requirements. */
+static int reserve_unsubscribe(ua_pres_t *dialog, void **reservation)
+{
+	pua_pending_unsubscribe_t *entry;
+	char *p;
+
+	lock_get(&pending_unsubscribes->lock);
+	for(entry = pending_unsubscribes->head; entry; entry = entry->next) {
+		if(str_strcmp(&entry->call_id, &dialog->call_id) == 0
+				&& str_strcmp(&entry->from_tag, &dialog->from_tag) == 0
+				&& str_strcmp(&entry->to_tag, &dialog->to_tag) == 0) {
+			LM_DBG("Unsubscribe reservation already held: dialog=[%.*s] "
+				   "from_tag=[%.*s] to_tag=[%.*s]\n",
+					dialog->call_id.len, dialog->call_id.s,
+					dialog->from_tag.len, dialog->from_tag.s,
+					dialog->to_tag.len, dialog->to_tag.s);
+			lock_release(&pending_unsubscribes->lock);
+			return 0;
+		}
+	}
+	entry = shm_malloc(sizeof(*entry) + dialog->call_id.len
+					   + dialog->from_tag.len + dialog->to_tag.len);
+	if(!entry) {
+		lock_release(&pending_unsubscribes->lock);
+		SHM_MEM_ERROR;
+		return -1;
+	}
+	p = (char *)(entry + 1);
+	entry->call_id = (str){p, dialog->call_id.len};
+	memcpy(p, dialog->call_id.s, dialog->call_id.len);
+	p += dialog->call_id.len;
+	entry->from_tag = (str){p, dialog->from_tag.len};
+	memcpy(p, dialog->from_tag.s, dialog->from_tag.len);
+	p += dialog->from_tag.len;
+	entry->to_tag = (str){p, dialog->to_tag.len};
+	memcpy(p, dialog->to_tag.s, dialog->to_tag.len);
+	entry->next = pending_unsubscribes->head;
+	pending_unsubscribes->head = entry;
+	LM_DBG("Reserved unsubscribe: dialog=[%.*s] from_tag=[%.*s] "
+		   "to_tag=[%.*s]\n",
+			dialog->call_id.len, dialog->call_id.s, dialog->from_tag.len,
+			dialog->from_tag.s, dialog->to_tag.len, dialog->to_tag.s);
+	*reservation = entry;
+	lock_release(&pending_unsubscribes->lock);
+	return 1;
+}
+
+static void release_unsubscribe(void *reservation)
+{
+	pua_pending_unsubscribe_t **entry;
+
+	if(!reservation || !pending_unsubscribes)
+		return;
+	lock_get(&pending_unsubscribes->lock);
+	for(entry = &pending_unsubscribes->head; *entry; entry = &(*entry)->next) {
+		if(*entry == reservation) {
+			LM_DBG("Released unsubscribe reservation: dialog=[%.*s] "
+				   "from_tag=[%.*s] to_tag=[%.*s]\n",
+					(*entry)->call_id.len, (*entry)->call_id.s,
+					(*entry)->from_tag.len, (*entry)->from_tag.s,
+					(*entry)->to_tag.len, (*entry)->to_tag.s);
+			*entry = (*entry)->next;
+			shm_free(reservation);
+			break;
+		}
+	}
+	lock_release(&pending_unsubscribes->lock);
+}
+
+/* Callers holding a hash bucket or DB transaction may take this lock.
+ * Never acquire a bucket lock or access the DB while holding it. */
+int pua_subscribe_pending(ua_pres_t *dialog)
+{
+	pua_pending_unsubscribe_t *entry;
+	int found = 0;
+
+	if(!pending_unsubscribes || !dialog->watcher_uri
+			|| !dialog->watcher_uri->len || !dialog->to_tag.len)
+		return 0;
+	lock_get(&pending_unsubscribes->lock);
+	for(entry = pending_unsubscribes->head; entry; entry = entry->next) {
+		if(str_strcmp(&entry->call_id, &dialog->call_id) == 0
+				&& str_strcmp(&entry->from_tag, &dialog->from_tag) == 0
+				&& str_strcmp(&entry->to_tag, &dialog->to_tag) == 0) {
+			found = 1;
+			break;
+		}
+	}
+	lock_release(&pending_unsubscribes->lock);
+	return found;
+}
+
+/* RFC 3608 6.1: a persisted Service-Route supplies a loose preloaded route
+ * for a new request. TM does not select a next hop from extra headers.
+ * Return the first Route URI, borrowing its bytes from extra_headers.
+ * This does not reuse the Record-Route of a terminated dialog. */
+static int subscribe_route(str *extra_headers, str *route)
+{
+	struct hdr_field hf;
+	struct sip_uri uri;
+	char *p, *end, *next;
+	int ret;
+
+	if(!extra_headers || !extra_headers->len)
+		return 0;
+	p = extra_headers->s;
+	end = p + extra_headers->len;
+	while(p < end) {
+		memset(&hf, 0, sizeof(hf));
+		ret = get_hdr_field(p, end, &hf, &next);
+		if(ret < 0 || hf.type == HDR_ERROR_T) {
+			clean_hdr_field(&hf);
+			LM_ERR("Cannot parse subscription routing headers\n");
+			return -1;
+		}
+		if(hf.type == HDR_EOH_T) {
+			clean_hdr_field(&hf);
+			break;
+		}
+		if(hf.type == HDR_ROUTE_T) {
+			ret = parse_rr(&hf);
+			if(ret == 0 && hf.parsed) {
+				*route = ((rr_t *)hf.parsed)->nameaddr.uri;
+				ret = parse_uri(route->s, route->len, &uri);
+				if(ret == 0 && !uri.lr.len)
+					ret = -1;
+			} else
+				ret = -1;
+			clean_hdr_field(&hf);
+			if(ret < 0) {
+				LM_ERR("Subscription preloaded Route must be a valid loose "
+					   "route\n");
+				return -1;
+			}
+			return 1;
+		}
+		clean_hdr_field(&hf);
+		if(!next || next <= p)
+			return -1;
+		p = next;
+	}
+	return 0;
+}
 
 void print_subs(subs_info_t *subs)
 {
@@ -216,12 +408,12 @@ static int pua_free_tm_dlg(dlg_t *td)
 	return 0;
 }
 
-static void find_and_delete_dialog(ua_pres_t *dialog, int hash_code)
+static int find_and_delete_dialog(ua_pres_t *dialog, int hash_code)
 {
 	ua_pres_t *presentity;
 
 	if(dbmode == PUA_DB_ONLY) {
-		delete_dialog_puadb(dialog);
+		return delete_dialog_puadb(dialog);
 	} else {
 		lock_get(&HashT->p_records[hash_code].lock);
 		presentity = get_dialog(dialog, hash_code);
@@ -230,13 +422,19 @@ static void find_and_delete_dialog(ua_pres_t *dialog, int hash_code)
 			if(presentity == NULL) {
 				LM_ERR("no record found\n");
 				lock_release(&HashT->p_records[hash_code].lock);
-				return;
+				return 0;
 			}
 		}
 
+		if(presentity->desired_expires
+				&& presentity->desired_expires <= (int)time(NULL)) {
+			lock_release(&HashT->p_records[hash_code].lock);
+			return 0;
+		}
 		delete_htable(presentity, hash_code);
 		lock_release(&HashT->p_records[hash_code].lock);
 	}
+	return 1;
 }
 
 static void find_and_update_dialog(
@@ -245,6 +443,8 @@ static void find_and_update_dialog(
 	ua_pres_t *presentity;
 
 	if(dbmode == PUA_DB_ONLY) {
+		if(subscribe_state_puadb(dialog) != 1)
+			return;
 		update_dialog_puadb(dialog, lexpire, contact);
 	} else {
 		lock_get(&HashT->p_records[hash_code].lock);
@@ -255,10 +455,111 @@ static void find_and_update_dialog(
 			return;
 		}
 
+		if(presentity->desired_expires
+				&& presentity->desired_expires <= (int)time(NULL)) {
+			lock_release(&HashT->p_records[hash_code].lock);
+			return;
+		}
 		update_htable(presentity, dialog->desired_expires, lexpire, NULL,
 				hash_code, contact);
 		lock_release(&HashT->p_records[hash_code].lock);
 	}
+}
+
+/* The caller holds the bucket lock or a DB transaction. A positive past
+ * desired_expires marks a subscription which is no longer wanted; zero means
+ * indefinite interest. Keep its dialog for a bounded final-NOTIFY wait. */
+static int stop_subscribe(ua_pres_t *dialog, int advance_cseq)
+{
+	ua_pres_t stopped = *dialog;
+	int now = (int)time(NULL);
+
+	stopped.desired_expires = now;
+	stopped.cseq += advance_cseq;
+	if(dbmode == PUA_DB_ONLY) {
+		if(update_dialog_puadb(&stopped, unsubscribe_timeout, NULL) < 0)
+			return -1;
+	} else if(dialog->db_flag & NO_UPDATEDB_FLAG)
+		dialog->db_flag = UPDATEDB_FLAG;
+	dialog->desired_expires = stopped.desired_expires;
+	dialog->expires = now + unsubscribe_timeout;
+	dialog->cseq = stopped.cseq;
+	return 0;
+}
+
+/* Reserve CSeq when dispatching, not when a response happens to arrive.
+ * A refresh already in flight and a later cancellation need distinct CSeq
+ * values (RFC 3261 12.2.1.1). Caller holds the bucket lock/DB transaction. */
+int pua_subscribe_refresh(ua_pres_t *dialog)
+{
+	ua_pres_t refreshed = *dialog;
+
+	refreshed.cseq++;
+	if(dbmode == PUA_DB_ONLY) {
+		if(update_dialog_puadb(
+				   &refreshed, refreshed.expires - (int)time(NULL), NULL)
+				< 0)
+			return -1;
+	} else if(dialog->db_flag & NO_UPDATEDB_FLAG)
+		dialog->db_flag = UPDATEDB_FLAG;
+	dialog->cseq = refreshed.cseq;
+	return 0;
+}
+
+/* A failed dispatch or a local-route drop has no TM completion callback.
+ * Restore the previous interest before releasing cancellation ownership. */
+static void restore_subscribe(ua_pres_t *dialog, unsigned int hash_code,
+		time_t desired_expires, time_t expires)
+{
+	ua_pres_t *stored, restored = *dialog;
+
+	if(!dialog->pending_unsubscribe)
+		return;
+	if(dbmode == PUA_DB_ONLY) {
+		restored.desired_expires = desired_expires;
+		restored.cseq++;
+		if(update_dialog_puadb(&restored, expires - (int)time(NULL), NULL) < 0)
+			LM_ERR("Cannot restore subscription after dispatch failure\n");
+		return;
+	}
+	lock_get(&HashT->p_records[hash_code].lock);
+	stored = get_dialog(dialog, hash_code);
+	if(stored) {
+		stored->desired_expires = desired_expires;
+		stored->expires = expires;
+		if(stored->db_flag & NO_UPDATEDB_FLAG)
+			stored->db_flag = UPDATEDB_FLAG;
+	}
+	lock_release(&HashT->p_records[hash_code].lock);
+}
+
+/* Return -1 on DB failure, 0 for a missing dialog, 1 for wanted, 2 for
+ * cancelled/expired. Check the full dialog identity before processing a late
+ * response; it must not delete or revive a replacement subscription. */
+static int subscribe_state(ua_pres_t *dialog, unsigned int hash_code)
+{
+	ua_pres_t *stored;
+	int state;
+
+	if(dbmode == PUA_DB_ONLY)
+		return subscribe_state_puadb(dialog);
+	lock_get(&HashT->p_records[hash_code].lock);
+	stored = get_dialog(dialog, hash_code);
+	state = !stored ? 0
+					: (stored->desired_expires
+											  && stored->desired_expires
+														 <= (int)time(NULL)
+									  ? 2
+									  : 1);
+	if(state == 2 && dialog->pending_unsubscribe) {
+		/* RFC 6665 4.1.2.3/4.4.1: 2xx to Expires:0 may precede the
+		 * final NOTIFY. Do not remove the dialog at SUBSCRIBE completion. */
+		stored->expires = (int)time(NULL) + unsubscribe_timeout;
+		if(stored->db_flag & NO_UPDATEDB_FLAG)
+			stored->db_flag = UPDATEDB_FLAG;
+	}
+	lock_release(&HashT->p_records[hash_code].lock);
+	return state;
 }
 
 void subs_cback_func(struct cell *t, int cb_type, struct tmcb_params *ps)
@@ -276,11 +577,13 @@ void subs_cback_func(struct cell *t, int cb_type, struct tmcb_params *ps)
 	str contact;
 	int initial_request = 0;
 	int end_transaction = 1;
+	int state;
 
 	if(ps->param == NULL || *ps->param == NULL) {
 		LM_ERR("null callback parameter\n");
 		return;
 	}
+	hentity = (ua_pres_t *)(*ps->param);
 
 	if(dbmode == PUA_DB_ONLY && pua_dbf.start_transaction) {
 		if(pua_dbf.start_transaction(pua_db, db_table_lock) < 0) {
@@ -290,11 +593,28 @@ void subs_cback_func(struct cell *t, int cb_type, struct tmcb_params *ps)
 	}
 
 	LM_DBG("completed with status %d\n", ps->code);
-	hentity = (ua_pres_t *)(*ps->param);
 	hash_code = core_hash(hentity->pres_uri, hentity->watcher_uri, HASH_SIZE);
 	flag = hentity->flag;
 	if(hentity->flag & XMPP_INITIAL_SUBS)
 		hentity->flag = XMPP_SUBSCRIBE;
+
+	/* A response to an earlier refresh must not restore cancellation intent.
+	 * This includes a timeout or 481 received after the unsubscribe response. */
+	if(hentity->call_id.len && hentity->to_tag.len) {
+		state = subscribe_state(hentity, hash_code);
+		if(state < 0)
+			goto error;
+		if(state != 1) {
+			if(state == 2 && hentity->pending_unsubscribe
+					&& dbmode == PUA_DB_ONLY && stop_subscribe(hentity, 0) < 0)
+				goto error;
+			LM_DBG("Ignoring subscription response for closing or removed "
+				   "dialog [%.*s], status=%d\n",
+					hentity->call_id.len, hentity->call_id.s, ps->code);
+			msg = ps->rpl;
+			goto done;
+		}
+	}
 
 	/* get dialog information from reply message: callid, to_tag, from_tag */
 	msg = ps->rpl;
@@ -333,9 +653,6 @@ void subs_cback_func(struct cell *t, int cb_type, struct tmcb_params *ps)
 
 		hentity->call_id = callid->body;
 		hentity->from_tag = (&FROM)->tag_value;
-		hentity->to_tag.s = NULL;
-		hentity->to_tag.len = 0;
-
 		find_and_delete_dialog(hentity, hash_code);
 	faked_error:
 		if(callid)
@@ -427,9 +744,11 @@ void subs_cback_func(struct cell *t, int cb_type, struct tmcb_params *ps)
 		subs_info_t subs;
 		int now;
 
-		hentity->to_tag.s = NULL;
-		hentity->to_tag.len = 0;
-		find_and_delete_dialog(hentity, hash_code);
+		rt = find_and_delete_dialog(hentity, hash_code);
+		if(rt < 0)
+			goto error;
+		if(!rt)
+			goto done;
 
 		if(dbmode == PUA_DB_ONLY && pua_dbf.end_transaction) {
 			if(pua_dbf.end_transaction(pua_db) < 0) {
@@ -452,7 +771,16 @@ void subs_cback_func(struct cell *t, int cb_type, struct tmcb_params *ps)
 		subs.watcher_uri = hentity->watcher_uri;
 		subs.contact = &hentity->contact;
 
-		if(hentity->remote_contact.s)
+		/* RFC 6665 3.1.2 and 4.1.2.2: after losing a reg-event dialog,
+		 * the initial request must identify the original resource. The old
+		 * notifier Contact is only the target for the lost dialog. Routing
+		 * comes from the explicit proxy, persisted preloaded Route, or the
+		 * module proxy; an old dialog Record-Route is not a service route. */
+		if(ps->code == 481 && (hentity->event & REGINFO_EVENT)) {
+			LM_INFO("Reginfo subscription dialog lost (481); recreating for "
+					"[%.*s]\n",
+					subs.pres_uri->len, subs.pres_uri->s);
+		} else if(hentity->remote_contact.s)
 			subs.remote_target = &hentity->remote_contact;
 
 		if(hentity->desired_expires == 0)
@@ -529,6 +857,8 @@ void subs_cback_func(struct cell *t, int cb_type, struct tmcb_params *ps)
 					 + hentity->id.len)
 					 * sizeof(char);
 
+	if(hentity->outbound_proxy && hentity->outbound_proxy->len)
+		size += sizeof(str) + hentity->outbound_proxy->len;
 	if(hentity->extra_headers)
 		size += sizeof(str) + hentity->extra_headers->len * sizeof(char);
 
@@ -601,13 +931,22 @@ void subs_cback_func(struct cell *t, int cb_type, struct tmcb_params *ps)
 		size += hentity->extra_headers->len;
 	}
 
+	if(hentity->outbound_proxy && hentity->outbound_proxy->len) {
+		presentity->outbound_proxy = (str *)((char *)presentity + size);
+		size += sizeof(str);
+		presentity->outbound_proxy->s = (char *)presentity + size;
+		presentity->outbound_proxy->len = hentity->outbound_proxy->len;
+		memcpy(presentity->outbound_proxy->s, hentity->outbound_proxy->s,
+				hentity->outbound_proxy->len);
+		size += hentity->outbound_proxy->len;
+	}
+
 	/* write the remote contact filed */
 	presentity->remote_contact.s =
 			(char *)shm_malloc(contact.len * sizeof(char));
 	if(presentity->remote_contact.s == NULL) {
 		SHM_MEM_ERROR;
-		shm_free(presentity);
-		return;
+		goto error;
 	}
 	memcpy(presentity->remote_contact.s, contact.s, contact.len);
 	presentity->remote_contact.len = contact.len;
@@ -644,11 +983,13 @@ void subs_cback_func(struct cell *t, int cb_type, struct tmcb_params *ps)
 			LM_ERR("Could not convert temporary dialog into a dialog\n");
 			goto error;
 		}
+		presentity = NULL;
 	} else {
 		if(convert_temporary_dialog(presentity) < 0) {
 			LM_ERR("Could not convert temporary dialog into a dialog\n");
 			goto error;
 		}
+		presentity = NULL;
 	}
 
 done:
@@ -684,6 +1025,7 @@ error:
 end:
 
 	if(hentity) {
+		release_unsubscribe(hentity->pending_unsubscribe);
 		shm_free(hentity);
 		hentity = NULL;
 	}
@@ -887,6 +1229,9 @@ int send_subscribe(subs_info_t *subs)
 	ua_pres_t dbpres;
 	str pres_uri = {0, 0}, watcher_uri = {0, 0}, extra_headers = {0, 0};
 	dlg_t *td = NULL;
+	str route = STR_NULL;
+	str *proxy;
+	time_t previous_desired = 0, previous_expires = 0;
 
 
 	memset(&dbpres, 0, sizeof(dbpres));
@@ -942,6 +1287,17 @@ int send_subscribe(subs_info_t *subs)
 		presentity = search_htable(&pres, hash_code);
 	}
 
+	if(presentity && presentity->to_tag.len && subs->expires != 0
+			&& subs->internal_update_flag != INTERNAL_UPDATE_TRUE
+			&& (pua_subscribe_pending(presentity)
+					|| (presentity->desired_expires
+							&& presentity->desired_expires
+									   <= (int)time(NULL)))) {
+		/* A caller wanting a new subscription must not revive the dialog
+		 * whose cancellation is in progress (RFC 6665 4.1.2.3). */
+		goto insert;
+	}
+
 	/* if flag == INSERT_TYPE insert no matter what the search result is */
 	if(subs->flag & INSERT_TYPE) {
 		LM_DBG("A subscription request with insert type\n");
@@ -964,6 +1320,21 @@ int send_subscribe(subs_info_t *subs)
 				   " and no record found\n");
 			subs->flag = INSERT_TYPE;
 		}
+		proxy = subs->outbound_proxy;
+		if(!proxy || !proxy->len) {
+			result = (subs->event & REGINFO_EVENT)
+							 ? subscribe_route(subs->extra_headers, &route)
+							 : 0;
+			if(result < 0) {
+				if(dbmode != PUA_DB_ONLY)
+					lock_release(&HashT->p_records[hash_code].lock);
+				goto error;
+			}
+			proxy = result ? &route : &outbound_proxy;
+		}
+		LM_DBG("Initial SUBSCRIBE resource=[%.*s] next-hop=[%.*s]\n",
+				subs->pres_uri->len, subs->pres_uri->s, proxy->len,
+				ZSW(proxy->s));
 		hentity = subscribe_cbparam(subs, REQ_OTHER);
 		if(hentity == NULL) {
 			LM_ERR("while building callback"
@@ -981,7 +1352,7 @@ int send_subscribe(subs_info_t *subs)
 									: subs->pres_uri, /* Request-URI*/
 				subs->pres_uri,						  /* To */
 				subs->watcher_uri,					  /* From */
-				subs->outbound_proxy				  /* Outbound_proxy */
+				proxy								  /* Outbound_proxy */
 		);
 		if(result < 0) {
 			LM_ERR("while sending request with t_request\n");
@@ -1100,6 +1471,15 @@ int send_subscribe(subs_info_t *subs)
 			goto done;
 		}
 
+		if(subs->expires == 0 && presentity->desired_expires
+				&& presentity->desired_expires <= (int)time(NULL)) {
+			LM_DBG("Subscription already closing; skipping repeated "
+				   "cancellation\n");
+			if(dbmode != PUA_DB_ONLY)
+				lock_release(&HashT->p_records[hash_code].lock);
+			goto done;
+		}
+
 		td = pua_build_dlg_t(presentity);
 		if(td == NULL) {
 			LM_ERR("while building tm dlg_t structure");
@@ -1108,9 +1488,44 @@ int send_subscribe(subs_info_t *subs)
 			goto error;
 		}
 
-		hentity = subs_cbparam_indlg(presentity, expires, REQ_OTHER);
+		/* Keep the caller's lifetime intent separate from the finite wire
+		 * Expires value used to refresh an indefinite subscription. */
+		hentity = subs_cbparam_indlg(presentity, subs->expires, REQ_OTHER);
 		if(hentity == NULL) {
 			LM_ERR("while building callback param\n");
+			if(dbmode != PUA_DB_ONLY)
+				lock_release(&HashT->p_records[hash_code].lock);
+			goto error;
+		}
+		if(subs->expires == 0) {
+			result = reserve_unsubscribe(
+					presentity, &hentity->pending_unsubscribe);
+			if(result <= 0) {
+				if(dbmode != PUA_DB_ONLY)
+					lock_release(&HashT->p_records[hash_code].lock);
+				shm_free(hentity);
+				hentity = NULL;
+				if(result < 0)
+					goto error;
+				LM_DBG("Unsubscribe already pending for this dialog - "
+					   "skipping\n");
+				goto done;
+			}
+			/* Store cancellation intent before dispatch, including DB-only
+			 * mode. The sweeper must not refresh this dialog afterwards. */
+			previous_desired = presentity->desired_expires;
+			previous_expires = presentity->expires;
+			if(stop_subscribe(presentity, 1) < 0) {
+				release_unsubscribe(hentity->pending_unsubscribe);
+				shm_free(hentity);
+				hentity = NULL;
+				if(dbmode != PUA_DB_ONLY)
+					lock_release(&HashT->p_records[hash_code].lock);
+				goto error;
+			}
+		} else if(pua_subscribe_refresh(presentity) < 0) {
+			shm_free(hentity);
+			hentity = NULL;
 			if(dbmode != PUA_DB_ONLY)
 				lock_release(&HashT->p_records[hash_code].lock);
 			goto error;
@@ -1124,10 +1539,21 @@ int send_subscribe(subs_info_t *subs)
 				subs_cback_func, (void *)hentity);
 		result = tmb.t_request_within(&uac_r);
 		if(result < 0) {
+			restore_subscribe(
+					hentity, hash_code, previous_desired, previous_expires);
+			release_unsubscribe(hentity->pending_unsubscribe);
 			shm_free(hentity);
 			hentity = NULL;
 			LM_ERR("while sending request with t_request\n");
 			goto error;
+		}
+		if(uac_r.cb_flags & TMCB_LOCAL_REQUEST_DROP) {
+			restore_subscribe(
+					hentity, hash_code, previous_desired, previous_expires);
+			release_unsubscribe(hentity->pending_unsubscribe);
+			shm_free(hentity);
+			hentity = NULL;
+			goto done;
 		}
 	}
 
