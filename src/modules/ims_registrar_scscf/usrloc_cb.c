@@ -121,7 +121,7 @@ static void ul_impu_unreg_expired(impurecord_t *r)
 				r->public_identity.len, r->public_identity.s);
 		return;
 	}
-	if(!r->s || r->s->private_identity.len <= 0) {
+	if(!r->s || r->private_identity.len <= 0) {
 		LM_WARN("unregistered profile of <%.*s> expired: no SAR, the record "
 				"has no subscription data\n",
 				r->public_identity.len, r->public_identity.s);
@@ -132,8 +132,9 @@ static void ul_impu_unreg_expired(impurecord_t *r)
 			r->public_identity.len, r->public_identity.s,
 			AVP_IMS_SAR_ADMINISTRATIVE_DEREGISTRATION,
 			nw_dereg_type_name(AVP_IMS_SAR_ADMINISTRATIVE_DEREGISTRATION));
-	cxdx_send_sar(NULL, r->public_identity, r->s->private_identity,
-			scscf_name_str, AVP_IMS_SAR_ADMINISTRATIVE_DEREGISTRATION,
+	/* Selective RTR updates the record owner, not the immutable profile. */
+	cxdx_send_sar(NULL, r->public_identity, r->private_identity, scscf_name_str,
+			AVP_IMS_SAR_ADMINISTRATIVE_DEREGISTRATION,
 			AVP_IMS_SAR_USER_DATA_NOT_AVAILABLE, 0);
 	r->reg_state = IMPU_NOT_REGISTERED;
 }
@@ -150,6 +151,10 @@ void ul_impu_removed(impurecord_t *r, ucontact_t *c, int type, void *param)
 	 * this callback.
 	 * USER_DEREGISTRATION belongs to the UE's REGISTER and does not come
 	 * through here. */
+	/* A selective RTR can retain contacts of a different IMPI while the
+	 * immutable service profile still names the removed private identity. */
+	str private_identity = c && c->private_identity.len ? c->private_identity
+														: r->private_identity;
 	int assignment_type = AVP_IMS_SAR_TIMEOUT_DEREGISTRATION;
 	int data_available = AVP_IMS_SAR_USER_DATA_NOT_AVAILABLE;
 
@@ -180,15 +185,16 @@ void ul_impu_removed(impurecord_t *r, ucontact_t *c, int type, void *param)
 		return;
 	}
 
-	if(r->reg_state != IMPU_NOT_REGISTERED && r->send_sar_on_delete && r->s) {
+	if(r->reg_state != IMPU_NOT_REGISTERED && r->send_sar_on_delete && r->s
+			&& private_identity.len) {
 		LM_DBG("Sending SAR to DeRegister [%.*s] (pvt: <%.*s>)\n",
 				r->public_identity.len, r->public_identity.s,
-				r->s->private_identity.len, r->s->private_identity.s);
+				private_identity.len, private_identity.s);
 		LM_INFO("network de-registration of <%.*s>: SAR with "
 				"Server-Assignment-Type %d (%s)\n",
 				r->public_identity.len, r->public_identity.s, assignment_type,
 				nw_dereg_type_name(assignment_type));
-		cxdx_send_sar(NULL, r->public_identity, r->s->private_identity,
+		cxdx_send_sar(NULL, r->public_identity, private_identity,
 				scscf_name_str, assignment_type, data_available, 0);
 		r->nw_dereg_admin = 0;
 		/* TS 29.228 6.1.2.1: the HSS moves the identity to Not Registered
