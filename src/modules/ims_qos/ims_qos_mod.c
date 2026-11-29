@@ -717,7 +717,7 @@ static int get_identifier(str *src)
 		}
 		identifier.s = (char *)pkg_malloc(src->len + 1);
 		if(!identifier.s) {
-			LM_ERR("no more pkg mem\n");
+			PKG_MEM_ERROR;
 			return -1;
 		}
 		memset(identifier.s, 0, src->len + 1);
@@ -887,7 +887,7 @@ static int w_rx_aar(struct sip_msg *msg, char *route, char *dir, char *c_id,
 			_pv_treq.buf_size = t->uas.request->len + 1;
 			_pv_treq.buf = (char *)pkg_malloc(_pv_treq.buf_size * sizeof(char));
 			if(_pv_treq.buf == NULL) {
-				LM_ERR("no more pkg\n");
+				PKG_MEM_ERROR;
 				_pv_treq.buf_size = 0;
 				return -1;
 			}
@@ -973,7 +973,7 @@ static int w_rx_aar(struct sip_msg *msg, char *route, char *dir, char *c_id,
 	//store call id
 	saved_t_data->callid.s = (char *)shm_malloc(callid.len + 1);
 	if(!saved_t_data->callid.s) {
-		LM_ERR("no more memory trying to save transaction state : callid\n");
+		SHM_MEM_ERROR_FMT("to save transaction state : callid\n");
 		shm_free(saved_t_data);
 		return result;
 	}
@@ -984,7 +984,7 @@ static int w_rx_aar(struct sip_msg *msg, char *route, char *dir, char *c_id,
 	//store ttag
 	saved_t_data->ttag.s = (char *)shm_malloc(ttag.len + 1);
 	if(!saved_t_data->ttag.s) {
-		LM_ERR("no more memory trying to save transaction state : ttag\n");
+		SHM_MEM_ERROR_FMT("to save transaction state : ttag\n");
 		shm_free(saved_t_data);
 		return result;
 	}
@@ -995,7 +995,7 @@ static int w_rx_aar(struct sip_msg *msg, char *route, char *dir, char *c_id,
 	//store ftag
 	saved_t_data->ftag.s = (char *)shm_malloc(ftag.len + 1);
 	if(!saved_t_data->ftag.s) {
-		LM_ERR("no more memory trying to save transaction state : ftag\n");
+		SHM_MEM_ERROR_FMT("to save transaction state : ftag\n");
 		shm_free(saved_t_data);
 		return result;
 	}

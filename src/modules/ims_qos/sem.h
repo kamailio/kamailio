@@ -66,7 +66,7 @@ typedef sem_t gen_sem_t;
 	do {                                                                       \
 		sem_ptr = shm_malloc(sizeof(gen_sem_t));                               \
 		if(!sem_ptr) {                                                         \
-			LM_ERR("Error allocating %lx bytes of shm!\n", sizeof(gen_sem_t)); \
+			SHM_MEM_ERROR_FMT("allocating %lx bytes of shm!\n", sizeof(gen_sem_t)); \
 		}                                                                      \
 		if(sem_init(sem_ptr, 1, value) < 0) {                                  \
 			LM_ERR("Error > %s\n", strerror(errno));                           \

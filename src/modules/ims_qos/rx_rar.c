@@ -115,7 +115,7 @@ static void queue_release(str *id)
 	if(!r) {
 		r = shm_malloc(sizeof(bearer_release_t) + id->len);
 		if(!r) {
-			LM_ERR("no more shm memory\n");
+			SHM_MEM_ERROR;
 		} else {
 			r->id.s = (char *)(r + 1);
 			r->id.len = id->len;

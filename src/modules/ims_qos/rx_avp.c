@@ -199,9 +199,7 @@ int rx_add_framed_ip_avp(AAA_AVP_LIST *list, str ip, uint16_t version)
 			pkg_free(ip_buf);
 		ip_buf = (char *)pkg_malloc(len);
 		if(!ip_buf) {
-			LM_ERR("rx_add_framed_ip_avp: out of memory \
-					    when allocating %i bytes in pkg\n",
-					len);
+			PKG_MEM_ERROR_FMT("when allocating %i bytes in pkg\n", len);
 			goto error;
 		}
 		ip_buflen = len;
@@ -756,9 +754,7 @@ AAA_AVP *rx_create_media_subcomponent_avp(int number, str *proto, str *ipA,
 			pkg_free(flowdata_buf.s);
 		flowdata_buf.s = (char *)pkg_malloc(len);
 		if(!flowdata_buf.s) {
-			LM_ERR("PCC_create_media_component: out of memory \
-                                                        when allocating %i bytes in pkg\n",
-					len);
+			PKG_MEM_ERROR_FMT("when allocating %i bytes in pkg\n", len);
 			return NULL;
 		}
 		flowdata_buflen = len;
@@ -799,9 +795,7 @@ AAA_AVP *rx_create_media_subcomponent_avp(int number, str *proto, str *ipA,
 			pkg_free(flowdata_buf.s);
 		flowdata_buf.s = (char *)pkg_malloc(len);
 		if(!flowdata_buf.s) {
-			LM_ERR("PCC_create_media_component: out of memory \
-                                                                when allocating %i bytes in pkg\n",
-					len);
+			PKG_MEM_ERROR_FMT("when allocating %i bytes in pkg\n", len);
 			return NULL;
 		}
 		flowdata_buflen = len;
@@ -856,9 +850,7 @@ AAA_AVP *rx_create_media_subcomponent_avp(int number, str *proto, str *ipA,
 				pkg_free(flowdata_buf.s);
 			flowdata_buf.s = (char *)pkg_malloc(len);
 			if(!flowdata_buf.s) {
-				LM_ERR("PCC_create_media_component: out of memory \
-																when allocating %i bytes in pkg\n",
-						len);
+				PKG_MEM_ERROR_FMT("when allocating %i bytes in pkg\n", len);
 				return NULL;
 			}
 			flowdata_buflen = len;
@@ -886,9 +878,7 @@ AAA_AVP *rx_create_media_subcomponent_avp(int number, str *proto, str *ipA,
 				pkg_free(flowdata_buf.s);
 			flowdata_buf.s = (char *)pkg_malloc(len);
 			if(!flowdata_buf.s) {
-				LM_ERR("PCC_create_media_component: out of memory \
-																		when allocating %i bytes in pkg\n",
-						len);
+				PKG_MEM_ERROR_FMT("when allocating %i bytes in pkg\n", len);
 				return NULL;
 			}
 			flowdata_buflen = len;
@@ -951,9 +941,7 @@ AAA_AVP *rx_create_media_subcomponent_avp(int number, str *proto, str *ipA,
 				pkg_free(flowdata_buf.s);
 			flowdata_buf.s = (char *)pkg_malloc(len);
 			if(!flowdata_buf.s) {
-				LM_ERR("PCC_create_media_component: out of memory \
-																when allocating %i bytes in pkg\n",
-						len);
+				PKG_MEM_ERROR_FMT("when allocating %i bytes in pkg\n", len);
 				return NULL;
 			}
 			flowdata_buflen = len;
@@ -980,9 +968,7 @@ AAA_AVP *rx_create_media_subcomponent_avp(int number, str *proto, str *ipA,
 					pkg_free(flowdata_buf.s);
 				flowdata_buf.s = (char *)pkg_malloc(len);
 				if(!flowdata_buf.s) {
-					LM_ERR("PCC_create_media_component: out of memory \
-																		when allocating %i bytes in pkg\n",
-							len);
+					PKG_MEM_ERROR_FMT("when allocating %i bytes in pkg\n", len);
 					return NULL;
 				}
 				flowdata_buflen = len;
@@ -1010,9 +996,7 @@ AAA_AVP *rx_create_media_subcomponent_avp(int number, str *proto, str *ipA,
 				pkg_free(flowdata_buf.s);
 			flowdata_buf.s = (char *)pkg_malloc(len);
 			if(!flowdata_buf.s) {
-				LM_ERR("PCC_create_media_component: out of memory \
-																when allocating %i bytes in pkg\n",
-						len);
+				PKG_MEM_ERROR_FMT("when allocating %i bytes in pkg\n", len);
 				return NULL;
 			}
 			flowdata_buflen = len;
@@ -1039,9 +1023,7 @@ AAA_AVP *rx_create_media_subcomponent_avp(int number, str *proto, str *ipA,
 					pkg_free(flowdata_buf.s);
 				flowdata_buf.s = (char *)pkg_malloc(len);
 				if(!flowdata_buf.s) {
-					LM_ERR("PCC_create_media_component: out of memory \
-																		when allocating %i bytes in pkg\n",
-							len);
+					PKG_MEM_ERROR_FMT("when allocating %i bytes in pkg\n", len);
 					return NULL;
 				}
 				flowdata_buflen = len;
@@ -1070,9 +1052,7 @@ AAA_AVP *rx_create_media_subcomponent_avp(int number, str *proto, str *ipA,
 				pkg_free(flowdata_buf.s);
 			flowdata_buf.s = (char *)pkg_malloc(len);
 			if(!flowdata_buf.s) {
-				LM_ERR("PCC_create_media_component: out of memory \
-																when allocating %i bytes in pkg\n",
-						len);
+				PKG_MEM_ERROR_FMT("when allocating %i bytes in pkg\n", len);
 				return NULL;
 			}
 			flowdata_buflen = len;
@@ -1098,9 +1078,7 @@ AAA_AVP *rx_create_media_subcomponent_avp(int number, str *proto, str *ipA,
 					pkg_free(flowdata_buf.s);
 				flowdata_buf.s = (char *)pkg_malloc(len);
 				if(!flowdata_buf.s) {
-					LM_ERR("PCC_create_media_component: out of memory \
-																		when allocating %i bytes in pkg\n",
-							len);
+					PKG_MEM_ERROR_FMT("when allocating %i bytes in pkg\n", len);
 					return NULL;
 				}
 				flowdata_buflen = len;
@@ -1126,9 +1104,7 @@ AAA_AVP *rx_create_media_subcomponent_avp(int number, str *proto, str *ipA,
 				pkg_free(flowdata_buf.s);
 			flowdata_buf.s = (char *)pkg_malloc(len);
 			if(!flowdata_buf.s) {
-				LM_ERR("PCC_create_media_component: out of memory \
-																when allocating %i bytes in pkg\n",
-						len);
+				PKG_MEM_ERROR_FMT("when allocating %i bytes in pkg\n", len);
 				return NULL;
 			}
 			flowdata_buflen = len;
@@ -1154,9 +1130,7 @@ AAA_AVP *rx_create_media_subcomponent_avp(int number, str *proto, str *ipA,
 					pkg_free(flowdata_buf.s);
 				flowdata_buf.s = (char *)pkg_malloc(len);
 				if(!flowdata_buf.s) {
-					LM_ERR("PCC_create_media_component: out of memory \
-																		when allocating %i bytes in pkg\n",
-							len);
+					PKG_MEM_ERROR_FMT("when allocating %i bytes in pkg\n", len);
 					return NULL;
 				}
 				flowdata_buflen = len;

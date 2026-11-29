@@ -72,7 +72,7 @@ int init_cdp_cb_event_list()
 {
 	cdp_event_list = shm_malloc(sizeof(cdp_cb_event_list_t));
 	if(!cdp_event_list) {
-		LM_ERR("No more SHM mem\n");
+		SHM_MEM_ERROR;
 		return 0;
 	}
 	memset(cdp_event_list, 0, sizeof(cdp_cb_event_list_t));
@@ -111,7 +111,7 @@ cdp_cb_event_t *new_cdp_cb_event(
 {
 	cdp_cb_event_t *new_event = shm_malloc(sizeof(cdp_cb_event_t));
 	if(!new_event) {
-		LM_ERR("no more shm mem\n");
+		SHM_MEM_ERROR;
 		return NULL;
 	}
 	memset(new_event, 0, sizeof(cdp_cb_event_t));
@@ -122,7 +122,7 @@ cdp_cb_event_t *new_cdp_cb_event(
 				rx_session_id->s);
 		new_event->rx_session_id.s = (char *)shm_malloc(rx_session_id->len);
 		if(!new_event->rx_session_id.s) {
-			LM_ERR("no more shm memory\n");
+			SHM_MEM_ERROR;
 			shm_free(new_event);
 			return NULL;
 		}

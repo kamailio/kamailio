@@ -79,7 +79,7 @@ int create_new_regsessiondata(str *domain, str *aor, str *ip, int ip_version,
 			  + sizeof(rx_authsessiondata_t);
 	rx_authsessiondata_t *p_session_data = shm_malloc(len);
 	if(!p_session_data) {
-		LM_ERR("no more shm memory\n");
+		SHM_MEM_ERROR;
 		return -1;
 	}
 	memset(p_session_data, 0, len);
@@ -139,7 +139,7 @@ int create_new_callsessiondata(str *callid, str *ftag, str *ttag,
 			  + sizeof(rx_authsessiondata_t);
 	rx_authsessiondata_t *call_session_data = shm_malloc(len);
 	if(!call_session_data) {
-		LM_ERR("no more shm mem trying to create call_session_data of size "
+		SHM_MEM_ERROR_FMT("to create call_session_data of size "
 			   "%d\n",
 				len);
 		return -1;
@@ -226,7 +226,7 @@ int add_flow_description(rx_authsessiondata_t *session_data, int stream_num,
 			  + rpl_sdp_raw_stream->len + sizeof(flow_description_t);
 	fd = shm_malloc(len);
 	if(!fd) {
-		LM_ERR("no more shm mem trying to create new flow description of size "
+		SHM_MEM_ERROR_FMT("to create new flow description of size "
 			   "%d\n",
 				len);
 		return -1;
