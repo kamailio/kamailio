@@ -60,18 +60,19 @@ Dragos Vingarzan
               3.13. regex_sdp_ip_prefix_to_maintain_in_fd (String)
               3.14. terminate_dialog_on_rx_failure integer
               3.15. delete_contact_on_rx_failure integer
-              3.16. include_rtcp_fd integer
-              3.17. af_signaling_ip (String)
-              3.18. af_signaling_ip6 (String)
-              3.19. media_type (String)
-              3.20. flow_protocol (String)
-              3.21. omit_flow_ports integer
-              3.22. rs_default_bandwidth integer
-              3.23. rr_default_bandwidth integer
-              3.24. suspend_transaction integer
-              3.25. recv_mode integer
-              3.26. dialog_direction integer
-              3.27. trust_bottom_via (int)
+              3.16. bearer_release_wait integer
+              3.17. include_rtcp_fd integer
+              3.18. af_signaling_ip (String)
+              3.19. af_signaling_ip6 (String)
+              3.20. media_type (String)
+              3.21. flow_protocol (String)
+              3.22. omit_flow_ports integer
+              3.23. rs_default_bandwidth integer
+              3.24. rr_default_bandwidth integer
+              3.25. suspend_transaction integer
+              3.26. recv_mode integer
+              3.27. dialog_direction integer
+              3.28. trust_bottom_via (int)
 
         4. Functions
 
@@ -101,20 +102,21 @@ Dragos Vingarzan
    1.13. regex_sdp_ip_prefix_to_maintain_in_fd parameter usage
    1.14. terminate_dialog_on_rx_failure parameter usage
    1.15. delete_contact_on_rx_failure parameter usage
-   1.16. include_rtcp_fd parameter usage
-   1.17. af_signaling_ip parameter usage
-   1.18. af_signaling_ip6 parameter usage
-   1.19. media_type parameter usage
-   1.20. flow_protocol parameter usage
-   1.21. omit_flow_ports parameter usage
-   1.22. rs_default_bandwidth parameter usage
-   1.23. rr_default_bandwidth parameter usage
-   1.24. suspend_transaction parameter usage
-   1.25. recv_mode parameter usage
-   1.26. dialog_direction parameter usage
-   1.27. trust_bottom_via parameter usage
-   1.28. Rx_AAR_Register
-   1.29. Rx_AAR
+   1.16. bearer_release_wait parameter usage
+   1.17. include_rtcp_fd parameter usage
+   1.18. af_signaling_ip parameter usage
+   1.19. af_signaling_ip6 parameter usage
+   1.20. media_type parameter usage
+   1.21. flow_protocol parameter usage
+   1.22. omit_flow_ports parameter usage
+   1.23. rs_default_bandwidth parameter usage
+   1.24. rr_default_bandwidth parameter usage
+   1.25. suspend_transaction parameter usage
+   1.26. recv_mode parameter usage
+   1.27. dialog_direction parameter usage
+   1.28. trust_bottom_via parameter usage
+   1.29. Rx_AAR_Register
+   1.30. Rx_AAR
 
 Chapter 1. Admin Guide
 
@@ -143,18 +145,19 @@ Chapter 1. Admin Guide
         3.13. regex_sdp_ip_prefix_to_maintain_in_fd (String)
         3.14. terminate_dialog_on_rx_failure integer
         3.15. delete_contact_on_rx_failure integer
-        3.16. include_rtcp_fd integer
-        3.17. af_signaling_ip (String)
-        3.18. af_signaling_ip6 (String)
-        3.19. media_type (String)
-        3.20. flow_protocol (String)
-        3.21. omit_flow_ports integer
-        3.22. rs_default_bandwidth integer
-        3.23. rr_default_bandwidth integer
-        3.24. suspend_transaction integer
-        3.25. recv_mode integer
-        3.26. dialog_direction integer
-        3.27. trust_bottom_via (int)
+        3.16. bearer_release_wait integer
+        3.17. include_rtcp_fd integer
+        3.18. af_signaling_ip (String)
+        3.19. af_signaling_ip6 (String)
+        3.20. media_type (String)
+        3.21. flow_protocol (String)
+        3.22. omit_flow_ports integer
+        3.23. rs_default_bandwidth integer
+        3.24. rr_default_bandwidth integer
+        3.25. suspend_transaction integer
+        3.26. recv_mode integer
+        3.27. dialog_direction integer
+        3.28. trust_bottom_via (int)
 
    4. Functions
 
@@ -210,18 +213,19 @@ Chapter 1. Admin Guide
    3.13. regex_sdp_ip_prefix_to_maintain_in_fd (String)
    3.14. terminate_dialog_on_rx_failure integer
    3.15. delete_contact_on_rx_failure integer
-   3.16. include_rtcp_fd integer
-   3.17. af_signaling_ip (String)
-   3.18. af_signaling_ip6 (String)
-   3.19. media_type (String)
-   3.20. flow_protocol (String)
-   3.21. omit_flow_ports integer
-   3.22. rs_default_bandwidth integer
-   3.23. rr_default_bandwidth integer
-   3.24. suspend_transaction integer
-   3.25. recv_mode integer
-   3.26. dialog_direction integer
-   3.27. trust_bottom_via (int)
+   3.16. bearer_release_wait integer
+   3.17. include_rtcp_fd integer
+   3.18. af_signaling_ip (String)
+   3.19. af_signaling_ip6 (String)
+   3.20. media_type (String)
+   3.21. flow_protocol (String)
+   3.22. omit_flow_ports integer
+   3.23. rs_default_bandwidth integer
+   3.24. rr_default_bandwidth integer
+   3.25. suspend_transaction integer
+   3.26. recv_mode integer
+   3.27. dialog_direction integer
+   3.28. trust_bottom_via (int)
 
 3.1. rx_dest_realm (string)
 
@@ -419,111 +423,128 @@ modparam("ims_qos", "terminate_dialog_on_rx_failure", 0)
 modparam("ims_qos", "delete_contact_on_rx_failure", 0)
 ...
 
-3.16. include_rtcp_fd integer
+3.16. bearer_release_wait integer
+
+   Seconds to wait, after a RAR from the PCRF reports the loss or release
+   of the bearer of some media of a session, for a SIP request that
+   removes that media. When none arrives, or does not remove all of it,
+   the Rx session is terminated and, if terminate_dialog_on_rx_failure is
+   set, the dialog is released (TS 24.229 5.2.8.1). A RAR reporting the
+   recovery of the bearer cancels the release. A loss of the signalling
+   bearer terminates the signalling Rx session without waiting.
+
+   Default value is 5
+
+   Example 1.16. bearer_release_wait parameter usage
+...
+modparam("ims_qos", "bearer_release_wait", 10)
+...
+
+3.17. include_rtcp_fd integer
 
    If set then a flow description is added for media flows - next
    available odd port is used as the default for RTCP traffic
 
    Default value is 0, RTCP flow description not added
 
-   Example 1.16. include_rtcp_fd parameter usage
+   Example 1.17. include_rtcp_fd parameter usage
 ...
 modparam("ims_qos", "include_rtcp_fd", 1)
 ...
 
-3.17. af_signaling_ip (String)
+3.18. af_signaling_ip (String)
 
    Set P-CSCF IPv4 address to generate the flows for the UE - PCSCF
    signaling path. Used only for AAR register, Flow-Description AVP (507)
 
    Default value is 127.0.0.1
 
-   Example 1.17. af_signaling_ip parameter usage
+   Example 1.18. af_signaling_ip parameter usage
 ...
 modparam("ims_qos", "af_signaling_ip", "127.0.0.1")
 ...
 
-3.18. af_signaling_ip6 (String)
+3.19. af_signaling_ip6 (String)
 
    Set P-CSCF IPv6 address to generate the flows for the UE - PCSCF
    signaling path. Used only for AAR register, Flow-Description AVP (507)
 
    Default value is ""
 
-   Example 1.18. af_signaling_ip6 parameter usage
+   Example 1.19. af_signaling_ip6 parameter usage
 ...
 modparam("ims_qos", "af_signaling_ip6", "fd16::205:2dee:ce4a:ab22")
 ...
 
-3.19. media_type (String)
+3.20. media_type (String)
 
    Describe Media Type AVP(520) for AAR register
 
    Default value is 'control'
 
-   Example 1.19. media_type parameter usage
+   Example 1.20. media_type parameter usage
 ...
 modparam("ims_qos", "media_type", "audio")
 ...
 
-3.20. flow_protocol (String)
+3.21. flow_protocol (String)
 
    Describe Flow protocol for Flow-Description AVP (507). Used only for
    AAR register
 
    Default value is 'IP'
 
-   Example 1.20. flow_protocol parameter usage
+   Example 1.21. flow_protocol parameter usage
 ...
 modparam("ims_qos", "flow_protocol", "UDP")
 ...
 
-3.21. omit_flow_ports integer
+3.22. omit_flow_ports integer
 
    If set to 1 ommit ports for Flow-Description AVP (507). Used only for
    AAR register
 
    Default value is 0, Add ports to Flow-Description AVP (507)
 
-   Example 1.21. omit_flow_ports parameter usage
+   Example 1.22. omit_flow_ports parameter usage
 ...
 modparam("ims_qos", "omit_flow_ports", 1)
 ...
 
-3.22. rs_default_bandwidth integer
+3.23. rs_default_bandwidth integer
 
    Describe default RS-Bandwidth AVP(522) for AAR
 
    Default value is 0
 
-   Example 1.22. rs_default_bandwidth parameter usage
+   Example 1.23. rs_default_bandwidth parameter usage
 ...
 modparam("ims_qos", "rs_default_bandwidth", 600)
 ...
 
-3.23. rr_default_bandwidth integer
+3.24. rr_default_bandwidth integer
 
    Describe default RR-Bandwidth AVP(521) for AAR
 
    Default value is 0
 
-   Example 1.23. rr_default_bandwidth parameter usage
+   Example 1.24. rr_default_bandwidth parameter usage
 ...
 modparam("ims_qos", "rr_default_bandwidth", 2000)
 ...
 
-3.24. suspend_transaction integer
+3.25. suspend_transaction integer
 
    If enabled, suspends the tm transaction while doing the AAR.
 
    Default value is 1 (enabled)
 
-   Example 1.24. suspend_transaction parameter usage
+   Example 1.25. suspend_transaction parameter usage
 ...
 modparam("ims_qos", "suspend_transaction", 0)
 ...
 
-3.25. recv_mode integer
+3.26. recv_mode integer
 
    If set to 0, rx_aar_register() takes the received-from address values
    (IP, port, proto) from the IP frame. If set to 1, it takes them from
@@ -531,12 +552,12 @@ modparam("ims_qos", "suspend_transaction", 0)
 
    Default value is 0
 
-   Example 1.25. recv_mode parameter usage
+   Example 1.26. recv_mode parameter usage
 ...
 modparam("ims_qos", "recv_mode", 1)
 ...
 
-3.26. dialog_direction integer
+3.27. dialog_direction integer
 
    If set to 1, DLG_MOBILE_ORIGINATING is set to
    rx_add_media_component_description_avp() instead of DLG_MOBILE_REGISTER
@@ -544,12 +565,12 @@ modparam("ims_qos", "recv_mode", 1)
 
    Default value is 3
 
-   Example 1.26. dialog_direction parameter usage
+   Example 1.27. dialog_direction parameter usage
 ...
 modparam("ims_qos", "dialog_direction", 1)
 ...
 
-3.27. trust_bottom_via (int)
+3.28. trust_bottom_via (int)
 
    If set to 1 it will trust the bottom Via as the UE IP/port/transport
    when doing client identification.
@@ -580,7 +601,7 @@ modparam("ims_qos", "dialog_direction", 1)
    Default value is 0 (trust received-from IP and alias in Contact, and,
    unfortunately somewhat wrongly top/bottom Via on requests/responses).
 
-   Example 1.27. trust_bottom_via parameter usage
+   Example 1.28. trust_bottom_via parameter usage
 ...
 modparam("ims_qos", "trust_bottom_via", 1)
 ...
@@ -615,7 +636,7 @@ modparam("ims_qos", "trust_bottom_via", 1)
    p.s. this is executed asynchronously. See example on how to retrieve
    return value
 
-   Example 1.28. Rx_AAR_Register
+   Example 1.29. Rx_AAR_Register
 ...
 if(Rx_AAR_Register("REG_AAR_REPLY","location")==0){
     exit;
@@ -659,7 +680,7 @@ route[REG_AAR_REPLY]
    p.s. this is executed asynchronously. See example on how to retrieve
    return value
 
-   Example 1.29. Rx_AAR
+   Example 1.30. Rx_AAR
 ...
 if(Rx_AAR("ORIG_SESSION_AAR_REPLY","orig","",-1)==0){
     exit;
