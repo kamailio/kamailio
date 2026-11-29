@@ -1244,6 +1244,10 @@ AAA_AVP *rx_create_codec_data_avp(
 	LM_DBG("data.len is calculated %i, sdp-stream has a len of %i\n", data.len,
 			raw_sdp_stream->len);
 	data.s = (char *)pkg_malloc(data.len);
+	if(!data.s) {
+		PKG_MEM_ERROR;
+		return NULL;
+	}
 	memset(data.s, 0, data.len);
 
 	switch(direction) {
