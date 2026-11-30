@@ -24,7 +24,6 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/time.h>
 #include <time.h>
 
 #include "../../core/sr_module.h"
@@ -271,11 +270,11 @@ static param_export_t params[] = {
 };
 /* clang-format on */
 
-static inline uint64_t lh_now_ms(void)
+static inline uint64_t lh_now_ns(void)
 {
-	struct timeval tv;
-	gettimeofday(&tv, 0);
-	return (uint64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+	struct timespec ts;
+	clock_gettime(CLOCK_REALTIME, &ts);
+	return (uint64_t)ts.tv_sec * 1000000000ULL + ts.tv_nsec;
 }
 
 /* append a string to the per-call buffer; returns pointer to the copy */
@@ -309,7 +308,7 @@ static int lh_fill_default_param(struct sip_msg *_m,
 			break;
 		case LPDT_TIMESTAMP:
 			value->type = LPT_DATE;
-			value->u.date = lh_now_ms();
+			value->u.date = lh_now_ns();
 			break;
 		case LPDT_PLACEHOLDER:
 			pvspec = pv_cache_get(&param->stype);
@@ -407,7 +406,7 @@ static int lh_fill_param(struct sip_msg *_m, struct log_grp_param *param,
 				return -1;
 			tm_.tm_isdst = -1;
 			value->type = LPT_DATE;
-			value->u.date = (uint64_t)mktime(&tm_) * 1000;
+			value->u.date = (uint64_t)mktime(&tm_) * 1000000000ULL;
 			break;
 		case LPT_FLOAT:
 			value->type = LPT_FLOAT;
