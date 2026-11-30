@@ -158,6 +158,8 @@ time_t utc2local(time_t in)
 
 /**
  * portable implementation for clock_gettime(CLOCK_REALTIME, ts)
+ * macOS natively supports clock_gettime(CLOCK_REALTIME, &ts) starting in macOS
+ * 10.12 (Sierra) via <time.h>, so it could be probably removed
  */
 int ksr_clock_gettime(struct timespec *ts)
 {
