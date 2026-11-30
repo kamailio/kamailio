@@ -383,7 +383,7 @@ done:
 	/* TODO: check for other required headers according to request type */
 	LM_DBG("check_required_headers status: %s\n",
 			sanity_check_status ? "PASSED" : "FAILED");
-	return SANITY_CHECK_PASSED;
+	return sanity_check_status;
 }
 
 /* check if the SIP version in the Via header is 2.0 */
