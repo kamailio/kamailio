@@ -44,5 +44,6 @@ int tps_redis_update_branch(
 int tps_redis_update_dialog(
 		sip_msg_t *msg, tps_data_t *md, tps_data_t *sd, uint32_t mode);
 int tps_redis_end_dialog(sip_msg_t *msg, tps_data_t *md, tps_data_t *sd);
+int tps_redis_is_initiator(str *callid, str *tag);
 
 #endif
