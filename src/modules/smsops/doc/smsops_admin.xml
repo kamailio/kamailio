@@ -107,6 +107,57 @@ smsdump();
 		<para><emphasis>$tpdu(key)</emphasis></para>
 	</listitem>
 	</itemizedlist>
+	<para>The text in <emphasis>$tpdu(payload)</emphasis> is UTF-8. It is
+	converted from and to the alphabet the data coding scheme
+	(<emphasis>$tpdu(coding)</emphasis>, 3GPP TS 23.038) names: the GSM 7 bit
+	default alphabet with its extension table, UCS2 (UTF-16, any script,
+	for example coding 8) or 8 bit data (no conversion). A coding with a
+	message class 0, for example 16 or 24, makes a message that is shown at
+	once ("flash").</para>
+	<para>Further keys:</para>
+	<itemizedlist>
+	<listitem>
+		<para><emphasis>$rpdata(type)</emphasis> - 0/1 RP-DATA, 2/3 RP-ACK,
+		4/5 RP-ERROR, 6 RP-SMMA. With type 3 or 5 set,
+		<emphasis>$smsbody</emphasis> is an RP-ACK or RP-ERROR.</para>
+	</listitem>
+	<listitem>
+		<para><emphasis>$rpdata(cause)</emphasis> - cause value of an
+		RP-ERROR (3GPP TS 24.011), for example 22 "memory capacity
+		exceeded".</para>
+	</listitem>
+	<listitem>
+		<para><emphasis>$tpdu(alphabet)</emphasis> - read only: 0 GSM 7 bit,
+		1 8 bit data, 2 UCS2. <emphasis>$tpdu(class)</emphasis> - read only:
+		message class 0 to 3, -1 for none.</para>
+	</listitem>
+	<listitem>
+		<para><emphasis>$tpdu(ud)</emphasis>, <emphasis>$tpdu(udl)</emphasis>
+		- the user data as hex digits, user data header included, and its
+		length field, both as on the wire. When
+		<emphasis>$tpdu(ud)</emphasis> is set, <emphasis>$smsbody</emphasis>
+		carries these octets unchanged instead of
+		<emphasis>$tpdu(payload)</emphasis>; copy bit 0x40 of
+		<emphasis>$tpdu(flags)</emphasis> along with them. This forwards
+		any content: every part of a long message, any alphabet, port
+		addressed and binary messages.</para>
+	</listitem>
+	<listitem>
+		<para><emphasis>$tpdu(scts)</emphasis> - service centre time stamp
+		in seconds since the epoch; not set or 0 when sending: now.</para>
+	</listitem>
+	<listitem>
+		<para><emphasis>$tpdu(type)</emphasis> 2 with
+		<emphasis>$rpdata(type)</emphasis> 1 is an SMS-STATUS-REPORT
+		(3GPP TS 23.040 9.2.2.3): <emphasis>$tpdu(reference)</emphasis> is
+		the reference of the message it reports on,
+		<emphasis>$tpdu(destination)</emphasis> its recipient,
+		<emphasis>$tpdu(scts)</emphasis> the time it was submitted,
+		<emphasis>$tpdu(discharge)</emphasis> the time of the outcome and
+		<emphasis>$tpdu(status)</emphasis> the outcome, for example 0
+		"received" or 70 "validity period expired".</para>
+	</listitem>
+	</itemizedlist>
 	</section>
 
 </chapter>
