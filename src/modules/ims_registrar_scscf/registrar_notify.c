@@ -56,6 +56,7 @@
 #include "../../core/parser/parse_from.h"
 #include "../../core/parser/parse_content.h"
 #include "../../core/parser/parse_uri.h"
+#include "../../core/strutils.h"
 #include "../../core/dprint.h" /* TIME_T_FMT */
 #include <stdarg.h>
 #include <libxml/parser.h>
@@ -95,6 +96,7 @@ static str ctype_hdr2 = {"\r\n", 2};
 
 extern int ue_unsubscribe_on_dereg;
 extern int subscription_expires_range;
+extern int subscription_allow_ifc_as;
 
 extern char *domain;
 
@@ -296,6 +298,33 @@ error:
 	return ret;
 }
 
+/**
+ * Check if the identity is an application server of the initial filter
+ * criteria of the subscription. The URIs are compared with cmp_aor_str():
+ * user, host and port, not the parameters.
+ * The subscription has to be locked by the caller.
+ */
+static int reg_is_ifc_application_server(ims_subscription *s, str *identity)
+{
+	ims_service_profile *sp;
+	str *as;
+	int i, j;
+
+	if(s == NULL || identity == NULL || identity->len <= 0)
+		return 0;
+	for(i = 0; i < s->service_profiles_cnt; i++) {
+		sp = &(s->service_profiles[i]);
+		for(j = 0; j < sp->filter_criteria_cnt; j++) {
+			as = &(sp->filter_criteria[j].application_server.server_name);
+			if(as->len > 0 && cmp_aor_str(as, identity) == 0) {
+				LM_DBG("Identity found as AS in SP[%d] iFC[%d]\n", i, j);
+				return 1;
+			}
+		}
+	}
+	return 0;
+}
+
 int can_subscribe_to_reg(struct sip_msg *msg, char *_t, char *str2)
 {
 
@@ -430,6 +459,16 @@ int can_subscribe_to_reg(struct sip_msg *msg, char *_t, char *str2)
 					goto done;
 				}
 			}
+		// 3GPP TS 24.229 5.4.2.1.1: the ASs listed in the initial filter
+		// criteria that are part of the trust domain may subscribe; ASs
+		// outside the trust domain: subscription_allow_ifc_as = 0
+		if(subscription_allow_ifc_as
+				&& reg_is_ifc_application_server(r->s, &asserted_id)) {
+			ret = CSCF_RETURN_TRUE;
+			ul.unlock_subscription(r->s);
+			ul.unlock_udomain((udomain_t *)_t, &presentity_uri);
+			goto done;
+		}
 	}
 	ul.unlock_subscription(r->s);
 	LM_DBG("Did not find p-asserted-identity <%.*s> in SP\n", asserted_id.len,
@@ -2383,7 +2422,13 @@ str get_reginfo_partial(impurecord_t *r, ucontact_t *c, int event_type,
 			reginfo_append(&buf, &uri_e);
 
 			param = c->params;
-			while(param && supported_param(&param->name) == 0) {
+			while(param) {
+				// skip the parameter, not the rest of them (as in the
+				// full state document)
+				if(supported_param(&param->name) != 0) {
+					param = param->next;
+					continue;
+				}
 
 				if(param->body.len > 0) {
 					LM_DBG("This contact has params name: [%.*s] body [%.*s]\n",
