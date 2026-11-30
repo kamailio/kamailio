@@ -1,3 +1,1783 @@
+===================== 2026-11-30 Version 6.0.9 Released =====================
+
+===================== Changes Since Version 6.0.8 ===========================
+
+
+commit 802b62e1828f763b7e73d62ba03479c928d0bdec
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Mon Nov 30 08:24:27 2026 +0100
+
+    src: version set to 6.0.9
+
+commit 08dbe5c887bae6179c68466686add3209999e7b9
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Mon Nov 30 08:21:09 2026 +0100
+
+    pkg/kamailio/deb: version set 6.0.9 [skip ci]
+
+commit 7c7d3a554210085be7af62b48580eac20f95f82f
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Mon Nov 30 08:19:31 2026 +0100
+
+    pkg/kamailio: version set 6.0.9 for rpms and alpine [skip ci]
+
+commit f49e9ed375eddb6ff92ec1314c406842cafb9549
+Author: Henning Westerholt <hw@gilawa.com>
+Date:   Sun Nov 29 12:30:25 2026 +0000
+
+    ims_qos: add missing memory allocation check
+    
+    (cherry picked from commit 2332305e7aded63d9625c25352b8fb12ef7b0bfa)
+    (cherry picked from commit d355e81b2f70cce33f86dc997b6a6d6b017f4071)
+
+commit 9b2eca8c7270f15ac68bb752d212f7bd5a3c0373
+Author: Giovanni Maruzzelli <331862+gmaruzz@users.noreply.github.com>
+Date:   Sun Nov 22 12:40:41 2026 +0100
+
+    presence: delete every presentity row of a dialog id, not only the first
+    
+    ps_db_delete_presentity_if_dialog_id_exists() deleted the first
+    presentity row matching the dialog id and returned, leaving any further
+    matching rows behind. The duplicate rows a raced PUBLISH can store for
+    one dialog then linger until they expire. Continue scanning the result
+    and delete every matching row, reporting whether any were found.
+    
+    (cherry picked from commit 74ab4a5452b88f80e0d861590f96de7e0c4b4f65)
+    (cherry picked from commit 0256129acba8a3d448ca05074128cf6596a4127f)
+
+commit 6317adf30dc45c750103818c3339aa02dfcb7eb5
+Author: Victor Seva <vseva@sipwork.pro>
+Date:   Sat Nov 28 11:11:38 2026 +0100
+
+    pkg/kamailio/deb: disable tlsa on some Ubuntu flavors [skip ci]
+
+commit d35cb7de82f2819c140a527de71e837c073d35fc
+Author: Kamailio Dev <kamailio.dev@kamailio.org>
+Date:   Fri Nov 27 10:46:20 2026 +0100
+
+    modules: readme files regenerated - modules ... [skip ci]
+
+commit 028c452b0ca733e8cb49057c548900f3c380c4aa
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Fri Nov 20 11:33:08 2026 +0100
+
+    tm: use STR_EQ macro for matching fields when callid_cseq_matching=1
+    
+    (cherry picked from commit 380bd01d4aadadbc5d8de50c5d4b3fe99b8c1404)
+    (cherry picked from commit 4ca5e137f6a07c1741372e8114ba741ca3ef07d0)
+
+commit 00684b112c4b0151b0d92aa1308b901f92f0fca7
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Sat Nov 21 10:43:44 2026 +0100
+
+    core: parse addr spec - save status for enclosed uri states
+    
+    (cherry picked from commit d79053a62fa56cef76e38ac652a2036ca2b2765a)
+    (cherry picked from commit 6fc6521a2d966a895a8b630d9dee8f9bf71c45b5)
+
+commit 4e948b76cf74a4c188626c999ee1958e0d249309
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Fri Nov 20 13:52:42 2026 +0100
+
+    sanity: empty checks for mandatory headers
+    
+    (cherry picked from commit 8518a082841fa2a227170253836f60a488d49d9c)
+    (cherry picked from commit 32924aa166e48aba17752ee3dc3225efba43e0ce)
+
+commit 080f39672ef59aee57270f3f7c5531982083a93f
+Author: S-P Chan <shihping.chan@gmail.com>
+Date:   Sat Nov 21 08:56:24 2026 +0800
+
+    msrp: fix pkg leak on unparsable frames and the AUTH expires check
+    
+    - fixed: headers leaked on frames that fail parsing
+    - fixed: msrp_cmap_save() read expires from the wrong header
+    - docs: fixed the expires modparam names and the AUTH expires check in the examples
+    
+    (cherry picked from commit 8b15d56c5113ced6f35c7870fe638334bf56a172)
+    (cherry picked from commit bd09ba9c6483a1c69442af66cc70e568ca978b7e)
+    (cherry picked from commit 5a35ecbfe799a22cffa55768a6aa7ba91709a383)
+    (cherry picked from commit 7f1266ca3333b46a4a6d83d9baa2f58b2ed3ae9e)
+
+commit e13b4f60495322b1161c81066365d134c5bcab63
+Author: Victor Seva <vseva@sipwork.pro>
+Date:   Fri Nov 20 12:07:02 2026 +0100
+
+    http_client: fix builds warnings 'curl_easy_setopt expects a long argument'
+    
+    On sid builds:
+    
+    > Warning: /code/src/modules/http_client/functions.c:267:3: warning: call to 'Wcurl_easy_setopt_err_long' declared with 'warning' attribute: curl_easy_setopt expects a long argument [-Wattribute-warning]
+    >  267 |                 curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, params->httpversion);
+    >      |                 ^
+    > /usr/include/x86_64-linux-gnu/curl/typecheck-gcc.h:50:13: note: expanded from macro 'curl_easy_setopt'
+    >   50 |             Wcurl_easy_setopt_err_long();                               \
+    >      |             ^
+    > Warning: /code/src/modules/http_client/functions.c:330:10: warning: call to 'Wcurl_easy_setopt_err_long' declared with 'warning' attribute: curl_easy_setopt expects a long argument [-Wattribute-warning]
+    >  330 |                 res |= curl_easy_setopt(curl, CURLOPT_HTTPAUTH, params->authmethod);
+    >      |                        ^
+    > /usr/include/x86_64-linux-gnu/curl/typecheck-gcc.h:50:13: note: expanded from macro 'curl_easy_setopt'
+    >   50 |             Wcurl_easy_setopt_err_long();                               \
+    >      |             ^
+    > Warning: /code/src/modules/http_client/functions.c:367:10: warning: call to 'Wcurl_easy_setopt_err_long' declared with 'warning' attribute: curl_easy_setopt expects a long argument [-Wattribute-warning]
+    >  367 |                 res |= curl_easy_setopt(
+    >      |                        ^
+    > /usr/include/x86_64-linux-gnu/curl/typecheck-gcc.h:50:13: note: expanded from macro 'curl_easy_setopt'
+    >   50 |             Wcurl_easy_setopt_err_long();                               \
+    >      |             ^
+    > Warning: /code/src/modules/http_client/functions.c:374:9: warning: call to 'Wcurl_easy_setopt_err_long' declared with 'warning' attribute: curl_easy_setopt expects a long argument [-Wattribute-warning]
+    >  374 |         res |= curl_easy_setopt(
+    >      |                ^
+    > /usr/include/x86_64-linux-gnu/curl/typecheck-gcc.h:50:13: note: expanded from macro 'curl_easy_setopt'
+    >   50 |             Wcurl_easy_setopt_err_long();                               \
+    >      |             ^
+    > 4 warnings generated.
+    
+    (cherry picked from commit 027907bae22891dc8dac76e9e82696d5a1cdfd25)
+    (cherry picked from commit 57496416e132d1332adc93c3fa6f56ac7335c12c)
+
+commit b74b89ca59678f0bc6a9c3ebc6c88f0e1a9d79bc
+Author: Daniel Brune <daniel.brune.so@outlook.com>
+Date:   Fri Nov 20 13:26:25 2026 +0000
+
+    nghttp2: reject a second or out-of-context reply
+    
+    nghttp2_reply() uses the request context that the nghttp2 process sets
+    up before it runs event_route[nghttp2:request]. The function is also
+    exported to REQUEST_ROUTE and to KEMI, and nothing checks that a request
+    is being handled or that it has not been answered yet:
+    
+    - called outside of the event route, for example from request_route or
+      from an rtimer route, the context of that process is empty and the
+      stream data pointer is NULL, so the process crashes.
+    - a second call in the same request submits another response on the
+      same stream. It goes out as another HEADERS frame with :status after
+      the final response headers, which makes the response malformed
+      (RFC 9113, section 8.1): the client resets the stream and the body
+      of the first response is lost. The nghttp2 documentation of
+      nghttp2_submit_response() calls a second response on the same stream
+      a programming error.
+    
+    Return an error in both cases before the reply code is stored.
+    
+    (cherry picked from commit a081e8795ec54161279bf003167a7a423d1edc4c)
+    (cherry picked from commit 0bd91d1a3f123433412d63e8abecda24224f1163)
+
+commit c25bd0429718d11e12139263d5be972b7a69676a
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Sat Nov 21 10:15:43 2026 +0100
+
+    core: parser - check if header is set for get_content_length() macro
+    
+    (cherry picked from commit afb39b79eb67c7900ee21fb584845d0a430d882b)
+    (cherry picked from commit 1b90502a6bf8712db99f7fa6c5e9665c62b744a3)
+
+commit 0cfb1e8a19a63ea65f9d6027ffc356f4352cbc76
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Sat Nov 21 11:07:15 2026 +0100
+
+    lrkproxy: handle invalid multipart delimiter spacing
+    
+    (cherry picked from commit 6c7c52092773e7f94ba80b0337061989d5141700)
+    (cherry picked from commit a0193c286e6a97ce27ed173898b384dcc42c7409)
+
+commit da25db67d8a1562cf7e81f2ba0e93ee7fac6f468
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Sat Nov 21 11:06:57 2026 +0100
+
+    rtpproxy: handle invalid multipart delimiter spacing
+    
+    (cherry picked from commit fd7503b151b035e63cf23b255b753d9a1939663d)
+    (cherry picked from commit 56ad0f35db880ed0e16cad80b3a3f9a3e582662d)
+
+commit 5e778826cc3e6441212c8dfe57efa272f5922c41
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Sat Nov 21 11:06:41 2026 +0100
+
+    rtpengine: handle invalid multipart delimiter spacing
+    
+    (cherry picked from commit fc083c755508e919c6de8dd1558e455a545d8da2)
+    (cherry picked from commit 2ce0bf7ec7deb3b78f959f1fca6eb199bb25cb7d)
+
+commit 1e9bc8054a293f3a43de7b6364793c058899bf17
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Sat Nov 21 11:06:08 2026 +0100
+
+    nathelper: handle invalid multipart delimiter spacing
+    
+    (cherry picked from commit 0bde1186a3c65f2bc589cd44d371c19c9da2e3a7)
+    (cherry picked from commit 6dd4ab4061f6c18981c331a6dec8069c33e3f410)
+
+commit 07d4288ec701b525bab74dc8500cf6eb178c94be
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Sat Nov 21 10:24:54 2026 +0100
+
+    nathelper: keep lenght along with start position for handle_ruri_alias() with non-default mode
+    
+    (cherry picked from commit 46a9da1e86a2f3346396c95e9383e66b50d0235b)
+    (cherry picked from commit 88cb488c4ae33c872644a71f2d976da57f7dabfa)
+
+commit 46f3954831b7f3482c823d9aced146f664ef5e09
+Author: AlexisHadj <ah@gilawa.com>
+Date:   Thu Nov 26 14:04:50 2026 +0100
+
+    rtpengine: Added stricter bencode string decoding (#5179)
+    
+    (cherry picked from commit d705aadba34d68815b6ec4994171d22acb53074c)
+    (cherry picked from commit def4eebcba82f0ef97f3d549a2e4734abe9d29cf)
+
+commit fc043fbfa4a749d165232e66f33a2d64dde61e35
+Author: S-P Chan <shihping.chan@gmail.com>
+Date:   Tue Nov 24 21:57:37 2026 +0800
+
+    core: re - improve replacement tokens handling
+    
+    (cherry picked from commit fabdd050812e4791f0b509f7cfd01649167d0b3f)
+
+commit d27e9d5b2d2b483f9c3046fcd78c32b4d791f1a5
+Author: S-P Chan <shihping.chan@gmail.com>
+Date:   Tue Nov 24 10:32:48 2026 +0800
+
+    core: improve content-length handling
+    
+    (cherry picked from commit 753db2ad8c10ad70318648532186dab0ecfb0db6)
+
+commit 0edb32e6fb535169302e1f89835d3523fb4c6c7b
+Author: Henning Westerholt <hw@gilawa.com>
+Date:   Wed Nov 25 19:42:05 2026 +0000
+
+    ipops: fix regression in is_ip_rfc1918 (GH #5177)
+    
+    (cherry picked from commit 3aec6a7ab3fcfdf1f5b87dde1ff0e7f66d0abb6c)
+
+commit 2d0600932657910dc3f8f2a90006465b43baaf12
+Author: Giovanni Maruzzelli <331862+gmaruzz@users.noreply.github.com>
+Date:   Sun Nov 22 12:41:17 2026 +0100
+
+    secfilter: secf_check_dst() evaluates its parameter
+    
+    The config function took its argument as a plain string, so
+    secf_check_dst("$rd") compared the literal text against the blacklist
+    instead of the evaluated pseudo-variable. Register the parameter with
+    fixup_spve_null and resolve it per call with fixup_get_svalue(), as the
+    other secfilter checks with a parameter already do.
+    
+    (cherry picked from commit cb41dd9c1f2b816c1a1e9cb14b6be53f41cf2972)
+    (cherry picked from commit ddc67213fd352e6acb9f17ec65ca73c062c60385)
+
+commit bef38bdb709fcc5f58d9e159aff98106641da5b8
+Author: Federico Cabiddu <federico.cabiddu@gmail.com>
+Date:   Mon Nov 23 09:28:41 2026 +0100
+
+    dialog: keep_proxy_rr - do not skip own rr twice when computing the caller route set
+    
+    (cherry picked from commit bcfbd534f7f185762cd9b7c072ace1d38acef577)
+
+commit 61365063b57e5f026c3028264892b3aa012543ef
+Author: Victor Seva <vseva@sipwork.pro>
+Date:   Fri Nov 20 14:02:19 2026 +0100
+
+    cdp: check len before get_4bytes()
+    
+    fix #5159
+    
+    (cherry picked from commit dc36d393eef698a95f1d2f65dd65c5b196fd7d52)
+    (cherry picked from commit 713c684e5646a79021708ec44ddd5b47e965aacb)
+
+commit f0612734bb69a71f7a39f2b90537ae0dc7a2df74
+Author: Lyubomir Yatanski <lyubomir.yatanski@flolive.net>
+Date:   Mon Nov 23 11:10:17 2026 +0000
+
+    ims_registrar_scscf: fix use-after-free in lookup() and NOTIFY
+    
+    (cherry picked from commit cb91942b89180e0f105890a57fb46040e564f03a)
+    (cherry picked from commit 76cbd0aa781ac4999822409d949f5072474a7477)
+
+commit 05caca9b37be04af4b1ee8353b0f4976a8a3972c
+Author: MrBrownieCGN <daniel.brune.so@outlook.com>
+Date:   Sat Nov 14 17:01:25 2026 +0000
+
+    ims_usrloc_scscf: fix preload of bad impu rows
+    
+    - preload_udomain() set the per-row values only for columns that are not
+      NULL, so a NULL column kept the value of the previous row: barring,
+      reg_state and the charging function addresses, and the subscription
+      if ims_subscription_data was NULL
+    - the same holds for the rows read through the LEFT JOINs: the contact
+      and the logged presentity URI in preload_udomain(), the static strings
+      of dbrow2contact() (path, user agent, call-id, params) and of
+      dbrow2subscriber(), and the integer fields of the subscriber data; the
+      kept values may point into an already freed result set
+    - bin_decode_ims_subscription() returns NULL for data it cannot decode;
+      the result was passed to get_subscription() without a check
+    - effect at startup with preload: a row with undecodable subscription
+      data, or a NULL one in the first row, crashed the S-CSCF; a NULL one
+      in a later row loaded the IMPU under the subscription (private
+      identity, service profiles) of the previous row
+    - ecf1 was read from the ccf1 column
+    - reset the per-row values for each row, read ecf1 from its own column
+      and skip a row without a valid subscription with an error log
+    
+    (cherry picked from commit 521d7349d78d3d1027e67856b59ba91cf927c227)
+    (cherry picked from commit eb84c73af62ef842ac2851006bc25359e3078708)
+
+commit 8b62fdf0caae4f764744397d28e96601719a93e5
+Author: Dragos Oancea <dragos.oancea.3.141592@gmail.com>
+Date:   Sun Nov 15 21:40:20 2026 +0200
+
+    ims_dialog: release dlg_out_entries_lock in bye_reply_cb() on no dlg_out
+    
+    - bye_reply_cb() returned with dlg_out_entries_lock held when the dialog
+      had no out entries, so later users of that lock blocked
+    
+    (cherry picked from commit 11849cce00bb987e7da95ea6da1a6064b1d94520)
+    (cherry picked from commit a164285517cf16531bcbc267c5f075467ce38884)
+
+commit fbf92a3f8bb840510fc161f0e4615ceaba1f4f05
+Author: Victor Seva <vseva@sipwork.pro>
+Date:   Fri Nov 20 11:12:47 2026 +0100
+
+    kazoo: [cmake] fix rabbitmq version detection
+    
+    > [  9%] Building C object src/modules/kazoo/CMakeFiles/kazoo.dir/kz_trans.c.o
+    > In file included from /workspaces/kamailio/src/modules/kazoo/kz_amqp.c:41:
+    > /usr/include/amqp.h:10:5: warning: "amqp.h is deprecated, use rabbitmq-c/amqp.h instead." [-W#warnings]
+    >    10 | #   warning "amqp.h is deprecated, use rabbitmq-c/amqp.h instead."
+    >       |     ^
+    > In file included from /workspaces/kamailio/src/modules/kazoo/kz_hash.c:31:
+    > In file included from /workspaces/kamailio/src/modules/kazoo/kz_hash.h:35:
+    > In file included from /workspaces/kamailio/src/modules/kazoo/kz_amqp.h:41:
+    
+    (cherry picked from commit cbdef1a3afabbf8a0303a0c74dd60ad300f4a22b)
+    (cherry picked from commit 8c690f1212641d91223ea08abd0c5b596e75d64e)
+
+commit 4a031f6e23ca3bbd3aa7641b1b596712a178de8c
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Wed Sep 16 09:54:20 2026 +0200
+
+    tm: cast to fix warning in log message on 32b
+    
+    (cherry picked from commit 42da7bb9ca3a8a6dccf75db9526d3a8b3703f173)
+    (cherry picked from commit 5c7aaf56492bf9c72a67ec1a72b6c6b387b37f1b)
+
+commit d35b8b24e5e57c714b6e434932fa4fbc7f4457e0
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Wed Sep 16 09:58:30 2026 +0200
+
+    pv_headers: cast to fix warnings in log messages on 32b
+    
+    (cherry picked from commit f8e85fd42b901a13b269ebd8bbf28debcf9c2982)
+    (cherry picked from commit 5e7d05d9879b4c85ef0b617c3e6c9e0255081a5f)
+
+commit 9e03250387e13c4d523c346316fa364a45bfc955
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Tue Nov 17 09:01:48 2026 +0100
+
+    secsipid_proc: Makefile - check also for lib secsipid-2
+    
+    (cherry picked from commit 0ebeef0e96156133a3fec75a3ff9dfa1719a0228)
+    (cherry picked from commit 44a2a735696ca9e84bba160275e5a05240257a88)
+
+commit 2f667260b19cd98774359dad3ef988e0411a642e
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Tue Nov 17 09:07:06 2026 +0100
+
+    secsipid_proc: CMakeLists.txt - check also for secsipid-2
+    
+    (cherry picked from commit 323430e7116749f1bfb83e45802afa7ad3c567cf)
+    (cherry picked from commit 58a4d76402957d794487c1570a2d92ace2701cff)
+
+commit b7ec60bbee80b52e0e2c2f3aab5e82b6bf6121e7
+Author: Dragos Oancea <dragos.oancea.3.141592@gmail.com>
+Date:   Tue Oct 27 18:51:00 2026 +0200
+
+    sctp: fix build with NO_SCTP_CONN_REUSE and PR_POLICY
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01VcBU5HFRmTxkECqEDyFiaB
+    (cherry picked from commit 9ebc1d8d91185c5352cd4e636a4163652b3582d7)
+    (cherry picked from commit f48ab43823f939e908103fde352e1a320c82b5e8)
+
+commit e9296a5e87773d1b9bbe8198e8f3c7fcb9773c61
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Fri Oct 9 08:48:38 2026 +0200
+
+    core: tcp - malformed chunk sizes and chunk terminators now set TCP_REQ_BAD_LEN
+    
+    (cherry picked from commit bcbd32c5c3fb398df152918e618f4581bc364a98)
+    (cherry picked from commit f9d1a5d8e5941786de5e981cc1f861e677404aec)
+
+commit da7040990490b0696765d9beec00a7b41388cf3b
+Author: Igor Ponomarenko <igor.p@didww.com>
+Date:   Wed Sep 30 20:11:47 2026 +0300
+
+    core: ip addr - fix buffer size for ip_addr2xa() and ip_addr2xstrz()
+    
+    (cherry picked from commit 5b914a5e5e95dafc80cadd93d20f8d196200a57c)
+    (cherry picked from commit e3312ec876d7a867ed7b8ac8045b3ff3b5b4df25)
+
+commit 4cddf2c08b62bbf90fc7379d9a42a5f00c48c0b0
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Mon Sep 28 20:57:42 2026 +0200
+
+    core: ut - extra checks and cast for str_casesearch()
+    
+    (cherry picked from commit 3912a2d0006803da1a3d9fe663e13086516770b8)
+    (cherry picked from commit 4232880212fc985e9fcbf3adb50a9db60b03ea4b)
+
+commit c9e7b7d366d3a41335a804dd772b117425ac2c9d
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Mon Sep 28 08:19:34 2026 +0200
+
+    core: utils/srjson - checks for parsing numeric values
+    
+    (cherry picked from commit 038ad038e7a6572eda5d375cb92c187f7a551a33)
+    (cherry picked from commit e3606a920de503aa4134d844738cd13d10243e34)
+
+commit 1873ea03848fc70bff4948c2b32f343d1c6b9cac
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Mon Sep 28 10:51:12 2026 +0200
+
+    ims_diameter_server: cjson checks for parsing values
+    
+    (cherry picked from commit c88caa56b49f0495d4c1f8aa8d7baca751633018)
+    (cherry picked from commit 6123674ff5873187197db91e3acd411b30b9ed1e)
+
+commit 03a9af770c2ab9671d12ac303c735477d7280644
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Mon Sep 28 12:14:19 2026 +0200
+
+    core: utils/srjson set nesting limit for arrays and objects
+    
+    (cherry picked from commit 7e45107b17273d25f8ac277dfae3c93fde64cebd)
+    (cherry picked from commit 3d674183cb4d176770e25f3a8cb8dd5ebf6296f4)
+
+commit 1d4112f544ea4c6a5a3cd15b699b88503e7ad452
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Mon Sep 28 12:35:51 2026 +0200
+
+    ims_diameter_server: cjson - set nesting limit for arrays and objects
+    
+    (cherry picked from commit 99c105e309d767164ec4aab855db4e5202a5f47c)
+    (cherry picked from commit e4137926d89c901ed7b2596fbed015db650752df)
+
+commit 374a16f44f3767f8bbb1b53768c84d73cff784ac
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Wed Oct 14 18:32:05 2026 +0200
+
+    core: tcp - haproxy short-read validation
+    
+    - partial backport from development
+    
+    (cherry picked from commit aee06fa2c9c70ac4e3669e637838f666a35cd7b7)
+
+commit 7ccfd74f7491f088a55cb55b03b8aa7c61140a98
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Wed Oct 14 17:13:27 2026 +0200
+
+    core: provide headers end to tcp_http11_continue()
+    
+    - backport of a111d818f208e6f0689f62f358e1061b794367e5
+    
+    (cherry picked from commit a41668d24e7335a4e578b3c03ce4b90dae5bd145)
+
+commit 79966fe50e80ff81be5719452971eb26e6d1bda5
+Author: Dmitrii Rantovov <rantovov5@gmail.com>
+Date:   Fri Sep 25 00:03:24 2026 +0300
+
+    siputils: walk back from the uri in contact_param_encode()
+    
+    - the loop looking for '<' before the contact uri started one char
+      before it but advanced with p++, so it stepped into the uri and
+      stopped there; walk backwards instead
+    - the whitespace check tested '\n' twice, the second one meant '\r'
+    
+    (cherry picked from commit 2c2a2f311b29853836bbc884709def0f12410009)
+    (cherry picked from commit a51bb750b3db6cb9ea46e0f31716f2ff5bd53331)
+
+commit 3d95bbb8c602f10b915d498024158096e1aa8156
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Tue Oct 27 07:27:36 2026 +0100
+
+    websocket: restructured building http headers to check printing result
+    
+    - backport of f3ac83ea4ff3a62a62f08203071af3ffa55c24b0
+    
+    (cherry picked from commit 369d3eb37f88ae00f0a7da75b4c83628eed86fd0)
+
+commit d4f1c123462529f5733a3e94136de5a57a5be151
+Author: andreinknv <261684394+andreinknv@users.noreply.github.com>
+Date:   Fri Oct 9 08:05:34 2026 -0400
+
+    registrar: fix counting bindings for max_contacts
+    
+    - test_max_contacts() packs and matches each Contact like
+      update_contacts() does, with its own +sip.instance and reg-id,
+      instead of using the values of the first Contact for all of them
+    - a stored binding changes the count only for the first Contact that
+      matches it, so removing the same binding twice frees one slot
+    - refreshing an expired binding that is still in memory takes a slot,
+      removing it frees none
+    - after a Contact with +sip.instance, one matching an already matched
+      binding or one not found after a new one, update_contacts() can
+      stop, skip Contacts or match other bindings, so later removals free
+      no slot and a skipped Contact with non-zero expires counts as new
+    - a Contact that update_contacts() would reject is rejected before any
+      binding is changed
+    - pack_ci() resets reg-id for each Contact, so a Contact without reg-id
+      does not get the one of the previous Contact
+    - GH #4991
+    
+    (cherry picked from commit 40cb972b9236c11572abde2dc6f1da6d3af8985a)
+    (cherry picked from commit 100dbc4c2644bd38442b6f8c2454d122e16331b9)
+
+commit 81ee2a9f6793d28d19d27e00f3785b9d7844abfc
+Author: Dan Quinney <dan.quinney@dial9.co.uk>
+Date:   Fri Nov 13 21:11:03 2026 +0000
+
+    registrar: handle wildcard REGISTER in outbound mode
+    
+    - with outbound_mode enabled and a second Via, save() stopped with
+      "empty Contact" for Contact: * because the parser sets no contacts
+      for a star, and replied 200 OK without removing the bindings
+    - skip the reg-id check for a star Contact and let star() remove
+      the bindings
+    - check_contacts() replies 400 (R_STAR_CONT) when the star Contact
+      body has anything besides "*", so "*, <uri>" is not handled as a
+      wildcard
+    
+    (cherry picked from commit 3838b2a1dc8abe7d25eeb295a20f6c6b4696af3a)
+    (cherry picked from commit f507d44e8a42e32dfd67a7edadb12196cd8c9b76)
+
+commit 8c5947e55dcb14594eb1e94b3321fa11ba13d20a
+Author: S-P Chan <shihping.chan@gmail.com>
+Date:   Tue Nov 17 16:53:53 2026 +0800
+
+    corex: parse the socket index for $lsock(i/index/field)
+    
+    - the index was never read, so any i/<n> returned the first socket
+    
+    (cherry picked from commit 1c78e54dbe56ecc300bb6a75a390e9e26034e3e3)
+    (cherry picked from commit a1081ed463b5167bc6316faabe95975c3289973f)
+
+commit b886760d976fd9e3a7b082cefd109227f5b28627
+Author: S-P Chan <shihping.chan@gmail.com>
+Date:   Tue Nov 17 16:38:40 2026 +0800
+
+    corex: accept a one-letter field in $lsock(match/value/field)
+    
+    - $lsock(n/udp0/l) failed with invalid expression format; a longer field (listen) worked
+    
+    (cherry picked from commit 5d62566e1b9a722e0182f1301ee91f36026255b4)
+    (cherry picked from commit a9a756b34bec9c27f42ee03f253070eee6d92289)
+
+commit 6ad2f8de0d7586a4758f8545630acbff86499ee4
+Author: andreinknv <261684394+andreinknv@users.noreply.github.com>
+Date:   Fri Oct 30 20:11:31 2026 -0400
+
+    presence: use query_lock only inside a transaction
+    
+    - process_dialogs() ran the Step 1 query with query_lock, which
+      db_postgres refuses outside a transaction, so the notifier failed on
+      every run and sent no NOTIFY
+    - run Step 1 with plain query, so idle runs still open no transaction
+      (#3183)
+    - when Step 1 found rows and the driver has query_lock, repeat the
+      query with query_lock inside the transaction before marking the rows
+    - end the transaction when the locked re-select finds no rows (another
+      server sharing the database took them)
+    - get_database_info() used query_lock for in-dialog SUBSCRIBE also with
+      send_fast_notify=1, when handle_subscribe() starts no transaction, so
+      refreshes and unsubscribes got 500 (#2739)
+    - use query_lock there only when handle_subscribe() starts the
+      transaction
+    
+    (cherry picked from commit c2191f0365f44fb520721a97d4a6060d11652d74)
+    (cherry picked from commit d49a7444ddc2edcf9ed27a4926f06bdb451d1437)
+
+commit ea3951a3055b52bc57e812ecc80af99dc25dfa45
+Author: andreinknv <261684394+andreinknv@users.noreply.github.com>
+Date:   Fri Oct 30 19:09:09 2026 -0400
+
+    rls: use query_lock only when db_mode starts a transaction
+    
+    - send_full_notify(), timer_send_update_notifies() and
+      timer_send_full_state_notifies() picked query_lock whenever the DB
+      driver has it, but start a transaction only with db_mode=2
+    - db_postgres refuses query_lock outside a transaction, so with the
+      default db_mode=0 the full-state NOTIFY and the update NOTIFYs were
+      never sent
+    - use query_lock only after the transaction is started, plain query
+      otherwise
+    
+    (cherry picked from commit c1be8708dcb69f92e26a4d34b99bcaf8187214f8)
+    (cherry picked from commit c14457d7ed47459d12d5d673c4162849e94d8501)
+
+commit cc86194fc5b98ac4cb6024790b98f90ab3940cf1
+Author: Rizwan Alam <riscogian@gmail.com>
+Date:   Fri Oct 30 19:15:43 2026 +0530
+
+    nghttp2: do not send the default 204 after the script replied
+    
+    on_request_recv() always submitted a 204 after event_route[nghttp2:request].
+    When the route had replied with a body, the stream was still sending
+    that response, so the 204 went out as a second HEADERS frame and clients
+    reset the stream with PROTOCOL_ERROR (curl: "Stream error in the HTTP/2
+    framing layer"); replies without a body only escaped because their stream
+    was already closed. The default 204 is now sent only if the route did not
+    reply.
+    
+    (cherry picked from commit 2397e1eeb013ec3ad989481b47a9ac37aab09252)
+    (cherry picked from commit fa130b83290f5d7d2386d0052c58ea2d514764fe)
+
+commit d8902b8804ea1111db72414e8ee174a12015eded
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Fri Nov 13 06:33:17 2026 +0100
+
+    presence: checks for api_update_presentity()
+    
+    - GH #5037
+    
+    (cherry picked from commit 8d5e3f9518c2e5a3e3944054ef4f62fd0a45e457)
+    (cherry picked from commit 88cba6e997f00dccfe9d9a2398c26f7b80513cb6)
+
+commit a28102deb9fc235e2a61a3358204053a34b36f1e
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Thu Oct 22 21:36:40 2026 +0200
+
+    siprepo: keep the next item before unlinking current one on expires check
+    
+    (cherry picked from commit e5ab3d7400f753b9fcbd60a6fbf1105c4e63b697)
+    (cherry picked from commit 4db1565bde50f6cc09533b8d20327a84cf3f2cef)
+
+commit 86917c5eecfb189128b64617466fa80f7a70fd72
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Thu Oct 22 21:44:50 2026 +0200
+
+    siprepo: copy message type to check it later
+    
+    (cherry picked from commit 3de8392d56d021dad40efbb6ab4c14212742446a)
+    (cherry picked from commit 112a9a31499dce012a0fd01ad5dcd17da5a71874)
+
+commit c7dd9c60ab045febd2836faadfb86e830540930c
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Fri Oct 23 09:40:47 2026 +0200
+
+    siprepo: checks and initialization for reconstructed message buffer
+    
+    (cherry picked from commit 362c31435126d1c2c7b23b4d466a2a9b981998a4)
+    (cherry picked from commit bbfd507594a58c28f68fa40ec18c85d1f3eec43a)
+
+commit c9e7ec20308bf38ded71ac525771a6b43ef71ddf
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Mon Oct 26 06:43:39 2026 +0100
+
+    siprepo: range checks for mod params
+    
+    (cherry picked from commit 2b10dcb6ac9ea0db2bcc7d4c0cb39700c4edb53e)
+    (cherry picked from commit 134544ad17f5dae1db641bbf5c6c9d7ff83033aa)
+
+commit f928edb77f29d5def45e81c732093160a7824dc4
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Sat Oct 24 19:00:51 2026 +0200
+
+    siprepo: jump to error if parsing fails
+    
+    (cherry picked from commit 1ccfe0485291f229a634174155c1a864ca57e88c)
+    (cherry picked from commit 95f1fa653ecdc0b49a9d1b547764488f7bd7a63e)
+
+commit 63f0cba19a666528ac1e1d0a205eff9691e2efc8
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Sat Oct 24 07:55:51 2026 +0200
+
+    siprepo: test if async group exists
+    
+    (cherry picked from commit 989ec9382808709248fe861d888aa3234dc47a20)
+    (cherry picked from commit f450f71010566abbc45e315c279aa62c8694df2d)
+
+commit a11f7ffc727b94ac888398f3a576c9cae07c8b1b
+Author: Pier-Luc Auger <pier-luc.auger@dialstack.ai>
+Date:   Thu Oct 1 15:11:26 2026 -0400
+
+    http_async_client: watch curl internal sockets
+    
+    - libcurl may report sockets for internal easy handles that were never
+      added by the module (e.g. a connection doing a graceful TLS shutdown
+      after being evicted from the pool); they were dropped because no cell
+      exists for that handle, so the socket and its TLS state were never freed
+    - watch such sockets with an event attached via curl_multi_assign() and
+      forward their activity to curl_multi_socket_action(), logging its errors;
+      reuse the event when only the watch mask changes, free it on
+      CURL_POLL_REMOVE
+    - delete the multi timer when libcurl asks for timeout -1, and no longer
+      delete it when the last transfer is done, as libcurl may still need it
+      for internal work
+    - remove addsock(), which is no longer used
+    
+    (cherry picked from commit 2e71218dbe5366df00e6600419117b9c47425cde)
+    (cherry picked from commit 61146339076291451aee481e6c73a0e43a408540)
+
+commit e6e4f0cf0602d1e3178c1743f702bf98ae52a688
+Author: kaelyn ke <313807495+kaelynkk@users.noreply.github.com>
+Date:   Mon Sep 28 00:22:02 2026 +0800
+
+    ims_qos_npn: check Via host length before copying
+    
+    - the host of the top Via header is copied with its length from the received
+      message into char buff[IP_ADDR_MAX_STR_SIZE], the IPv4 and the bracketed
+      IPv6 branch have to account for the NUL terminator separately
+    - the same class of check was added to ims_qos in commit af1ae1d1, but the
+      ims_qos_npn copy of the module was left out
+    
+    Fixes #4953
+    
+    (cherry picked from commit fb93ca8ca6e2e26e038baab49a566f3ce4b4d62d)
+    (cherry picked from commit 41326b6567ee6a408ac9606405ff034ca3f1b542)
+
+commit 012eb646cb1da9538ce41401c51911c1ed311054
+Author: Alejandro Pacheco <alepacheco99@gmail.com>
+Date:   Wed Oct 21 05:54:03 2026 +0200
+
+    pv: exact result size checks and s.fmtlines line breaks
+    
+    - s.prefixes: the size check max * (max / 2 + 1|3) counted the prefix
+      chars as max * (max - 1) / 2 for an odd max and max * max / 2 for an
+      even one, while the loop writes max * (max + 1) / 2 of them, so a max
+      of 361 (359 for s.prefixes.quoted) passed the check and the result
+      was written past the end of the transformation buffer; the int
+      product also overflowed for a max of 65536 or more. Check the exact
+      size, computed in 64 bits
+    - s.fmtlines, s.fmtlinet: a line break was added before each char at
+      index 1 to n - 1 ((i / n) == 0) instead of after every n chars
+      ((i % n) == 0), and the size check, which counted len / n breaks, did
+      not match what was written. Count the (len - 1) / n breaks of 2 + m
+      chars and the terminating zero, in 64 bits as m can be up to INT_MAX
+    - s.fmtlines, s.fmtlinet: drop the copy of the value into the result
+      buffer when m >= len, as the value was then formatted in place and
+      each line break overwrote chars not read yet
+    - s.numeric: keep room for the terminating zero (a value of 65536
+      digits wrote it one byte past the end of the buffer)
+    
+    (cherry picked from commit 1458d627d444afe255da4d7d89c77d0d0ca3a214)
+    (cherry picked from commit 4bf5bca03689c6c8fe0f490232988ed35a1682d9)
+
+commit ed717031a2eb61e5a260de3c23f1961cc51fdc85
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Wed Nov 18 08:28:58 2026 +0100
+
+    uac: retry once in case the record changed during the lock handoff
+    
+    (cherry picked from commit 1254bbf5ea9ddf8452ed3a967c9d4c9b5bd5e02a)
+    (cherry picked from commit 656a2c31fbf57c46e571213dcd10684eb4229dae)
+
+commit fc19b00036e201b79f6821175dd2c12b273be7a2
+Author: Thomas <1258170+ThomasSevestre@users.noreply.github.com>
+Date:   Fri Nov 13 14:11:19 2026 +0100
+
+    uac: fix reg hash table slot lock leak
+    
+    - a record is linked in two slots (by l_uuid and by l_username) and has
+      a single 'lock' field used by the callers to release it
+    - reg_ht_get_byuuid() and reg_ht_get_byuser() each stored the lock of
+      their own slot in it, so two concurrent lookups of the same record by
+      different keys overwrote each other's value, both released the same
+      slot and the other one stayed locked forever, blocking the
+      registration timer and every tm callback hashing to that slot
+    - reg_ht_get_byuser() now returns the record with the lock of its uuid
+      slot held, same as reg_ht_get_byuuid()
+    
+    (cherry picked from commit 53c4fb0cfdae0d4886aed72cecd851e7f9fe2283)
+    (cherry picked from commit f2b30448ffbb9f25f5a880e6f5448cc959dd6666)
+
+commit 1d1455d34363a9b9fdea7ffb77a67b12b6f662b1
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Wed Nov 18 08:39:13 2026 +0100
+
+    uac: copy flags to use after destroying the item
+    
+    (cherry picked from commit 50076b78c52a9644e104d761ca570feaaa578de9)
+    (cherry picked from commit 5dca921f6f68c288dd165e7575d66b756361f4f9)
+
+commit 51df9469d421b60155354c6b3712321ff647eb54
+Author: Darwvin <darwvin@hotmail.com>
+Date:   Fri Oct 16 10:06:43 2026 +0200
+
+    dmq: free SHM callback state for dropped local requests
+    
+    - GH #5006
+    
+    (cherry picked from commit a360f1f0b9e4494ab4a8900df7d5701dea207a32)
+    (cherry picked from commit a233f5e0442195ef373a5db39b2797c52dcecf10)
+
+commit b52bf76e7204f613ceba5fd843526e28ae016b08
+Author: Emmanuel Schmidbauer <eschmidbauer@gmail.com>
+Date:   Tue Nov 3 11:14:21 2026 -0500
+
+    nats: init libnats in worker processes after fork to fix per-message memory leak
+    
+    (cherry picked from commit b9bf2c4ea2a036e77beca560d622a15effa8e369)
+    (cherry picked from commit 72b8c07caf86d54026e3391bfaecc765a0171ddf)
+
+commit cac9adb0af0ec5a13ef793f50a6cf0b2295e2f53
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Fri Nov 20 10:18:12 2026 +0100
+
+    websocket: fix use after free in wsconn_close_now()
+    
+    - backport of d4fb3178c08c08d9c3cb417aa57c8914245cbfe6
+    
+    (cherry picked from commit 11f265c4c3ff35c5406d67d6c219c68fd7fd426e)
+
+commit 54efee537ee6a7b945356e00ccf5df0ade4f9160
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Mon Oct 12 18:11:29 2026 +0200
+
+    core: tcp - set lifetime also for tls on new connection
+    
+    (cherry picked from commit b78a5ab417c8748ad9bdc18ed831c003770256a2)
+    (cherry picked from commit 9491e770c601e820974df06d226d0cf028eda0ca)
+
+commit bb597589aac5f897489831286722123034003afe
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Mon Oct 12 18:18:45 2026 +0200
+
+    tls_wolfssl: do not overwrite lifetime initialised by tcp core on new connection
+    
+    (cherry picked from commit a8d8d2dd5cce568d6f3b540c641c27a2477ea27b)
+    (cherry picked from commit da28d5cb8813ac52619c1d5f1403f724206e3f73)
+
+commit dcb78c26934b426854fc1ae381a1aa7d262aaffb
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Tue Oct 13 09:16:24 2026 +0200
+
+    tls: do not overwrite lifetime initialised by tcp core on new connection
+    
+    - backport of 1bd9d92cec782b533dbe239feec4ecdb78742847
+    
+    (cherry picked from commit 9880d5344c54dc979a0e315299a5698743283d8f)
+
+commit cb9969b5aab256a92b9077a4aba9248c5b6a39d0
+Author: Dragos Oancea <dragos.oancea.3.141592@gmail.com>
+Date:   Wed Nov 11 22:01:51 2026 +0200
+
+    core: strutils - fix port and param matching in cmp_aor()/cmp_uri()
+    
+    - cmp_aor(): when both URIs had a port with different text, the port
+      values were only checked if one of them was missing, so sip:a@h:5060
+      matched sip:a@h:5070; compare the port numbers, using 5060 for a
+      missing port
+    - cmp_uri(): RFC3261, 19.1.4 - a user, ttl or method param in only one
+      URI never matches, nor does an maddr param in only one URI; this was
+      enforced only when the other URI had no params at all, so
+      sip:a@h;ttl=1;lr matched sip:a@h;lr
+    
+    (cherry picked from commit 2796edf912729088d318d0fb2da0bc208cdd485c)
+    (cherry picked from commit ab50ab0f7b316f0da2655068ca211aba888ce61d)
+
+commit fb4fe1d0d7a716d6d0ed22c3036aa5b58fd2a5cc
+Author: Dragos Oancea <dragos.oancea.3.141592@gmail.com>
+Date:   Tue Oct 27 21:10:13 2026 +0200
+
+    core: sdp: copy bandwidth attributes when cloning streams.
+    
+    (cherry picked from commit a29af5d17dfdf895eead16e07b9214b4d114b63c)
+    (cherry picked from commit cb2c315b614c67ff28cdc659ec07640ee176bad3)
+
+commit 8405760052bbbf0fa26bde33526102b928667c4b
+Author: Dragos Oancea <dragos.oancea.3.141592@gmail.com>
+Date:   Tue Oct 27 19:44:27 2026 +0200
+
+    tls: return null for out of range SAN index
+    
+    (cherry picked from commit 60e9be6a242c4ada16eaa1df3ea37da9bb394617)
+    (cherry picked from commit 921c6c7c439013cd22c907db3dd9f59b66bd7ea2)
+
+commit 12ed78623a97565389b35773471280144134cc39
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Mon Nov 9 08:46:58 2026 +0100
+
+    core: check limits for divide and modulo
+    
+    (cherry picked from commit 72c11f48d31ffc3367ff743b127ee750df1d157f)
+    (cherry picked from commit 9c348fb9a8bd1c6c96ec149852a366b6dc00f821)
+
+commit 0544e1f00efa8d73168162fb434c8b3ab1c55657
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Mon Nov 9 08:58:08 2026 +0100
+
+    core: use unsigned for hexstr2int()
+    
+    (cherry picked from commit 992dd45dd7d30a99a7a2215a88af745365790d03)
+    (cherry picked from commit aee39ccca512e99c1a7ec2d5ee00f9ff66d71eb9)
+
+commit 71a8b4d6a494918a6cace8a74ddba17364fda745
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Mon Nov 9 09:29:57 2026 +0100
+
+    core: use unsigned for hex conversion in rval_get_long()
+    
+    (cherry picked from commit 57e869a4f4dd76c5e4f39ee220f931f2863172ef)
+    (cherry picked from commit f7226294e1d648167454cd051835153407eff7a8)
+
+commit 820afa32eafde003fcbc19ab09be19b452634bf8
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Mon Nov 9 10:01:13 2026 +0100
+
+    core: rvalue.c - limit checks for bitwise operations
+    
+    (cherry picked from commit 5501134a8f698861b5e4e6c2c2b63878e2caacf2)
+    (cherry picked from commit a9954194c6ddbba88a9cb9790622cfa39660f2a5)
+
+commit 077dfe5e6f3aadd46b467ae6c8e21f01ed9eaa89
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Wed Nov 11 09:25:16 2026 +0100
+
+    core: ut - internal use of unsigned for sint2strbuf()
+    
+    (cherry picked from commit 0e51c33d5e3ff2bbb52032dd0f762e53d8ccbc47)
+    (cherry picked from commit 5dbc521eeaa9b8c406639870bb3f606a74829cca)
+
+commit 9a2a2f87711266cdca6e8b0c9f97f2f0370b6819
+Author: Idan Freiberg <idan.f@wonderful.ai>
+Date:   Thu Oct 29 14:52:29 2026 +0200
+
+    tls: fix tls.reload failing after a failed reload
+    
+    - _ksr_tls_domain keeps the last parsed domain after tls_load_config()
+      returns, and the next load validates it as the previous domain before
+      parsing its first section
+    - the domain can belong to a configuration that was freed meanwhile
+      (failed load, fixup or socket check during tls.reload), so the next
+      load read freed memory and could fail with a false duplicate profile
+      error for every later reload
+    - reset the pointer at the start and at the end of each load
+    
+    (cherry picked from commit c17fac7f057a5489b336a4292bc3e006e113cdc8)
+    (cherry picked from commit 0ddce75ddb96a03ca786e86d0d984099e875d4c5)
+
+commit e573008b89db46ce0c8aec8919fd6284cf26e1e6
+Author: Dragos Oancea <dragos.oancea.3.141592@gmail.com>
+Date:   Tue Oct 27 18:51:00 2026 +0200
+
+    sctp: check SEND_FAILED notification length before retry
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01VcBU5HFRmTxkECqEDyFiaB
+    (cherry picked from commit f8027b642c7425b29b29a1f6cade4c755bab65a0)
+    (cherry picked from commit 82c8d5e0ad9d32201d3fad5093eaa83f74ddd2c9)
+
+commit 96ccf024088b016c7ad2360f9413213cec576c79
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Fri Nov 20 10:24:14 2026 +0100
+
+    sanity: additional check for via1 in check_via1_header()
+    
+    - backport of 334bf5a61f18113ea12d5d9efae122d1947eb0a1
+    
+    (cherry picked from commit a8d85bdd6fa7e7571adbd1f802c165a2722129d2)
+
+commit 4073c0e3a9bd03644fd1a742ebc615accf8bcc5c
+Author: Kamailio Dev <kamailio.dev@kamailio.org>
+Date:   Thu Nov 12 13:44:16 2026 +0100
+
+    modules: readme files regenerated - modules ... [skip ci]
+
+commit 4fac70f874d5f2089daba4fd09a26d5b5f8c62bf
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Wed Nov 11 13:44:41 2026 +0100
+
+    dialog: release dialog reference counter after search
+    
+    - GH #5099
+    
+    (cherry picked from commit 5d0b550a69d40f81b64d179e5df9eaaf2e0cc7ef)
+    (cherry picked from commit 219e81227e3a0f3b2f9c1af6878b2880625a3c58)
+
+commit 5479f28a8a20411aa8c9ddbf9ce184850dfae6ce
+Author: Dragos Oancea <dragos.oancea.3.141592@gmail.com>
+Date:   Mon Nov 2 20:45:12 2026 +0200
+
+    tm: avoid releasing transactions on retransmission
+    
+    Prevent t_unref() from releasing an existing transaction when processing a SIP request retransmission (REQ_EXIST).
+    
+    (cherry picked from commit 5284ddf4624868090a7558cb3f19b497308269bf)
+    (cherry picked from commit 715382db41051c0a52c8e92ba1f655bf36efa739)
+
+commit 86f88c7b169319258dd318178ece639e22476492
+Author: AlexisHadj <ah@gilawa.com>
+Date:   Mon Nov 9 14:14:18 2026 +0000
+
+    sipt: Improve isup parser against special boundary cases when updating
+    
+    (cherry picked from commit a2d238f13c46582cdab9414e0ae7b8fd8408678c)
+    (cherry picked from commit 2e9090b3cf62d38b261b64527c21869edb36dff1)
+
+commit 341a307c707366c0330810d0fb6ef1debfceeff1
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Tue Nov 3 11:18:26 2026 +0100
+
+    pv: allow index 0 for before/after transformations
+    
+    - s.before, s.rbefore, s.after, s.rafter
+    - GH #5073
+    
+    (cherry picked from commit 928dd1378cd657041b2e411242ea802846cabd3f)
+    (cherry picked from commit 01533dc3480f6ea7111678f9d29b5db6cc4bc4a5)
+
+commit e403d9e6f1df91780c59ad51757c569889fe1f02
+Author: MrBrownieCGN <daniel.brune.so@outlook.com>
+Date:   Wed Nov 4 08:50:23 2026 +0000
+
+    ims_usrloc_scscf: free dialog table after domains
+    
+    destroy() freed sub_dialog_table first and then called
+    synchronize_all_udomains() and free_all_udomains(). Both still use the
+    table: process_impurecord() looks up the dialog of every valid reg
+    subscriber and free_subscriber() removes it, so both worked on freed
+    shared memory. On shutdown this logged "free_subscriber(): record not
+    found in hash table" once per reg subscriber, and with a db_mode that
+    synchronizes on shutdown also "Subscription has no dialog record in
+    hash table".
+    
+    Destroy the table after the domains are freed and reset the pointer.
+    
+    (cherry picked from commit 30d206be7ea43682ea89a2029a0beb2160e488f5)
+    (cherry picked from commit 0f7c02944c851343e91bb3424637ce6d57f7801e)
+
+commit 6cbc2748717acb48e7e326f12369cc0fe3ed441e
+Author: MrBrownieCGN <daniel.brune.so@outlook.com>
+Date:   Fri Nov 6 21:45:53 2026 +0000
+
+    ims_usrloc_scscf: release locks on error paths
+    
+    get_presentity_from_subscriber_dialog() returned without releasing the
+    sub_dialog_table bucket lock when shm_malloc() failed for the copy of
+    the presentity URI. The next SUBSCRIBE within a dialog hashed to the
+    same bucket, every insert, update or delete of a subscription dialog
+    there (pres_insert_shtable(), pres_update_shtable(),
+    pres_delete_shtable() in subscribe.c), and the registrar timer, which
+    takes the same bucket lock for each valid subscription it checks
+    (process_impurecord() in impurecord.c), then waited for the lock
+    forever; with the timer blocked, no contact expired any more.
+    
+    get_impus_from_subscription_as_string() takes the lock of the IMS
+    subscription and returned without releasing it when the allocation of
+    the IMPU list failed and on the buffer overflow check. Every later user
+    of that lock then waited for it forever, among others REGISTER
+    processing in save.c, can_subscribe_to_reg(), can_publish_reg() and
+    the PUBLISH body processing, and the reg event NOTIFY creation in
+    ims_registrar_scscf.
+    
+    Both locks are now released on these paths as on the others. The
+    callers get the same results as before.
+    
+    (cherry picked from commit cdf411efc8d94461e2c0ada18179df403a2b8dfa)
+    (cherry picked from commit e40f680490978dddd345628dc8b419a15075ce52)
+
+commit 253fa52d3ab2279a7e7848ebfdf2b25b2d871686
+Author: AlexisHadj <ah@gilawa.com>
+Date:   Fri Nov 6 10:03:23 2026 +0000
+
+    sipt:Improve isup parser against special boundary cases
+    
+    (cherry picked from commit 4d0b716e3384da280c13edd2a48779b5ee8ce138)
+    (cherry picked from commit b7791ef27afc5d9a70d4e4d72d0cc81598bd09fe)
+
+commit 4a3538f21d9178562e49abe303caf60147580419
+Author: Tristan Madani <tristan@talencesecurity.com>
+Date:   Mon Nov 9 13:42:36 2026 +0100
+
+    acc_diameter: fix unsigned integer underflow in AVP parsing
+    
+    AAATranslateMessage() computes avp_data_len = avp_len - AVP_HDR_SIZE()
+    without checking that avp_len is large enough, causing an unsigned
+    underflow when avp_len < AVP_HDR_SIZE(avp_flags). On 32-bit systems,
+    the subsequent bounds check is bypassed via pointer arithmetic wrapping.
+    
+    Add the same validation that the CDP module already has at
+    diameter_msg.c:567.
+    
+    (cherry picked from commit 8a4553b3d479c9846fbda7029b44a9d2be4dc1b4)
+    (cherry picked from commit d38f6fcc14cc0df15705a4b21b278cc1aa329cfa)
+
+commit 62f307564b90ac4e0a3c8af9374e3deabfd35886
+Author: Tristan Madani <tristan@talencesecurity.com>
+Date:   Mon Nov 9 13:42:21 2026 +0100
+
+    auth_diameter: fix unsigned integer underflow in AVP parsing
+    
+    AAATranslateMessage() computes avp_data_len = avp_len - AVP_HDR_SIZE()
+    without checking that avp_len is large enough, causing an unsigned
+    underflow when avp_len < AVP_HDR_SIZE(avp_flags). On 32-bit systems,
+    the subsequent bounds check is bypassed via pointer arithmetic wrapping.
+    
+    Add the same validation that the CDP module already has at
+    diameter_msg.c:567.
+    
+    (cherry picked from commit cb4a430eb18a5546dfa08b3de9bc5d06e083eab8)
+    (cherry picked from commit bf42c8bb3e1cc8e1fd9eb16fae54e5a9db297cd3)
+
+commit f41aa75f768b54bc03a12ff6034524dbac65e01b
+Author: Henning Westerholt <hw@gilawa.com>
+Date:   Mon Nov 9 09:40:52 2026 +0000
+
+    Revert "utils/kamctl: re-create dialog tables after version change"
+    
+    This reverts commit 1c654db7ed8a534b5b45760cb964dcd48eade729.
+
+commit 8c6d825fa121eef73f2118e82e404550a7add1c1
+Author: Henning Westerholt <hw@gilawa.com>
+Date:   Mon Nov 9 09:40:49 2026 +0000
+
+    Revert "lib/srdb1: fix version for dialog table (GH #5122)"
+    
+    This reverts commit 3cfe2449c71b4fbf4e7e1d3bb0c17ca2ca0369ba.
+
+commit 1c654db7ed8a534b5b45760cb964dcd48eade729
+Author: Henning Westerholt <hw@gilawa.com>
+Date:   Mon Nov 9 09:30:45 2026 +0000
+
+    utils/kamctl: re-create dialog tables after version change
+
+commit 3cfe2449c71b4fbf4e7e1d3bb0c17ca2ca0369ba
+Author: Henning Westerholt <hw@gilawa.com>
+Date:   Mon Nov 9 09:04:55 2026 +0000
+
+    lib/srdb1: fix version for dialog table (GH #5122)
+    
+    (cherry picked from commit b97730f1eff33ce2c4ca93c0edc1846c7b0a1c4d)
+    (cherry picked from commit 6fc79b7c38c77b345bb1b2af02c063c19a37e687)
+
+commit 9b5e5fc801c25749d02fcb34752567e1fad933f4
+Author: Ciprian Arsenie <arsenieciprian@gmail.com>
+Date:   Wed Nov 4 15:05:15 2026 +0200
+
+    smsops: fix UCS-2 payload length check and UDH septet rounding
+    
+    - the TP-UD length of non-GSM-7 payloads was compared with 70, but the
+      value is in octets (70 UCS-2 characters = 140 octets), so any UCS-2
+      message longer than 35 characters and every concatenated UCS-2 part
+      failed to decode with "Length of TP-User-Data payload exceeds maximum
+      length!"; compare with 140 octets
+    - round the UDH length up to whole septets only when it is not already
+      septet-aligned; a 6-octet UDH (56 bits, 16-bit concatenation
+      reference) was counted as 9 septets instead of 8 and the last
+      character of each part was lost
+    
+    GH #5097
+    
+    (cherry picked from commit fc923987e11aa78355121898916e64a35ac36344)
+    (cherry picked from commit 7031224e495d73e64b77785d5ea434497bedf023)
+
+commit 55b8ad85941c60da5e61a174316b69045355661c
+Author: t <t@t>
+Date:   Tue Oct 27 09:32:48 2026 +0000
+
+    cdp: fix peer socket race
+    
+    (cherry picked from commit 7cfedf9223124da1b807fed8e10ee840d088e9f0)
+    (cherry picked from commit 7fa958236bddcfa9f7b261797fc57e6a9346a907)
+
+commit 5b354d61de2c34680f5cee97574f906065f61cad
+Author: AlexisHadj <ah@gilawa.com>
+Date:   Fri Oct 30 09:42:30 2026 +0000
+
+    lcr: Dynamic length and memory allocation for lcr gateway structure
+    
+    (cherry picked from commit 294f25a0f9d78d38765a9782bf410604ab6b393b)
+    (cherry picked from commit 2035c1586c956cee382591ffe4a80ae27dc5daf7)
+
+commit 31cbff252afaf5f47e9a8810cfb2d48c71b31e92
+Author: Dragos Oancea <dragos.oancea.3.141592@gmail.com>
+Date:   Wed Nov 4 01:03:51 2026 +0200
+
+    rtpengine: fix IPv6 address parsing for dtmf_events_sock
+    
+    Split the port on the last ':' and strip brackets from [addr]:port.
+    
+    (cherry picked from commit aa5325c50bcef547d7be8c80007f7c1c6555de94)
+    (cherry picked from commit 50a644e7643b07e7634e08fc6866492025bac771)
+
+commit 34e4aabf1cd0821a0db38bfb9aae17cf8d35ec35
+Author: Marco Sinibaldi <marco.sinibaldi@athonet.com>
+Date:   Tue Nov 3 17:59:51 2026 +0100
+
+    ims_icscf: fix return codes for UAR
+    
+    (cherry picked from commit 5ed23f5a6728b721ef0c63dec882f7c31b240779)
+    (cherry picked from commit 75bbce678aa7b9a787570db3cdb6e522627e12ec)
+
+commit 5b960aedabf893b244ada5a467b968efaab3095f
+Author: Marco Sinibaldi <marco.sinibaldi@athonet.com>
+Date:   Tue Nov 3 17:57:24 2026 +0100
+
+    ims_icscf: fix return codes for LIR
+    
+    (cherry picked from commit 67e6ce5bd902f7e9c1151e2ac627c563106fc899)
+    (cherry picked from commit 7c6f741bb219a77c9b553e76ff3b451ce9162fc8)
+
+commit 1815f80ab623a8eced8127406de92eb498bd16c3
+Author: Federico Favaro <federico.favaro@athonet.com>
+Date:   Tue Nov 3 16:47:17 2026 +0100
+
+    ims_icscf: fix UAR return codes
+    
+    (cherry picked from commit b2578a30e8ac791b06947ca48ee087f8387ef03b)
+    (cherry picked from commit 56973283f09dd39ee86dd01699dad5884319b677)
+
+commit 0371aea3be2347eba01e0b309deb36f963f399df
+Author: Federico Favaro <federico.favaro@athonet.com>
+Date:   Tue Nov 3 16:45:12 2026 +0100
+
+    ims_icscf: fix LIR return codes
+    
+    (cherry picked from commit 3a9f7e232cf2eca33b80358bcf64df55a01407dc)
+    (cherry picked from commit fd936111291449cfb391c5f54c6b6f00253c0eb5)
+
+commit 1e1b15fb5bebc18ec91206128a37e5cae84f02e0
+Author: Lucian Balaceanu <lucian.balaceanu@1and1.ro>
+Date:   Wed Oct 28 11:13:17 2026 +0200
+
+    userblocklist: fix race and leaks in add_source()
+    
+    - take the lock before walking the sources list, so the duplicate-table
+      check cannot race with a concurrent insertion (strcmp will SEGFAULT on
+      src->table being NULL)
+    
+    (cherry picked from commit 7a7f6f1498b48657e9d6da690b0d698aa8a7c83a)
+
+commit b22000db29ca5aea73a2455dbf33eee2dd5023d6
+Author: Xenofon Karamanos <xk@gilawa.com>
+Date:   Thu Apr 2 12:18:05 2026 +0000
+
+    cmake: Use lower case OS definition
+    
+    compatibility with makefile usage
+    
+    (cherry picked from commit c5fd2d706495e3c819d71fed6db3ce25e40df610)
+    (cherry picked from commit cdb61a4592c21a599306feb7597c4ca26f9124a5)
+
+commit 23a49973754f990c2d9de3af3d8a00c133f548d0
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Tue Oct 27 08:05:02 2026 +0100
+
+    nathelper: use converted parm values to build result in add_contact_alias_3()
+    
+    (cherry picked from commit 51cfcba3b1281cf6d0f75de8ace32815e595fb8d)
+    (cherry picked from commit 4a5339f437cc3cc3237099432dad0353b8c17aa6)
+
+commit 276584fceee924aa30488c63a120309deb069ec7
+Author: Dragos Oancea <dragos.oancea.3.141592@gmail.com>
+Date:   Tue Oct 27 19:37:19 2026 +0200
+
+    core: mem/tlsf - unsigned bitmap shifts
+    
+    - 1 << 31 and ~0 << n on int are undefined
+    
+    core: mem/tlsf - bound lookup of large sizes
+    
+    - shift round-up mask as size_t
+    - skip search when rounding goes past the last first-level list
+    
+    core: mem/tlsf - realloc fails for too large size
+    
+    - it shrank the block to 0 and returned the old pointer
+    
+    (cherry picked from commit de4bac622368809d97ef76239ef7d2f119a18873)
+
+commit 09961033105244d72449d1b4ce6c1021b714c5a2
+Author: S-P Chan <shihping.chan@gmail.com>
+Date:   Thu Oct 29 07:53:36 2026 +0800
+
+    tls: fix double memory per idle connection
+    
+    - tls_cfg.c - include the OpenSSL header for version detection
+    - with the ssl_release_buffers default: memory usage is ~33KB
+      (vs ~74KB) per idle TLS1.3 connection
+    - Addresses #5064
+    
+    (cherry picked from commit b8d67963cb424cfe6f3cf4af5052e21a53f2fa96)
+
+commit 6da79d09db760b7d70c21b80ba8f5e261ed13799
+Author: AlexisHadj <ah@gilawa.com>
+Date:   Tue Oct 27 09:21:35 2026 +0000
+
+    ipops: Improved handling of ip v6
+    
+    (cherry picked from commit 0fbac5eb55e8b02496680751e751e08e9c5e4062)
+    (cherry picked from commit 15d35a71a93c766e8e1a0fa6a8a4eebcfb6e2a0b)
+
+commit 685391fe1b892b92a4daaeadc203e93d0d5c4cd6
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Fri Oct 23 07:49:39 2026 +0200
+
+    sanity: free reply data lump on check_proxy_require()
+    
+    - core api duplicates data
+    - follow up on 0bfdf5f75
+    
+    (cherry picked from commit 504540dc97b4e7a9dbf0fa02f37f06bdbe2d7f14)
+    (cherry picked from commit 56d967fe59eb4d2603d9dacb18dd02d6b6146a98)
+
+commit 97479d17c797c4b76cdad0a8c5bc396c1df05b4a
+Author: Henning Westerholt <hw@gilawa.com>
+Date:   Fri Oct 23 15:05:45 2026 +0000
+
+    ipops: fix warnings about unused variables
+    
+    (cherry picked from commit 9738c70014f53a2c2d75174e2402052e83881b9f)
+    (cherry picked from commit 5316e51aad64073e711c78bd0573723cf1d99b78)
+
+commit 6d4b77ab527239a45462288484d2428796f5ba79
+Author: Henning Westerholt <hw@gilawa.com>
+Date:   Fri Oct 23 15:04:04 2026 +0000
+
+    ipops: improve RFC1918 parsing (GH #5045)
+    
+    (cherry picked from commit 8404aa3ae5090661ac008944b012137273d1237f)
+    (cherry picked from commit 51fffc1298cb6606e206cafbfe49acd1649f5f82)
+
+commit fbb7b98d6676e66c26d00874731ec845722b028a
+Author: MrBrownieCGN <daniel.brune.so@outlook.com>
+Date:   Wed Oct 21 00:55:22 2026 +0200
+
+    ims_isc: skip each failed trigger once when several AS branches failed
+    
+    After a failure to contact an application server, isc_match_filter() in
+    the failure route walks the failed branches of the transaction to find the
+    trigger to continue after. isc_checker_find() returns the first matching
+    filter criterion at or after the given index, but the loop kept
+    index = m->index, so every step found the same trigger again and the skip
+    always pointed behind the first matching one.
+    
+    With two or more consecutive iFCs with default handling SESSION_CONTINUED
+    towards an AS that does not answer, the request was sent to the second AS
+    again for every further failure until tm ran out of branches.
+    
+    The search now resumes after each found trigger and the skip is set
+    behind the last one.
+    
+    (cherry picked from commit f3a425142d54dc6e66d62afdac15df01a1fba92e)
+    (cherry picked from commit 7a3bf95ada42d86f09ce5b7ad8c0e59e5739af2b)
+
+commit 38f335e18f765f381fdc2c2110809785a3a9b242
+Author: Alejandro Pacheco <alepacheco99@gmail.com>
+Date:   Wed Oct 21 05:49:48 2026 +0200
+
+    msrp: fix From-Path copy in msrp_relay() and use append macro
+    
+    - copy the From-Path value from the parsed header body instead of a
+      fixed offset after the header name, which did not account for the
+      whitespace trimmed after the colon
+    - the relayed frame is built with size-checked appends, like
+      msrp_forward() and msrp_reply()
+    
+    (cherry picked from commit 689608426479c5d6454180137ce9845d1d485bbb)
+    (cherry picked from commit f0d2484e31adbfb86c765830eeec0bb385203d00)
+
+commit 42562be6ac4f19dace31e56638f43e0a16c257b7
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Wed Mar 25 14:36:17 2026 +0100
+
+    msrp: reformat initialized structures
+    
+    (cherry picked from commit 2c860b61afd0207e897f47a65e644c0b6a1c54d2)
+    (cherry picked from commit 02cdbb1d4e28ee587722ab6c04000f7530b4c385)
+
+commit 8ccba83897ca1b93ad87294ff9bc093f71b072dd
+Author: Daniel-Constantin Mierla <miconda@gmail.com>
+Date:   Sat Mar 21 21:28:36 2026 +0100
+
+    msrp: use macro to append to buffer
+    
+    (cherry picked from commit 61f9db0a1ae8539ac9684ca8439ba975b881b540)
+    (cherry picked from commit 4328c00dda75d88af8a3f3ef1481fb133056b247)
+
+commit 3b5565218e2a2bf07f41f990e3abda1909fdb91d
+Author: Anton Yabchinskiy <arn@bestmx.net>
+Date:   Thu Oct 22 14:06:34 2026 +0200
+
+    http_async_client: fix reply clearing after shm_free()
+    
+    (cherry picked from commit bb8bf37369da081083198eb97afdeb07cba5fdee)
+
+commit b5df10ee205ea40e647b4e7254c7cfe1e6b46d9b
+Author: Federico Cabiddu <federico.cabiddu@gmail.com>
+Date:   Tue Oct 20 07:18:32 2026 +0200
+
+    tm: skip replied or released transactions in t_unref() orphan check
+    
+    (cherry picked from commit ba3c315ec801b51697572dba8e48f0be6d7e479b)
+
+commit 42e9b2ecdcb5c185fb3f8f804d55986c4dadc23b
+Author: Victor Seva <vseva@sipwork.pro>
+Date:   Thu Oct 22 00:14:17 2026 +0200
+
+    pv_headers: fix unset display name var $x_tn $x_fn
+    
+    * fail early on unsupported unset operations
+    
+    fixes #5033
+    
+    (cherry picked from commit ba2de7895c2ce96a66e3dea96047dd783f113601)
+    (cherry picked from commit e9920edad57c6b1c47c716e44ee19d96dba5a0a6)
+
+commit 51fcac4202e455f1225c2ec35bd904f5ae0d3a40
+Author: Victor Seva <vseva@sipwork.pro>
+Date:   Wed Oct 7 10:37:12 2026 +0200
+
+    rtpengine: fix received-from at parse_flags
+    
+    getaddrinfo() needs a NULL terminated string
+    
+    fixes #4983
+    
+    (cherry picked from commit c1a29f31d8dc5dc41b02c96c4fd5930c7131ff99)
+    (cherry picked from commit 689cf49c21cb589789284eb34b6c462f1d00ebec)
+
+commit dc57ebea0d89a9a2ac10bfa4e962d8caa8445e3e
+Author: Alejandro Pacheco <alepacheco99@gmail.com>
+Date:   Wed Oct 14 00:10:23 2026 +0200
+
+    sipcapture: check HEPv3 chunk sizes and presence by type
+    
+    - hepv3_chunk_ok() only required the 6-byte generic header, but the
+      generic chunks are then read as the structure of their type, so a
+      short ip, port, time or capture id chunk at the end of a packet was
+      read past the received data (up to 16 bytes for an ipv6 address);
+      require each type's structure size
+    - the element count accepted packets with any 9 chunks, leaving ip
+      proto, proto type, ports or the address chunks of the announced ip
+      family unset, and those pointers were then dereferenced; check that
+      every chunk the receive path reads is present
+    
+    (cherry picked from commit bb4e34cf96cc19b6654d58f37a18197316ea2466)
+    (cherry picked from commit 8e0ceac13be07a654d5198a63d06cdf7ac4146ac)
+
+commit efe53ed03f9140b1faca9a22b3399715c92884e6
+Author: Alejandro Pacheco <alepacheco99@gmail.com>
+Date:   Tue Oct 13 22:48:59 2026 +0200
+
+    smsops: check remaining body length while decoding RP-DATA
+    
+    - decode_3gpp_sms() walked the message body with an offset and never
+      compared it with the body length, so a short or truncated RP-DATA/TPDU
+      made it read past the end of the body (originator/destination, TP-DA,
+      TP-OA, PID/DCS, validity period, SCTS, UDH and user data)
+    - check the remaining length before every field is read, treat the
+      length octets as unsigned and require length 3 for the concatenated
+      SM 8-bit reference IE
+    - bound gsm_to_ascii() by the octets left in the body and mask the last
+      septet so it always indexes inside the 7-bit table
+    
+    (cherry picked from commit 6f2eff2d13344926a6b1629b97ecbad55e3cade9)
+    (cherry picked from commit c636b297a8418dee06808e1fae0d04177ce10741)
+
+commit 09aa277ea91e7ff117a8f30f76f29c2a6fb51390
+Author: Alejandro Pacheco <alepacheco99@gmail.com>
+Date:   Tue Oct 13 23:26:11 2026 +0200
+
+    ss7ops: check M2UA/M2PA/ISUP lengths before using them
+    
+    The M2UA and M2PA message length was only checked against the received
+    size, so a length below the 8-byte header made data_len -= 8 wrap and the
+    MTP/ISUP parsers ran with a length far beyond the payload. An M2UA IE
+    length below its 4-byte header wrapped the returned length the same way,
+    and a zero IE length never advanced the loop. In ISUP, a variable
+    parameter pointer equal to the remaining bytes made the parser read the
+    length octet one byte past the message.
+    
+    Require each length to cover its own header and to fit in the bytes
+    left before it is subtracted or dereferenced.
+    
+    (cherry picked from commit 332a6ec01b60146969754b541825654a8558f407)
+    (cherry picked from commit 5e4f9dc043164475f725ac547aefe6345ea1b03f)
+
+commit a7b3f54f8518121d239e1c32e6a6c16adaf54fe7
+Author: disolaterX <42447408+disolaterX@users.noreply.github.com>
+Date:   Mon Oct 12 22:54:32 2026 +0530
+
+    rtpengine: retry poll() on EINTR when waiting for a reply
+    
+    - send_rtpp_command() treated a poll() interrupted by a signal as a
+      timeout and spent one rtpengine_retr attempt on it
+    - the core timer process gets SIGALRM every 1/16 s, so commands sent
+      from there, e.g. rtpengine_delete() in a failure_route run on
+      fr_inv_timer expiry, failed after about 300 ms instead of
+      rtpengine_retr * rtpengine_tout_ms
+    - retry the poll with the remaining time, as writev() and recv()
+      already do on EINTR
+    
+    (cherry picked from commit e0890adfde1a2048dfc393421ee8feb3579a5273)
+
+commit 532ae03cff62b3959a389a547150fe8b33b25f44
+Author: zohairraza <engineerzohairraza@gmail.com>
+Date:   Thu Oct 8 20:06:23 2026 +0000
+
+    cnxcc: heap buffer overflow in __alloc_new_credit_data()
+    
+    `call_list` is allocated with `sizeof(call_t)` but zeroed with `sizeof(data_t)`.
+    These are unrelated types: `data_t` is the module's global configuration struct
+    (`_data`), embedding three `hash_tables_t` (the money/time/channel tables),
+    `redis_cnn_str`, a `char host[40]` block and pointers. It is larger than
+    `call_t`, so the `memset` writes past the end of the allocation.
+    
+    (cherry picked from commit 781466985168cc62bf5926ab548afd9c132d5f59)
+    (cherry picked from commit 48636917799fe558bb6db66d2ba065787c1b66ca)
+
+commit c68b4003a048ae37e679ba937400044d39c7ed5b
+Author: Kamailio Dev <kamailio.dev@kamailio.org>
+Date:   Tue Oct 6 09:31:23 2026 +0200
+
+    modules: readme files regenerated - modules ... [skip ci]
+
+commit 8b80e0479ca68d1379c7f9d8d2e76ebe53e6299e
+Author: Alessio Garzi <agarzi@sipwise.com>
+Date:   Thu Oct 1 09:56:02 2026 +0200
+
+    presence: docs - note about MariaDB error 1020
+    
+    Since MariaDB 11.6.2 innodb_snapshot_isolation is enabled by default and
+    concurrent presence transactions can fail with error 1020, losing the
+    presentity update. Document the issue and how to disable the variable
+    for the presence connections with a my.cnf group.
+    
+    (cherry picked from commit 0674d5115db412033275b17d225d5ec89939dbeb)
+    (cherry picked from commit 22841d390ce93c58b55dd055b68de2c7ac1ad1f0)
+
+commit d5bdb347db26368a9fd352bc248e836181913ae2
+Author: Alessio Garzi <agarzi@sipwise.com>
+Date:   Thu Oct 1 09:55:49 2026 +0200
+
+    db_mysql: docs - add id to the my.cnf section
+    
+    Allow other module docs to link the "Reading configuration from my.cnf"
+    section.
+    
+    (cherry picked from commit 5ff93fcd51f2429be13a0cb193c456cc68c3d5c3)
+    (cherry picked from commit 7de98db6283bd87b00ce73e75e17d293cbb93a88)
+
+commit 8f1499e693d32b9d3752927de6165326f3fa2b06
+Author: Ilias Aberkane <286468824+iliasabk@users.noreply.github.com>
+Date:   Fri Sep 25 02:08:59 2026 +0200
+
+    lrkproxy: fix heap overflow in change_media_sdp()
+    
+    The rebuilt SDP body was copied into a fixed 1024-byte pkg_malloc()
+    buffer while every non-rewritten SDP line was appended verbatim with
+    strncat(), with no remaining-capacity tracking. An INVITE carrying
+    more than ~882 bytes of non-standard SDP lines (e.g. x= attributes)
+    overflowed the buffer by an attacker-controlled length.
+    
+    Size the buffer to the original body length plus headroom for the
+    rewritten header lines (o=/s=/c=/m=, each bounded to 128 bytes), and
+    bound every append by the remaining capacity, truncating with a
+    warning instead of overrunning.
+    
+    Fixes GH#4957
+    
+    (cherry picked from commit a9de237d443546d36a90c4d2509aecea16d61019)
+    (cherry picked from commit d1adecb5576753e8e2b141b5430dec4b3110540a)
+
+commit 86e52297db375c123abfd1bcb4ebc84b11c1ec0f
+Author: Henning Westerholt <hw@gilawa.com>
+Date:   Wed Aug 26 06:23:43 2026 +0000
+
+    ims_registrar_scscf: fix warning in new log msg introduced in commit 17ecf4e14dd1
+    
+    (cherry picked from commit c9add4eb9395008bb494c91d2a6cc02a0082303b)
+    (cherry picked from commit 05646a0b433b2d07b772a9047291609bf7e3edcf)
+
+commit 05d074978e0559af30afbdc27cd2cfc42e107494
+Author: herlesupreeth <herlesupreeth@gmail.com>
+Date:   Sat Mar 14 10:55:12 2026 +0000
+
+    ims_registrar_scscf: in case of time out no further action needs to be taken
+    
+    (cherry picked from commit 17ecf4e14dd11074f0bfc06ad1832a7be7cb7fd8)
+    (cherry picked from commit 9643fbb7cc93ab23724ac6097d0a23f31f1b19f9)
+
+commit 151f63a7e46be7c92f037b71cb6f5e36088ed830
+Author: herlesupreeth <herlesupreeth@gmail.com>
+Date:   Sun Mar 8 10:47:24 2026 +0000
+
+    ims_registrar_scscf: check for Retry-After header for non 408 and non-local responses to avoid crash
+    
+    (cherry picked from commit 347c6b135083a06c24519f0795f08e41ff24653c)
+    (cherry picked from commit ab9a39d83a6ab7b5ef35c59fc7a93f1f54089255)
+
+commit 97b9d31b57f810b0a5c431c4c08378697d866f67
+Author: 0xabe-io <alexandre.becholey@gmail.com>
+Date:   Tue Sep 29 09:03:37 2026 +0000
+
+    smsops: fix GSM 7-bit alphabet conversion tables
+    
+    - fix transcription errors (GH #4883)
+    - gsm7bit_codes mapped 0x2D to 0xAD (SOFT HYPHEN) rather than 0x2D
+      (HYPHEN-MINUS), so a hyphen was corrupted on decode
+    - gsm7bit_ext_codes carried VERTICAL LINE at 0x48, which is not an extension
+      code, leaving 0x40 unmapped even though ascii2gsm7bit_ext_codes escapes '|'
+      to it, decoding one emitted a bare 0xFF
+    - ascii2gsm7bit_codes mapped CURRENCY SIGN to 0x23 (NUMBER SIGN) rather
+      than 0x24
+    
+    (cherry picked from commit ce652abba669411b38d0bd015607b9fecaf0613a)
+    (cherry picked from commit acecbda1a576020b5da7f9efefb6323000beab1a)
+
+commit 65ca63116d610c6913be5ad81c0a29a408e4eb16
+Author: Abdulkarim Barbour <63456208+NUCLEAR-WAR@users.noreply.github.com>
+Date:   Mon Sep 28 16:56:16 2026 +0200
+
+    ims_isc: Fix registration check condition in ims_isc_mod.c
+    
+    - Fix registration check condition in ims_isc_mod.c
+    
+    - P-Served-User is now generated on term with the correct regstate corresponding to the user's registration state.
+    
+    (cherry picked from commit 12c61cc397530a370917568f9773179ad80a1b36)
+    (cherry picked from commit 52efa922e780f9ea3eb0bbb8107c6058a94d1770)
+
+commit 4f920031949bec2ce54804bfecfd11cea93a0c08
+Author: Victor Seva <vseva@sipwork.pro>
+Date:   Fri Feb 13 01:38:41 2026 +0100
+
+    ims_isc: isc_match_filter() don't call isc_is_registered() twice
+    
+    * print string value of impu_regstate
+    
+    (cherry picked from commit 902580a37edf0ceca6f5b00b84ff6e6d644e2277)
+    (cherry picked from commit bc03c9b0967dd4125a4c0707a82659a3baa32b20)
+
+commit fc962fb165b7daad7885210763447bb215f1a0ef
+Author: Henning Westerholt <hw@gilawa.com>
+Date:   Mon Sep 28 09:49:22 2026 +0000
+
+    pv: adapt syntax for contact check to other existing checks
+    
+    (cherry picked from commit 34aff3dbfd4c7f2445a4a714fa2469e6818b78e1)
+
+commit 0f36a7c4ce86d4f55ba41461e493b15e4be36088
+Author: Federico Cabiddu <federico.cabiddu@gmail.com>
+Date:   Mon Sep 28 09:46:12 2026 +0200
+
+    pv: check for null contact header in $ctu and $cts
+    
+    (cherry picked from commit 4d8bc97698255b66bc403887f3bb1f1863f17da1)
+
+commit b8ec35e00d51c93fbb6f4b80758a3705b68fe76a
+Author: S-P Chan <shihping.chan@gmail.com>
+Date:   Fri Sep 25 13:02:17 2026 +0800
+
+    tls_wolfssl: bug fixes
+    
+    - do not read more than the free space of the rd bio
+    - warn that ssl_max_send_fragment is ignored
+    
+    (cherry picked from commit 95215b617d028060fe790e7ace1ef0c042f4029c)
+
+commit de51b4670a97a9c185c829b8bb9c6453c5017f1b
+Author: S-P Chan <shihping.chan@gmail.com>
+Date:   Fri Sep 25 11:42:29 2026 +0800
+
+    tls_wolfssl: enable partial write mode on its own
+    
+    - wolfSSL_CTX_set_mode() takes a single mode, the or-ed mask with moving
+      write buffer (wolfSSL default) was ignored and partial write stayed off
+    
+    (cherry picked from commit 53aebec3f18fba09bc7f126796cd421319b32b43)
+
+commit 11291e2512adf55757710a5bd0e253ad07cd2d96
+Author: S-P Chan <shihping.chan@gmail.com>
+Date:   Fri Sep 25 09:31:06 2026 +0800
+
+    websocket: use 8 bytes extended length for payload > 65535
+    
+    - RFC 6455: length code 127 is followed by a 64-bit length, not 32-bit
+    - peers waited forever on frames > 65535 bytes; decoder already expects 8
+    
+    (cherry picked from commit 41bd1ffcfcf6b469ed2b0fd7600b83214891be80)
+
+commit 3f0a146970e76fa577e1427c15a8b366c3be7452
+Author: kaelyn ke <313807495+kaelynkk@users.noreply.github.com>
+Date:   Fri Sep 25 01:21:19 2026 +0800
+
+    ims_registrar_pcscf: check for port size in alias param
+    
+    process_contact() in notify.c parses the alias=<host>~<port>~<proto>
+    NAT parameter and copies the port field into a 5 bytes stack buffer
+    without checking the length, allowing a stack buffer overflow up to
+    MAX_URI_SIZE bytes. Even a 5 digits port (65535) writes one byte past
+    the end since the buffer needs 6 bytes for 5 digits plus the null
+    terminator.
+    
+    The same parser exists in save.c (update_contacts()), where portbuf[5]
+    is filled with memcpy() and no length check.
+    
+    Apply the same fix as the upstream commit 57794cd142 for the sibling
+    module ims_ipsec_pcscf: enlarge the buffer to 6 bytes and reject a
+    port longer than 5 digits.
+    
+    Fixes #4954
+    
+    (cherry picked from commit 21261436492f0014930e804e20586e3833bb91b9)
+    (cherry picked from commit 0da559eaeabb5f755854d834c154c9d9e03b283c)
+
+commit f5e53d279484d0270153c5dd92635d3a75ec98f4
+Author: Rizwan Alam <riscogian@gmail.com>
+Date:   Tue Sep 22 16:17:59 2026 +0530
+
+    ims_ipsec_pcscf: fix IK check and CK/IK comparison
+    
+    - get_ck_ik() checked ck->len twice, so a 401 without ik= was accepted
+      and the SAs were created with an empty integrity key
+    - CK and IK are stored without a trailing NUL, so comparing them with
+      strcmp() to decide on tunnel reuse read past the end of both buffers;
+      compare them as str with STR_EQ()
+    
+    (cherry picked from commit e86fc79334a7a5dfa3c34771cd7165e6ffe7b195)
+    (cherry picked from commit 24cbec17f6030f7a9a3c632f0a0842a37b46bdf5)
+
+commit 3fd814e7d6bde26e4fcfce3596c489098c59887a
+Author: Mojtaba Esfandiari <mespio@gmail.com>
+Date:   Tue Sep 22 07:59:35 2026 +0000
+
+    lrkproxy: fix Call-ID stack buffer overflow
+    
+    Signed-off-by: Mojtaba Esfandiari <mespio@gmail.com>
+    (cherry picked from commit c6d2630b380f28ac8ec3caec641f2d3ad3b381fe)
+    (cherry picked from commit cd81d2d9959ce7db4afc723ebed462ca0b4e12a0)
+
+commit 9b42a0af9b1ee4dced39f64ee6ba14dc41652a58
+Author: Victor Seva <vseva@sipwork.pro>
+Date:   Mon Sep 21 14:26:47 2026 +0200
+
+    ims_dialog: lookup_dlg check d_table first
+    
+    (cherry picked from commit 8977c7b859485d18c789a55e7865bf0c288e5989)
+    (cherry picked from commit cac672815faf919bad6e530412d4d4aa6af1cfd2)
+
+commit 0f23940723f246a6b335f55eba2fbc05bd4fd1a4
+Author: Victor Seva <vseva@sipwork.pro>
+Date:   Mon Sep 21 14:26:41 2026 +0200
+
+    ims_dialog: run dlg callbacks also for PRACK requests (as done for "other" requests)
+    
+    copy from 4efe19f64d8bb787d2d620a833f5dd29619fa588
+    
+    (cherry picked from commit a79647a67bcfa2bb2762757d34eb23ea2f9264d4)
+    (cherry picked from commit b1ae15da75fce21006291b7971cf8d4fcaf7edaa)
+
+commit 9272f51dec3dc0f149b97c993264f3cfcefb70d8
+Author: Henning Westerholt <hw@gilawa.com>
+Date:   Mon Sep 14 08:33:42 2026 +0000
+
+    ndb_cassandra: partial revert commit 2fae35767398535fdfe, restore previous symbolic link
+    
+    (cherry picked from commit 69475dab0b8f8b13f33871c656c1d7df4dbec450)
+    (cherry picked from commit e1454befeeac72bff39a69e582127a874dffa8a3)
+
+
 ===================== 2026-09-16 Version 6.0.8 Released =====================
 
 ===================== Changes Since Version 6.0.7 ===========================
