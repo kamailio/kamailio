@@ -207,6 +207,9 @@ int subscription_min_expires =
 int subscription_max_expires =
 		1000000; /**< maximum subscription expiration time 		*/
 int subscription_expires_range = 0;
+/**< accept reg event subscriptions from the application servers of the
+ * initial filter criteria (3GPP TS 24.229 5.4.2.1.1) */
+int subscription_allow_ifc_as = 1;
 int contact_expires_buffer_percentage =
 		10; /**< percentage we expiry for contact we will substrace from reg response to UE */
 
@@ -336,6 +339,7 @@ static param_export_t params[] = {
 	{"expires_buffer_percent", PARAM_INT, &contact_expires_buffer_percentage},
 	{"ue_unsubscribe_on_dereg", PARAM_INT, &ue_unsubscribe_on_dereg},
 	{"subscription_expires_range", PARAM_INT, &subscription_expires_range},
+	{"subscription_allow_ifc_as", PARAM_INT, &subscription_allow_ifc_as},
 	{"user_data_always", PARAM_INT, &user_data_always},
 	{"error_reply_code", PARAM_INT, &error_reply_code},
 	{"notification_list_size_threshold", PARAM_INT, &notification_list_size_threshold},
