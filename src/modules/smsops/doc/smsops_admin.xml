@@ -143,6 +143,19 @@ smsdump();
 		addressed and binary messages.</para>
 	</listitem>
 	<listitem>
+		<para><emphasis>$tpdu(single_shift)</emphasis>,
+		<emphasis>$tpdu(locking_shift)</emphasis> - national language
+		identifier (3GPP TS 23.038 6.2.1.2.4) of the single shift and of
+		the locking shift table of a 7 bit text, 0 for none: 1 Turkish,
+		2 Spanish (single shift only), 3 Portuguese, 4 Bengali, 5 Gujarati,
+		6 Hindi, 7 Kannada, 8 Malayalam, 9 Oriya, 10 Punjabi, 11 Tamil,
+		12 Telugu, 13 Urdu. A received text is converted with the tables
+		its user data header names. When they are set,
+		<emphasis>$smsbody</emphasis> converts
+		<emphasis>$tpdu(payload)</emphasis> with these tables and names
+		them in the user data header.</para>
+	</listitem>
+	<listitem>
 		<para><emphasis>$tpdu(scts)</emphasis> - service centre time stamp
 		in seconds since the epoch; not set or 0 when sending: now.</para>
 	</listitem>

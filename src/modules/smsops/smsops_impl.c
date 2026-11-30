@@ -89,7 +89,9 @@ enum SMS_DATA
 	SMS_TPDU_UDL,
 	SMS_TPDU_STATUS,
 	SMS_TPDU_SCTS,
-	SMS_TPDU_DISCHARGE
+	SMS_TPDU_DISCHARGE,
+	SMS_TPDU_SINGLE_SHIFT,
+	SMS_TPDU_LOCKING_SHIFT
 };
 
 // Types of the PDU-Message
@@ -112,6 +114,8 @@ typedef enum _pdu_message_type
 // Only the supported ones are listed.
 // Defined in TS 23.040, Sec. 9.2.3.24 and 9.2.3.24.1
 #define TP_UDH_IE_CONCAT_SM_8BIT_REF 0x00 // 9.2.3.24
+#define TP_UDH_IE_NATIONAL_LANG_SINGLE_SHIFT 0x24  // 9.2.3.24.15
+#define TP_UDH_IE_NATIONAL_LANG_LOCKING_SHIFT 0x25 // 9.2.3.24.16
 struct ie_concat_sm_8bit_ref
 {
 	unsigned char ref; //Concatenated short message reference number
@@ -161,6 +165,9 @@ typedef struct _sms_pdu
 	time_t scts;		  // TP-SCTS (DELIVER, STATUS-REPORT), 0: now
 	time_t discharge;	  // TP-DT (STATUS-REPORT), 0: now
 	unsigned char status; // TP-ST (STATUS-REPORT)
+	// National language identifiers (3GPP TS 23.038 6.2.1.2.4), 0: none
+	unsigned char lang_single;	// single shift table of the text
+	unsigned char lang_locking; // locking shift table of the text
 } sms_pdu_t;
 
 // RP-Data of the message
@@ -775,6 +782,31 @@ int decode_3gpp_sms(struct sip_msg *msg)
 							}
 						}
 
+						// 3GPP TS 23.038 6.2.1.2.5: national language shift
+						// tables named in the header; an element with a
+						// reserved or unknown identifier is ignored
+						{
+							tp_udh_inf_element_t *lang_ie =
+									_smsops_rp_data->pdu.payload.header;
+							for(; lang_ie; lang_ie = lang_ie->next) {
+								unsigned char id;
+								if(lang_ie->identifier
+												== TP_UDH_IE_CONCAT_SM_8BIT_REF
+										|| lang_ie->data.len != 1
+										|| lang_ie->data.s == NULL)
+									continue;
+								id = (unsigned char)lang_ie->data.s[0];
+								if(lang_ie->identifier
+												== TP_UDH_IE_NATIONAL_LANG_SINGLE_SHIFT
+										&& sms_lang_single_table(id))
+									_smsops_rp_data->pdu.lang_single = id;
+								else if(lang_ie->identifier
+												== TP_UDH_IE_NATIONAL_LANG_LOCKING_SHIFT
+										&& id >= 1 && id <= SMS_LANG_MAX)
+									_smsops_rp_data->pdu.lang_locking = id;
+							}
+						}
+
 						// Check for malicious length
 						if(len <= 0) {
 							LM_ERR("Length of TP-User-Data payload is less "
@@ -810,7 +842,9 @@ int decode_3gpp_sms(struct sip_msg *msg)
 							unsigned char septets[160];
 							j = sms_unpack7((unsigned char *)&body.s[p],
 									body.len - p, fill_bits, len, septets);
-							j = sms_gsm7_to_utf8(septets, j,
+							j = sms_gsm7_to_utf8_lang(septets, j,
+									_smsops_rp_data->pdu.lang_locking,
+									_smsops_rp_data->pdu.lang_single,
 									_smsops_rp_data->pdu.payload.sm.s, blen);
 						} else if(alphabet == SMS_ALPHABET_UCS2) {
 							// UCS2 (UTF-16) to UTF-8
@@ -989,6 +1023,7 @@ int pv_sms_body(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 	sms_rp_data_t *d = _smsops_rp_send_data;
 	struct ie_concat_sm_8bit_ref *concat = NULL;
 	int n = 0, i, lenpos, udlpos, udh_len = 0, fill_bits = 0;
+	int lang_single = 0, lang_locking = 0;
 
 	if(d == NULL) {
 		LM_ERR("no short message data was set\n");
@@ -1063,11 +1098,20 @@ int pv_sms_body(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 	}
 
 	// 3GPP TS 23.040 9.2.2.1 SMS-DELIVER
-	if(d->pdu.ud.s == NULL)
+	if(d->pdu.ud.s == NULL) {
 		concat = FindConcatShortMsg8bitRefIE(d);
+		// National language shift tables apply to 7 bit text only; a
+		// language without a locking shift table uses the default alphabet
+		if(sms_dcs_alphabet(d->pdu.coding) == SMS_ALPHABET_GSM7) {
+			if(sms_lang_single_table(d->pdu.lang_single))
+				lang_single = d->pdu.lang_single;
+			if(sms_lang_locking_table(d->pdu.lang_locking))
+				lang_locking = d->pdu.lang_locking;
+		}
+	}
 	// We've always got no more messages to send.
 	b[n] = d->pdu.msg_type | d->pdu.flags | 0x4;
-	if(concat)
+	if(concat || lang_single || lang_locking)
 		b[n] |= BITMASK_TP_UDHI;
 	else if(d->pdu.ud.s == NULL)
 		b[n] &= ~BITMASK_TP_UDHI;
@@ -1100,14 +1144,29 @@ int pv_sms_body(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 		memcpy(&b[n], d->pdu.ud.s, d->pdu.ud.len);
 		n += d->pdu.ud.len;
 	} else {
-		if(concat) {
-			b[n++] = 5; // always 5 for TP_UDH_IE_CONCAT_SM_8BIT_REF
-			b[n++] = TP_UDH_IE_CONCAT_SM_8BIT_REF;
-			b[n++] = 3; // always 3 for TP_UDH_IE_CONCAT_SM_8BIT_REF
-			b[n++] = concat->ref;
-			b[n++] = concat->max_num_sm;
-			b[n++] = concat->seq;
-			udh_len = 6;
+		// User data header: length octet, then the elements
+		if(concat || lang_single || lang_locking) {
+			int udhlpos = n++;
+			if(concat) {
+				b[n++] = TP_UDH_IE_CONCAT_SM_8BIT_REF;
+				b[n++] = 3; // always 3 for TP_UDH_IE_CONCAT_SM_8BIT_REF
+				b[n++] = concat->ref;
+				b[n++] = concat->max_num_sm;
+				b[n++] = concat->seq;
+			}
+			// 3GPP TS 23.040 9.2.3.24.15 and 9.2.3.24.16
+			if(lang_single) {
+				b[n++] = TP_UDH_IE_NATIONAL_LANG_SINGLE_SHIFT;
+				b[n++] = 1;
+				b[n++] = lang_single;
+			}
+			if(lang_locking) {
+				b[n++] = TP_UDH_IE_NATIONAL_LANG_LOCKING_SHIFT;
+				b[n++] = 1;
+				b[n++] = lang_locking;
+			}
+			b[udhlpos] = (unsigned char)(n - udhlpos - 1);
+			udh_len = n - udhlpos;
 		}
 		switch(sms_dcs_alphabet(d->pdu.coding)) {
 			case SMS_ALPHABET_GSM7: {
@@ -1116,11 +1175,14 @@ int pv_sms_body(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 				// 3GPP TS 23.040 9.2.3.24: the text starts on a septet boundary
 				fill_bits = (7 - (udh_len * 8) % 7) % 7;
 				udh_septets = (udh_len * 8 + fill_bits) / 7;
-				i = sms_utf8_to_gsm7(d->pdu.payload.sm.s, d->pdu.payload.sm.len,
+				i = sms_utf8_to_gsm7_lang(d->pdu.payload.sm.s,
+						d->pdu.payload.sm.len, lang_locking, lang_single,
 						septets, 160 - udh_septets);
 				if(i == -2) {
-					LM_ERR("the text has characters the GSM 7 bit default "
-						   "alphabet does not have, use UCS2 (coding 8)\n");
+					LM_ERR("the text has characters the 7 bit alphabet in "
+						   "use does not have (locking shift %d, single "
+						   "shift %d), use UCS2 (coding 8)\n",
+							lang_locking, lang_single);
 					return -1;
 				}
 				if(i < 0) {
@@ -1290,6 +1352,12 @@ int pv_get_sms(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 		case SMS_TPDU_DISCHARGE:
 			return pv_get_sintval(
 					msg, param, res, (int)_smsops_rp_data->pdu.discharge);
+		case SMS_TPDU_SINGLE_SHIFT:
+			return pv_get_sintval(
+					msg, param, res, (int)_smsops_rp_data->pdu.lang_single);
+		case SMS_TPDU_LOCKING_SHIFT:
+			return pv_get_sintval(
+					msg, param, res, (int)_smsops_rp_data->pdu.lang_locking);
 	}
 	return 0;
 }
@@ -1531,6 +1599,30 @@ int pv_set_sms(struct sip_msg *msg, pv_param_t *param, int op, pv_value_t *val)
 				return -1;
 			}
 			_smsops_rp_send_data->pdu.discharge = (time_t)val->ri;
+			break;
+		case SMS_TPDU_SINGLE_SHIFT:
+			if(val == NULL) {
+				_smsops_rp_send_data->pdu.lang_single = 0;
+				return 0;
+			}
+			if(!(val->flags & PV_VAL_INT) || val->ri < 0
+					|| val->ri > SMS_LANG_MAX) {
+				LM_ERR("Invalid national language identifier\n");
+				return -1;
+			}
+			_smsops_rp_send_data->pdu.lang_single = (unsigned char)val->ri;
+			break;
+		case SMS_TPDU_LOCKING_SHIFT:
+			if(val == NULL) {
+				_smsops_rp_send_data->pdu.lang_locking = 0;
+				return 0;
+			}
+			if(!(val->flags & PV_VAL_INT) || val->ri < 0
+					|| val->ri > SMS_LANG_MAX) {
+				LM_ERR("Invalid national language identifier\n");
+				return -1;
+			}
+			_smsops_rp_send_data->pdu.lang_locking = (unsigned char)val->ri;
 			break;
 		case SMS_TPDU_UD:
 			// TP-User-Data as hex digits, sent as it is (see also "udl")
@@ -1857,6 +1949,14 @@ int pv_parse_tpdu_name(pv_spec_p sp, str *in)
 			if(strncmp(in->s, "origen_flags", 12) == 0)
 				sp->pvp.pvn.u.isname.name.n =
 						SMS_TPDU_ORIGINATING_ADDRESS_FLAGS;
+			else if(strncmp(in->s, "single_shift", 12) == 0)
+				sp->pvp.pvn.u.isname.name.n = SMS_TPDU_SINGLE_SHIFT;
+			else
+				goto error;
+			break;
+		case 13:
+			if(strncmp(in->s, "locking_shift", 13) == 0)
+				sp->pvp.pvn.u.isname.name.n = SMS_TPDU_LOCKING_SHIFT;
 			else
 				goto error;
 			break;
