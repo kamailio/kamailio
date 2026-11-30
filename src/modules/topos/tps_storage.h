@@ -108,6 +108,7 @@ int tps_storage_load_dialog(sip_msg_t *msg, tps_data_t *md, tps_data_t *sd);
 int tps_storage_update_dialog(
 		sip_msg_t *msg, tps_data_t *md, tps_data_t *sd, uint32_t mode);
 int tps_storage_end_dialog(sip_msg_t *msg, tps_data_t *md, tps_data_t *sd);
+int tps_storage_is_initiator(str *callid, str *tag);
 
 int tps_storage_lock_set_init(void);
 int tps_storage_lock_get(str *lkey);
