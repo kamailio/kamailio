@@ -3,18 +3,17 @@
 set -euo pipefail
 
 dry_run=0
+copy_files=0
 
 usage() {
-	echo "Usage: $0 [--dry-run]"
+	echo "Usage: $0 [--copy] [--dry-run]"
 }
 
-if [[ $# -gt 1 ]]; then
-	usage
-	exit 1
-fi
-
-if [[ $# -eq 1 ]]; then
+while [[ $# -gt 0 ]]; do
 	case "$1" in
+		--copy)
+			copy_files=1
+			;;
 		--dry-run)
 			dry_run=1
 			;;
@@ -27,7 +26,8 @@ if [[ $# -eq 1 ]]; then
 			exit 1
 			;;
 	esac
-fi
+	shift
+done
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "${script_dir}/../.." && pwd)"
@@ -43,11 +43,17 @@ move_makefiles_tree() {
 		local rel_path="${src_file#${src_root}/}"
 		local dst_file="${dst_root}/${rel_path}"
 
-		if [[ ${dry_run} -eq 1 ]]; then
+		if [[ ${copy_files} -eq 1 && ${dry_run} -eq 1 ]]; then
+			printf 'cp %s %s\n' "${src_file}" "${dst_file}"
+		elif [[ ${dry_run} -eq 1 ]]; then
 			printf 'git mv %s %s\n' "${src_file}" "${dst_file}"
 		else
 			mkdir -p "$(dirname "${dst_file}")"
-			git mv "${src_file}" "${dst_file}"
+			if [[ ${copy_files} -eq 1 ]]; then
+				cp "${src_file}" "${dst_file}"
+			else
+				git mv "${src_file}" "${dst_file}"
+			fi
 		fi
 	done
 }
