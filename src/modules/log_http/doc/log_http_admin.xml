@@ -445,8 +445,8 @@ modparam("log_http", "format", "ndjson")
 		<listitem>
 		<para>
 			<emphasis>timestamp</emphasis> - current time in RFC3339 format
-			with millisecond precision (UTC), e.g.
-			<emphasis>2026-10-06T08:09:41.123Z</emphasis>.
+			with nanosecond precision (UTC), e.g.
+			<emphasis>2026-10-06T08:09:41.123456789Z</emphasis>.
 		</para>
 		</listitem>
 		<listitem>

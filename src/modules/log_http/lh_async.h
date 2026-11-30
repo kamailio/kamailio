@@ -43,7 +43,7 @@ typedef struct
 		float flp;
 		struct ip_addr addr;
 		bool cond;
-		uint64_t date; /* unix time in milliseconds */
+		uint64_t date; /* unix time in nanoseconds */
 	} u;
 } async_param_value_t;
 
