@@ -156,6 +156,38 @@ smsdump();
 		them in the user data header.</para>
 	</listitem>
 	<listitem>
+		<para><emphasis>$tpdu(auto_alphabet)</emphasis> - write only. When
+		set to 1 and the text in <emphasis>$tpdu(payload)</emphasis> has
+		characters the 7 bit alphabet in use does not have,
+		<emphasis>$smsbody</emphasis> sends it as UCS2 and changes the
+		data coding scheme accordingly, keeping the message class.</para>
+	</listitem>
+	<listitem>
+		<para><emphasis>$smsparts</emphasis>,
+		<emphasis>$tpdu(part)</emphasis> - a text too long for one short
+		message is sent as a concatenated short message (3GPP TS 23.040
+		9.2.3.24.1). <emphasis>$smsparts</emphasis> is the number of short
+		messages the text set for sending needs; with
+		<emphasis>$tpdu(part)</emphasis> set to 1 ...
+		<emphasis>$smsparts</emphasis>, <emphasis>$smsbody</emphasis> is
+		that part. The reference number is
+		<emphasis>$tpdu(mp_id)</emphasis>; above 255 the element with a
+		16 bit reference is used. A character is never cut in two.</para>
+	</listitem>
+	<listitem>
+		<para><emphasis>$tpdu(udh)</emphasis> - the elements of the user
+		data header as hex digits (identifier, length, data; repeated).
+		Read: as received. Set: further elements
+		<emphasis>$smsbody</emphasis> writes after its own, for example
+		port addressing.</para>
+	</listitem>
+	<listitem>
+		<para><emphasis>$tpdu(mms)</emphasis> - 1 when more messages are
+		waiting for the receiver (TP-More-Messages-to-Send, 3GPP TS 23.040
+		9.2.3.2). Set it to 1 to say so in <emphasis>$smsbody</emphasis>;
+		the default says no more messages are waiting.</para>
+	</listitem>
+	<listitem>
 		<para><emphasis>$tpdu(scts)</emphasis> - service centre time stamp
 		in seconds since the epoch; not set or 0 when sending: now.</para>
 	</listitem>
