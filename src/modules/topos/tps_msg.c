@@ -996,6 +996,40 @@ int tps_get_xuuid(sip_msg_t *msg, str *hbody)
 }
 
 /**
+ * Whether the Call-ID header was already removed or replaced, e.g. by the
+ * config in event_route[topos:msg-sending]; masking it again would corrupt it
+ */
+static int tps_callid_edited(sip_msg_t *msg)
+{
+	struct lump *l;
+	int start;
+	int offset;
+
+	start = msg->callid->name.s - msg->buf;
+	offset = msg->callid->body.s - msg->buf;
+	for(l = msg->add_rm; l; l = l->next) {
+		if(l->op == LUMP_DEL && l->u.offset >= start && l->u.offset <= offset
+				&& l->u.offset + l->len > offset) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/**
+ * Whether tag belongs to the side that sent the initial request of the dialog
+ * with the Call-ID of msg: 1 - yes, 0 - no, -1 - unknown
+ */
+static int tps_tag_of_initiator(sip_msg_t *msg, str *tag)
+{
+	str callid;
+
+	callid = msg->callid->body;
+	trim(&callid);
+	return tps_storage_is_initiator(&callid, tag);
+}
+
+/**
  *
  */
 int tps_reappend_rr(sip_msg_t *msg, tps_data_t *ptsd, str *hbody)
@@ -1527,11 +1561,22 @@ int tps_request_sent(sip_msg_t *msg, int dialog, int local)
 				tps_remove_headers(msg, HDR_CONTACT_T);
 				tps_remove_headers(msg, HDR_VIA_T);
 				tps_reinsert_via(msg, &mtsd, &mtsd.x_via1);
-				/* locally generated (hop-by-hop) ACK and CANCEL are assumed
-				 * to go downstream so Call-ID mask is applied - heuristic,
-				 * known-wrong for local ACKs to negative replies of b-side
-				 * requests, where server transactions match by via branch */
-				tps_mask_callid(msg);
+				/* ACK and CANCEL go downstream so Call-ID mask required,
+				 * unless sent to the side that started the dialog (e.g.,
+				 * ACK to a negative reply for a request of the other side) */
+				if(tps_tag_of_initiator(msg, &get_to(msg)->tag_value) != 1
+						&& !tps_callid_edited(msg)) {
+					tps_mask_callid(msg);
+				}
+			} else if(local) {
+				/* generated on behalf of the side that started the dialog,
+				 * so it goes downstream (e.g., dlg_req_within() to callee) */
+				if(parse_from_header(msg) == 0
+						&& tps_tag_of_initiator(msg, &get_from(msg)->tag_value)
+								   == 1
+						&& !tps_callid_edited(msg)) {
+					tps_mask_callid(msg);
+				}
 			}
 			return 0;
 		}
@@ -1642,7 +1687,18 @@ int tps_response_sent(sip_msg_t *msg)
 	memset(&btsd, 0, sizeof(tps_data_t));
 
 	if(tps_get_xbranch(msg, &xvbranch) < 0) {
-		LM_DBG("no x-branch header - nothing to do\n");
+		/* not a forwarded reply - a locally generated one for a request that
+		 * came from the other side than the one that started the dialog has
+		 * the unmasked Call-ID and needs it masked */
+		if(parse_to_header(msg) == 0 && msg->to != NULL
+				&& get_to(msg)->tag_value.len > 0
+				&& tps_tag_of_initiator(msg, &get_to(msg)->tag_value) == 1
+				&& !tps_callid_edited(msg)) {
+			LM_DBG("no x-branch header - local reply, masking Call-ID\n");
+			tps_mask_callid(msg);
+		} else {
+			LM_DBG("no x-branch header - nothing to do\n");
+		}
 		return 0;
 	}
 

@@ -89,6 +89,7 @@ int tps_db_update_branch(
 int tps_db_update_dialog(
 		sip_msg_t *msg, tps_data_t *md, tps_data_t *sd, uint32_t mode);
 int tps_db_end_dialog(sip_msg_t *msg, tps_data_t *md, tps_data_t *sd);
+int tps_db_is_initiator(str *callid, str *tag);
 
 static void init_contact_data(
 		tps_data_t *td, str *uuid, str *contact_sv, int dir);
@@ -106,7 +107,8 @@ static tps_storage_api_t _tps_storage_api = {
 		.load_dialog = tps_db_load_dialog,
 		.update_branch = tps_db_update_branch,
 		.update_dialog = tps_db_update_dialog,
-		.end_dialog = tps_db_end_dialog};
+		.end_dialog = tps_db_end_dialog,
+		.is_initiator = tps_db_is_initiator};
 
 /**
  *
@@ -707,10 +709,40 @@ error:
 }
 
 /**
+ * The a/b uuids are set along with the surrogate contacts, which a request
+ * without local addresses does not have - set them alone, to be able to store
+ * the dialog
+ */
+static int tps_storage_set_uuids(tps_data_t *td, str *suid)
+{
+	if(td->cp + 2 * (suid->len + 2) >= td->cbuf + TPS_DATA_SIZE) {
+		LM_ERR("insufficient data buffer\n");
+		return -1;
+	}
+
+	td->a_uuid.s = td->cp;
+	*td->cp++ = 'a';
+	memcpy(td->cp, suid->s, suid->len);
+	td->cp += suid->len;
+	td->a_uuid.len = td->cp - td->a_uuid.s;
+	*td->cp++ = '\0';
+
+	td->b_uuid.s = td->cp;
+	*td->cp++ = 'b';
+	memcpy(td->cp, suid->s, suid->len);
+	td->cp += suid->len;
+	td->b_uuid.len = td->cp - td->b_uuid.s;
+	*td->cp++ = '\0';
+
+	return 0;
+}
+
+/**
  *
  */
 int tps_storage_record(sip_msg_t *msg, tps_data_t *td, int dialog, int dir)
 {
+	int local_invite = 0;
 	int ret = -1; /* error if dialog == 0 */
 	int metid;
 	str suid;
@@ -763,11 +795,22 @@ int tps_storage_record(sip_msg_t *msg, tps_data_t *td, int dialog, int dir)
 	ret = tps_storage_link_msg(msg, td, dir);
 	if(ret < 0)
 		goto error;
+	/* a locally generated initial INVITE has no Record-Route to build the
+	 * surrogate contacts from, but its dialog has to be stored to mask the
+	 * Call-ID of what is sent within it */
+	if(dialog == 0 && msg->via2 == 0 && metid == METHOD_INVITE
+			&& td->a_uuid.len <= 0 && td->b_uuid.len <= 0) {
+		local_invite = 1;
+		ret = tps_storage_set_uuids(td, &suid);
+		if(ret < 0)
+			goto error;
+	}
 	ret = _tps_storage_api.insert_branch(td);
 	if(ret < 0)
 		goto error;
 	if(dialog == 0) {
-		if(td->as_contact.len <= 0 && td->bs_contact.len <= 0) {
+		if(!local_invite && td->as_contact.len <= 0
+				&& td->bs_contact.len <= 0) {
 			LM_WARN("no local address - do record routing for all initial "
 					"requests\n");
 		} else if(td->as_contact.len <= 0 || td->bs_contact.len <= 0) {
@@ -2068,4 +2111,62 @@ void tps_storage_clean(unsigned int ticks, void *param)
 {
 	_tps_storage_api.clean_branches();
 	_tps_storage_api.clean_dialogs();
+}
+
+/**
+ *
+ */
+int tps_db_is_initiator(str *callid, str *tag)
+{
+	db_key_t db_keys[2];
+	db_op_t db_ops[2];
+	db_val_t db_vals[2];
+	db_key_t db_cols[1];
+	db1_res_t *db_res = NULL;
+	int ret;
+
+	if(_tps_db_handle == NULL)
+		return -1;
+
+	db_keys[0] = &td_col_a_callid;
+	db_ops[0] = OP_EQ;
+	db_vals[0].type = DB1_STR;
+	db_vals[0].nul = 0;
+	db_vals[0].val.str_val = *callid;
+
+	db_keys[1] = &td_col_a_tag;
+	db_ops[1] = OP_EQ;
+	db_vals[1].type = DB1_STR;
+	db_vals[1].nul = 0;
+	db_vals[1].val.str_val = *tag;
+
+	db_cols[0] = &td_col_a_callid;
+
+	if(_tpsdbf.use_table(_tps_db_handle, &td_table_name) < 0) {
+		LM_ERR("failed to perform use table\n");
+		return -1;
+	}
+	if(_tpsdbf.query(_tps_db_handle, db_keys, db_ops, db_vals, db_cols, 2, 1,
+			   NULL, &db_res)
+			< 0) {
+		LM_ERR("failed to query database\n");
+		return -1;
+	}
+	ret = (RES_ROW_N(db_res) > 0) ? 1 : 0;
+	if((db_res != NULL) && _tpsdbf.free_result(_tps_db_handle, db_res) < 0)
+		LM_ERR("failed to free result of query\n");
+
+	return ret;
+}
+
+/**
+ *
+ */
+int tps_storage_is_initiator(str *callid, str *tag)
+{
+	if(_tps_storage_api.is_initiator == NULL)
+		return -1;
+	if(callid->len <= 0 || tag->len <= 0)
+		return 0;
+	return _tps_storage_api.is_initiator(callid, tag);
 }

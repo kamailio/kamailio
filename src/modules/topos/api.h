@@ -45,6 +45,9 @@ typedef int (*tps_update_branch_f)(
 typedef int (*tps_update_dialog_f)(
 		sip_msg_t *msg, tps_data_t *md, tps_data_t *sd, uint32_t mode);
 typedef int (*tps_end_dialog_f)(sip_msg_t *msg, tps_data_t *md, tps_data_t *sd);
+/* 1 - tag is the From tag of the initial request of a stored dialog with this
+ * Call-ID, 0 - it is not, -1 - error */
+typedef int (*tps_is_initiator_f)(str *callid, str *tag);
 
 typedef struct tps_storage_api
 {
@@ -57,6 +60,9 @@ typedef struct tps_storage_api
 	tps_update_branch_f update_branch;
 	tps_update_dialog_f update_dialog;
 	tps_end_dialog_f end_dialog;
+	/* optional - a storage module that does not set it gets no automatic
+	 * masking of the Call-ID of locally generated messages */
+	tps_is_initiator_f is_initiator;
 } tps_storage_api_t;
 
 
