@@ -58,6 +58,7 @@
 
 
 int tps_htable_insert_dialog(tps_data_t *td);
+int tps_htable_is_initiator(str *callid, str *tag);
 int tps_htable_clean_dialogs(void);
 int tps_htable_insert_branch(tps_data_t *td);
 int tps_htable_clean_branches(void);
