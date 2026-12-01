@@ -1064,7 +1064,7 @@ int cfgt_init(void)
 	}
 	if(_cfgt_init_hashtable(&_cfgt_uuid->hash) < 0)
 		return -1;
-	sr_event_register_cb(SREV_NET_DATA_IN, cfgt_msgin);
-	sr_event_register_cb(SREV_NET_DATA_OUT, cfgt_msgout);
+	sr_event_register_cb(SREV_NET_DATA_IN, cfgt_msgin, 0);
+	sr_event_register_cb(SREV_NET_DATA_OUT, cfgt_msgout, 0);
 	return 0;
 }
