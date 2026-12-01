@@ -258,6 +258,8 @@ void add_auth_session_timers(cdp_auth_session_t *x, AAAMessage *msg)
 	}
 }
 
+static void send_request(AAAMessage *m);
+
 /**
  * stateful client state machine
  * \Note - should be called with a lock on the session and will unlock it - do not use it after!
@@ -271,6 +273,7 @@ int auth_client_statefull_sm_process(
 {
 
 	cdp_auth_session_t *x;
+	AAAMessage *req = 0;
 	int rc;
 	int rv = 0; //return value
 
@@ -409,12 +412,12 @@ int auth_client_statefull_sm_process(
 				case AUTH_EV_SERVICE_TERMINATED:
 				case AUTH_EV_SESSION_GRACE_TIMEOUT:
 					x->state = AUTH_ST_DISCON;
-					Send_STR(s, msg);
+					req = Create_STR(s, msg);
 					break;
 
 				case AUTH_EV_SEND_ASA_SUCCESS:
 					x->state = AUTH_ST_DISCON;
-					Send_STR(s, msg);
+					req = Create_STR(s, msg);
 					break;
 
 				case AUTH_EV_SEND_ASA_UNSUCCESS:
@@ -429,7 +432,7 @@ int auth_client_statefull_sm_process(
 					// Alberto Diez , (again this is not Diameter RFC)
 					x->state = AUTH_ST_DISCON;
 					Send_ASA(s, msg);
-					Send_STR(s, msg);
+					req = Create_STR(s, msg);
 					break;
 
 				default:
@@ -480,6 +483,7 @@ int auth_client_statefull_sm_process(
 			(s->cb)(AUTH_EV_SESSION_MODIFIED, s);
 		AAASessionsUnlock(s->hash);
 	}
+	send_request(req);
 	return rv;
 }
 
@@ -494,6 +498,7 @@ void auth_server_statefull_sm_process(
 		cdp_session_t *s, int event, AAAMessage *msg)
 {
 	cdp_auth_session_t *x;
+	AAAMessage *req = 0;
 
 	if(!s)
 		return;
@@ -598,7 +603,7 @@ void auth_server_statefull_sm_process(
 					//cdp_session_cleanup(s,msg);
 					break;
 				case AUTH_EV_RECV_ASA_UNSUCCESS:
-					Send_ASR(s, msg);
+					req = Create_ASR(s, msg);
 					// how many times will this be done?
 					x->state = AUTH_ST_DISCON;
 					break;
@@ -622,6 +627,7 @@ void auth_server_statefull_sm_process(
 			(s->cb)(AUTH_EV_SESSION_MODIFIED, s);
 		AAASessionsUnlock(s->hash);
 	}
+	send_request(req);
 }
 
 /**
@@ -862,32 +868,38 @@ error:
 	return 0;
 }
 
-void Send_STR(cdp_session_t *s, AAAMessage *msg)
+/**
+ * Create an STR for a session, for send_request() to send once the session
+ * is unlocked.
+ * @param s - the session, locked
+ * @param msg - the message that triggered it, for its routing AVPs
+ * @returns the STR or null on error
+ */
+AAAMessage *Create_STR(cdp_session_t *s, AAAMessage *msg)
 {
 	AAAMessage *str = 0;
 	AAA_AVP *avp = 0;
-	peer *p = 0;
 	char x[4];
-	LM_DBG("sending STR\n");
-	//if (msg) LM_DBG("Send_STR() : sending STR for %d, flags %#1x endtoend %u hopbyhop %u\n",msg->commandCode,msg->flags,msg->endtoendId,msg->hopbyhopId);
-	//else LM_DBG("Send_STR() called from AAATerminateAuthSession or some other event\n");
+	LM_DBG("creating STR\n");
+	//if (msg) LM_DBG("Create_STR() : creating STR for %d, flags %#1x endtoend %u hopbyhop %u\n",msg->commandCode,msg->flags,msg->endtoendId,msg->hopbyhopId);
+	//else LM_DBG("Create_STR() called from AAATerminateAuthSession or some other event\n");
 	str = AAACreateRequest(s->application_id, IMS_STR, Flag_Proxyable, s);
 
 	if(!str) {
 		LM_ERR("error creating STR!\n");
-		return;
+		return 0;
 	}
 	if(!dup_routing_avps(msg, str)) {
 		LM_ERR("error duplicating routing AVPs!\n");
 		AAAFreeMessage(&str);
-		return;
+		return 0;
 	}
 	if(s->vendor_id != 0
 			&& !add_vendor_specific_application_id_group(
 					str, s->vendor_id, s->application_id)) {
 		LM_ERR("error adding Vendor-Id-Specific-Application-Id Group!\n");
 		AAAFreeMessage(&str);
-		return;
+		return 0;
 	}
 
 	if(s->dest_host.len) {
@@ -926,38 +938,28 @@ void Send_STR(cdp_session_t *s, AAAMessage *msg)
 	AAAAddAVPToMessage(str, avp, str->avpList.tail);
 	//todo - add all the other avps
 
-	/* we are already locked on the auth session*/
-	p = get_routing_peer(s, str);
-
-	if(!p) {
-		LM_ERR("unable to get routing peer in Send_STR \n");
-		if(str)
-			AAAFreeMessage(&str); //needed in frequency
-		return;
-	}
-	//if (str) LM_CRIT("Send_STR() : sending STR  %d, flags %#1x endtoend %u hopbyhop %u\n",str->commandCode,str->flags,str->endtoendId,str->hopbyhopId);
-	if(!peer_send_msg(p, str)) {
-		LM_DBG("Send_STR peer_send_msg return error!\n");
-		if(str)
-			AAAFreeMessage(&str); //needed in frequency
-	} else {
-		LM_DBG("success sending STR\n");
-	}
+	return str;
 }
 
-void Send_ASR(cdp_session_t *s, AAAMessage *msg)
+/**
+ * Create an ASR for a session, for send_request() to send once the session
+ * is unlocked.
+ * @param s - the session, locked
+ * @param msg - the message that triggered it
+ * @returns the ASR or null on error
+ */
+AAAMessage *Create_ASR(cdp_session_t *s, AAAMessage *msg)
 {
 	AAAMessage *asr = 0;
 	AAA_AVP *avp = 0;
-	peer *p = 0;
 	char x[4];
 
-	LM_DBG("sending ASR\n");
+	LM_DBG("creating ASR\n");
 	asr = AAACreateRequest(s->application_id, IMS_ASR, Flag_Proxyable, s);
 
 	if(!asr) {
 		LM_ERR("error creating ASR!\n");
-		return;
+		return 0;
 	}
 
 	set_4bytes(x, s->application_id);
@@ -971,16 +973,90 @@ void Send_ASR(cdp_session_t *s, AAAMessage *msg)
 	AAAAddAVPToMessage(asr, avp, asr->avpList.tail);
 	//todo - add all the other avps
 
-	p = get_routing_peer(s, asr);
-	if(!p) {
-		LM_ERR("unable to get routing peer\n");
-		AAAFreeMessage(&asr); //needed in frequency
-	}
+	return asr;
+}
 
-	if(!peer_send_msg(p, asr)) {
-		LM_ERR("unable to send message\n");
-		AAAFreeMessage(&asr); //needed in frequency
+/** a request held by send_request() */
+typedef struct held_request
+{
+	AAAMessage *m;
+	struct held_request *next;
+} held_request_t;
+
+/** how many peer locks this process took in sm_process() and holds */
+static int requests_held = 0;
+/** the requests held meanwhile, oldest first */
+static held_request_t *held_head = 0, *held_tail = 0;
+
+/**
+ * Hold the requests the session state machines create from now on, until
+ * auth_release_requests(): sm_process() takes a peer's lock, and routing
+ * under it takes peer_list_lock, which check_application() and peer_timer()
+ * take before a peer's lock. Snd_Message() runs the state machines there.
+ */
+void auth_hold_requests(void)
+{
+	requests_held++;
+}
+
+/**
+ * Send the requests held since auth_hold_requests(), once the last peer
+ * lock of this process is released.
+ */
+void auth_release_requests(void)
+{
+	held_request_t *h;
+
+	if(--requests_held > 0)
+		return;
+	while((h = held_head)) {
+		held_head = h->next;
+		if(!held_head)
+			held_tail = 0;
+		send_request(h->m);
+		pkg_free(h);
+	}
+}
+
+/**
+ * Send a request a session state machine created, once it unlocked the
+ * session: routing must not run under a session lock, see
+ * get_routing_peer(), nor under a peer's lock, see auth_hold_requests().
+ * @param m - the request, freed on error; nothing is done if null
+ */
+static void send_request(AAAMessage *m)
+{
+	peer *p;
+	held_request_t *h;
+
+	if(!m)
+		return;
+	if(requests_held) {
+		h = pkg_malloc(sizeof(held_request_t));
+		if(!h) {
+			PKG_MEM_ERROR;
+			AAAFreeMessage(&m);
+			return;
+		}
+		h->m = m;
+		h->next = 0;
+		if(held_tail)
+			held_tail->next = h;
+		else
+			held_head = h;
+		held_tail = h;
+		return;
+	}
+	p = get_routing_peer(m);
+	if(!p) {
+		LM_ERR("unable to get routing peer for request %d\n", m->commandCode);
+		AAAFreeMessage(&m);
+		return;
+	}
+	if(!peer_send_msg(p, m)) {
+		LM_ERR("unable to send request %d\n", m->commandCode);
+		AAAFreeMessage(&m);
 	} else {
-		LM_DBG("success sending ASR\n");
+		LM_DBG("success sending request %d\n", m->commandCode);
 	}
 }

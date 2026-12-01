@@ -90,8 +90,10 @@ int sm_process(
 	peer_event_t next_event;
 	int msg_received = 0;
 
-	if(!peer_locked)
+	if(!peer_locked) {
 		lock_get(p->lock);
+		auth_hold_requests();
+	}
 	LM_DBG("Peer %.*s State %s Event %s\n", p->fqdn.len, p->fqdn.s,
 			dp_states[p->state], dp_events[event - 101]);
 
@@ -525,16 +527,20 @@ int sm_process(
 			}
 			break;
 	}
-	if(!peer_locked)
+	if(!peer_locked) {
 		lock_release(p->lock);
+		auth_release_requests();
+	}
 
 	if(msg_received)
 		Rcv_Process(p, msg);
 
 	return 1;
 error:
-	if(!peer_locked)
+	if(!peer_locked) {
 		lock_release(p->lock);
+		auth_release_requests();
+	}
 	return 0;
 }
 
