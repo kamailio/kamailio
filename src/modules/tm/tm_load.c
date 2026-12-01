@@ -23,6 +23,7 @@
 
 
 #include "tm_load.h"
+#include "rpc_uac.h"
 #include "uac.h"
 
 #define LOAD_ERROR "ERROR: tm_bind: TM module function "
@@ -155,6 +156,7 @@ int load_tm(struct tm_binds *tmb)
 	tmb->get_on_branch_failure = get_on_branch_failure;
 	tmb->t_reply_lock = tm_reply_mutex_lock;
 	tmb->t_reply_unlock = tm_reply_mutex_unlock;
+	tmb->t_uac_send = t_uac_send;
 	return 1;
 }
 

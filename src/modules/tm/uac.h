@@ -90,6 +90,9 @@ typedef int (*reqout_t)(
 typedef int (*req_t)(
 		uac_req_t *uac_r, str *ruri, str *to, str *from, str *next_hop);
 typedef int (*t_uac_t)(uac_req_t *uac_r);
+/* build and send a request from its parts, like the t_uac_send() function */
+typedef int (*t_uac_send_f)(str *method, str *ruri, str *nexthop,
+		str *send_socket, str *headers, str *body);
 typedef int (*t_uac_with_ids_t)(
 		uac_req_t *uac_r, unsigned int *ret_index, unsigned int *ret_label);
 typedef int (*ack_local_uac_f)(struct cell *trans, str *hdrs, str *body);
