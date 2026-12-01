@@ -181,6 +181,60 @@ void dlg_iuid_sfree(void *iuid);
  */
 int dlg_manage(sip_msg_t *msg);
 
+
+/*!
+ * \brief TM callback for locally generated requests, creates child dialogs
+ */
+void dlg_on_local_reqin(struct cell *t, int type, struct tmcb_params *param);
+
+
+/*!
+ * \brief Send an INVITE as a side call of the dialog in context
+ *
+ * The parameters are those of t_uac_send(), without the method.
+ * \param child set to the unique id of the new dialog on success
+ * \return 1 on success, -1 on failure
+ */
+int dlg_child_new_call(str *ruri, str *nexthop, str *send_socket, str *headers,
+		str *body, dlg_iuid_t *child);
+
+
+/*!
+ * \brief Send a request within a child dialog, towards its far end
+ * \param handle identifier of the child dialog, as "h_entry:h_id"
+ * \param method SIP method
+ * \param headers extra headers, may be empty
+ * \param content_type content type of the body, may be empty
+ * \param content body, may be empty
+ * \return 1 on success, -1 on failure
+ */
+int dlg_child_req_within(str *handle, str *method, str *headers,
+		str *content_type, str *content);
+
+
+/*!
+ * \brief End an answered child dialog with a BYE
+ * \param handle identifier of the child dialog, as "h_entry:h_id"
+ * \param headers extra headers for the BYE, may be empty
+ * \return 1 on success, -1 on failure
+ */
+int dlg_child_bye(str *handle, str *headers);
+
+
+/*!
+ * \brief End a child dialog if its parent is gone or terminated
+ * \param iuid unique id of the child dialog
+ */
+void dlg_end_if_orphan(dlg_iuid_t *iuid);
+
+
+/*!
+ * \brief Send a BYE to every answered child of a dialog
+ * \param h_entry hash entry of the parent dialog
+ * \param h_id hash id of the parent dialog
+ */
+void dlg_end_children(unsigned int h_entry, unsigned int h_id);
+
 /*!
  *
  */

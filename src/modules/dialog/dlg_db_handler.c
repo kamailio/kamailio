@@ -70,6 +70,8 @@ str iflags_column = str_init(IFLAGS_COL);
 str toroute_name_column = str_init(TOROUTE_NAME_COL);
 str req_uri_column = str_init(REQ_URI_COL);
 str xdata_column = str_init(XDATA_COL);
+str parent_h_id_column = str_init(PARENT_H_ID_COL);
+str parent_h_entry_column = str_init(PARENT_H_ENTRY_COL);
 str dialog_table_name = str_init(DIALOG_TABLE_NAME);
 int dlg_db_mode = DB_MODE_NONE;
 
@@ -273,7 +275,7 @@ int load_dialog_info_from_db(
 			&to_route_column, &from_contact_column, &to_contact_column,
 			&from_sock_column, &to_sock_column, &sflags_column,
 			&toroute_name_column, &req_uri_column, &xdata_column,
-			&iflags_column};
+			&iflags_column, &parent_h_id_column, &parent_h_entry_column};
 	db_key_t match_cols[1] = {&call_id_column};
 	db_val_t match_vals[1];
 	int match_cols_no = 0;
@@ -482,6 +484,10 @@ int load_dialog_info_from_db(
 				srjson_DestroyDoc(&jdoc);
 			}
 			dlg->iflags = (unsigned int)VAL_INT(values + 22);
+			if(!VAL_NULL(values + 23) && !VAL_NULL(values + 24)) {
+				dlg->parent_h_id = (unsigned int)VAL_INT(values + 23);
+				dlg->parent_h_entry = (unsigned int)VAL_INT(values + 24);
+			}
 			if(dlg->state == DLG_STATE_CONFIRMED)
 				dlg_ka_add(dlg);
 
@@ -850,8 +856,9 @@ int update_dialog_dbinfo_unsafe(struct dlg_cell *cell)
 			&to_contact_column, /*15*/ &from_route_column,
 			/*16*/ &to_route_column, /*17*/
 			&sflags_column, /*18*/ &toroute_name_column,
-			/*19*/ &req_uri_column, /*20*/
-			&xdata_column, /*21*/ &iflags_column /*22*/};
+			/*19*/ &req_uri_column,				  /*20*/
+			&xdata_column, /*21*/ &iflags_column, /*22*/
+			&parent_h_id_column, /*23*/ &parent_h_entry_column /*24*/};
 
 	if(cell->state < DLG_STATE_EARLY || cell->state == DLG_STATE_DELETED) {
 		LM_DBG("not storing dlg in db during initial or deleted states\n");
@@ -891,11 +898,12 @@ int update_dialog_dbinfo_unsafe(struct dlg_cell *cell)
 								VAL_TYPE(values + 16) = VAL_TYPE(values + 17) =
 										VAL_TYPE(values + 20) = DB1_STR;
 
-		SET_NULL_FLAG(values, i, DIALOG_TABLE_COL_NO - 6, 0);
+		SET_NULL_FLAG(values, i, DIALOG_TABLE_COL_NO - 8, 0);
 		VAL_TYPE(values + 18) = DB1_INT;
 		VAL_TYPE(values + 19) = DB1_STR;
 		VAL_TYPE(values + 21) = DB1_STR;
 		VAL_TYPE(values + 22) = DB1_INT;
+		VAL_TYPE(values + 23) = VAL_TYPE(values + 24) = DB1_INT;
 
 		VAL_INT(values) = cell->h_entry;
 		VAL_INT(values + 1) = cell->h_id;
@@ -964,13 +972,18 @@ int update_dialog_dbinfo_unsafe(struct dlg_cell *cell)
 		VAL_NULL(values + 22) = 0;
 		VAL_INT(values + 22) = cell->iflags;
 
+		VAL_NULL(values + 23) = VAL_NULL(values + 24) = 0;
+		VAL_INT(values + 23) = cell->parent_h_id;
+		VAL_INT(values + 24) = cell->parent_h_entry;
+
 		if((dialog_dbf.insert(
 				   dialog_db_handle, insert_keys, values, DIALOG_TABLE_COL_NO))
 				!= 0) {
 			LM_ERR("could not add another dialog to db\n");
 			goto error;
 		}
-		cell->dflags &= ~(DLG_FLAG_NEW | DLG_FLAG_CHANGED);
+		cell->dflags &=
+				~(DLG_FLAG_NEW | DLG_FLAG_CHANGED | DLG_FLAG_CHANGED_IFLAGS);
 
 	} else if((cell->dflags & DLG_FLAG_CHANGED) != 0) {
 		/* save only dialog's state and timeout */
@@ -1042,6 +1055,30 @@ int update_dialog_dbinfo_unsafe(struct dlg_cell *cell)
 		LM_DBG("sflags successfully updated in database for dialog [%d:%d]\n",
 				cell->h_entry, cell->h_id);
 		cell->dflags &= ~(DLG_FLAG_CHANGED_SFLAGS);
+	}
+
+	/* iflags are not part of the main dialog update above */
+	if((cell->dflags & DLG_FLAG_CHANGED_IFLAGS) != 0) {
+		if(use_dialog_table() != 0) {
+			goto error;
+		}
+
+		VAL_TYPE(values) = VAL_TYPE(values + 1) = DB1_INT;
+		VAL_TYPE(values + 22) = DB1_INT;
+
+		VAL_NULL(values) = VAL_NULL(values + 1) = VAL_NULL(values + 22) = 0;
+		VAL_INT(values) = cell->h_entry;
+		VAL_INT(values + 1) = cell->h_id;
+		VAL_INT(values + 22) = cell->iflags;
+
+		if((dialog_dbf.update(dialog_db_handle, (insert_keys), 0, (values),
+				   (insert_keys + 22), (values + 22), 2, 1))
+				!= 0) {
+			LM_ERR("could not update iflags in database for dialog [%u:%u]\n",
+					cell->h_entry, cell->h_id);
+			goto error;
+		}
+		cell->dflags &= ~(DLG_FLAG_CHANGED_IFLAGS);
 	}
 
 	srjson_DestroyDoc(&jdoc);

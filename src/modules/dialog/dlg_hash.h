@@ -76,6 +76,8 @@
 
 #define DLG_FLAG_CHANGED_SFLAGS \
 	(1 << 13) /*!< sflags changed - needs db update */
+#define DLG_FLAG_CHANGED_IFLAGS \
+	(1 << 14) /*!< iflags changed - needs db update */
 
 /* internal flags stored in db */
 #define DLG_IFLAG_TIMEOUTBYE (1 << 0) /*!< send bye on time-out */
@@ -85,7 +87,9 @@
 	(1 << 3) /*!< don't reset dialog timers on in-dialog messages reception */
 #define DLG_IFLAG_CSEQ_DIFF (1 << 4) /*!< CSeq changed in dialog */
 #define DLG_IFLAG_PRACK (1 << 5) /*!< PRACK was routed during initial state */
-#define DLG_IFLAG_DMQ_SYNC (1 << 6) /*!< sync this dialog via dmq DMQ*/
+#define DLG_IFLAG_DMQ_SYNC (1 << 6)		/*!< sync this dialog via dmq DMQ*/
+#define DLG_IFLAG_HAS_CHILDREN (1 << 7) /*!< side dialogs were created */
+#define DLG_IFLAG_LOCAL_UAC (1 << 8) /*!< initial request generated locally */
 
 #define DLG_CALLER_LEG 0 /*!< attribute that belongs to a caller leg */
 #define DLG_CALLEE_LEG 1 /*!< attribute that belongs to a callee leg */
@@ -146,6 +150,10 @@ typedef struct dlg_cell
 	unsigned int ka_dst_counter; /*!< keepalive dst (callee) counter */
 	unsigned int last_modified;	 /*!< LWW timestamp for DMQ sync */
 	str dmq_node_uri;			 /*!< URI of DMQ node that synced this dialog */
+	/* iuid of the dialog this one is a side call of, h_id 0 if none */
+	unsigned int parent_h_id;	 /*!< h_id of the parent dialog */
+	unsigned int parent_h_entry; /*!< h_entry of the parent dialog */
+	unsigned int child_gen;		 /*!< counts the children linked, in memory */
 } dlg_cell_t;
 
 
@@ -337,6 +345,28 @@ int dlg_update_rr_set(struct dlg_cell *dlg, unsigned int leg, str *rr);
  * \return 0 on success, -1 on failure
  */
 int dlg_set_toroute(dlg_cell_t *dlg, str *route);
+
+
+/*!
+ * \brief Mark a dialog as a side call of an existing dialog
+ *
+ * Must be called before the child is stored in the database (that is, before
+ * it reaches the early state) and without holding a dialog table lock.
+ * \param dlg child dialog
+ * \param piuid unique id of the parent dialog
+ * \return 0 on success, -1 on failure
+ */
+int dlg_set_parent(dlg_cell_t *dlg, dlg_iuid_t *piuid);
+
+
+/*!
+ * \brief Clear the HAS_CHILDREN flag of a dialog if no child is left
+ *
+ * Must be called without holding a dialog table lock.
+ * \param h_entry hash entry of the parent dialog
+ * \param h_id hash id of the parent dialog
+ */
+void dlg_update_parent_flag(unsigned int h_entry, unsigned int h_id);
 
 
 /*!
@@ -650,7 +680,7 @@ int dlg_ka_add(dlg_cell_t *dlg);
 
 int dlg_ka_run(ticks_t ti);
 
-int dlg_clean_run(ticks_t ti);
+int dlg_clean_run(ticks_t ti, int skip_load);
 
 /*!
  * \brief Update dialog lifetime - for internal callers.

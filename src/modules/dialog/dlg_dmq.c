@@ -112,6 +112,25 @@ static void dlg_dmq_set_leg_info(dlg_cell_t *dlg, str *tag, str *rr, str *ct,
 }
 
 /**
+ * mark a replicated parent dialog, if it is already known on this node
+ */
+static void dlg_dmq_mark_parent(dlg_iuid_t *piuid)
+{
+	dlg_cell_t *parent;
+
+	parent = dlg_get_by_iuid(piuid);
+	if(parent == NULL) {
+		LM_DBG("parent dialog [%u:%u] not found\n", piuid->h_entry,
+				piuid->h_id);
+		return;
+	}
+	dlg_lock(d_table, &(d_table->entries[parent->h_entry]));
+	parent->iflags |= DLG_IFLAG_HAS_CHILDREN;
+	dlg_unlock(d_table, &(d_table->entries[parent->h_entry]));
+	dlg_release(parent);
+}
+
+/**
 * @brief ht dmq callback
 */
 int dlg_dmq_handle_msg(
@@ -137,6 +156,8 @@ int dlg_dmq_handle_msg(
 	unsigned int lm = 0;
 	unsigned int iflags = 0;
 	unsigned int iflags_mask = 0;
+	unsigned int has_children = 0;
+	dlg_iuid_t puid = {0};
 	srjson_t *vj;
 	int newdlg = 0;
 	dlg_entry_t *d_entry = NULL;
@@ -195,6 +216,12 @@ int dlg_dmq_handle_msg(
 			lifetime = SRJSON_GET_UINT(it);
 		} else if(strcmp(it->string, "iflags") == 0) {
 			iflags = SRJSON_GET_UINT(it);
+		} else if(strcmp(it->string, "parent_h_id") == 0) {
+			puid.h_id = SRJSON_GET_UINT(it);
+		} else if(strcmp(it->string, "parent_h_entry") == 0) {
+			puid.h_entry = SRJSON_GET_UINT(it);
+		} else if(strcmp(it->string, "has_children") == 0) {
+			has_children = SRJSON_GET_UINT(it);
 		} else if(strcmp(it->string, "callid") == 0) {
 			callid.s = it->valuestring;
 			callid.len = strlen(callid.s);
@@ -329,6 +356,13 @@ int dlg_dmq_handle_msg(
 			}
 			if(iflags_mask != 0 && iflags > 0) {
 				dlg->iflags |= (iflags & iflags_mask);
+			}
+			if(has_children != 0) {
+				dlg->iflags |= DLG_IFLAG_HAS_CHILDREN;
+			}
+			if(puid.h_id != 0) {
+				dlg->parent_h_id = puid.h_id;
+				dlg->parent_h_entry = puid.h_entry;
 			}
 
 			vj = srjson_GetObjectItem(&jdoc, jdoc.root, "vars");
@@ -544,6 +578,11 @@ skip:
 		dlg_unlock(d_table, d_entry);
 	}
 
+	/* done with the child lock released, to not hold two entry locks */
+	if(action == DLG_DMQ_UPDATE && puid.h_id != 0) {
+		dlg_dmq_mark_parent(&puid);
+	}
+
 	srjson_DestroyDoc(&jdoc);
 	resp->reason = dmq_200_rpl;
 	resp->resp_code = 200;
@@ -663,6 +702,15 @@ int dlg_dmq_replicate_action(dlg_dmq_action_t action, dlg_cell_t *dlg,
 				/* send iflags from owner */
 				srjson_AddNumberToObject(
 						&jdoc, jdoc.root, "iflags", dlg->iflags);
+			}
+			if(dlg->parent_h_id != 0) {
+				srjson_AddNumberToObject(
+						&jdoc, jdoc.root, "parent_h_id", dlg->parent_h_id);
+				srjson_AddNumberToObject(&jdoc, jdoc.root, "parent_h_entry",
+						dlg->parent_h_entry);
+			}
+			if(dlg->iflags & DLG_IFLAG_HAS_CHILDREN) {
+				srjson_AddNumberToObject(&jdoc, jdoc.root, "has_children", 1);
 			}
 			srjson_AddStrToObject(
 					&jdoc, jdoc.root, "callid", dlg->callid.s, dlg->callid.len);
