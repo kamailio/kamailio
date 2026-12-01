@@ -130,11 +130,8 @@ loadmodule "tls_wolfssl.so"
 	<programlisting>
 ...
 make -C modules/tls_wolfssl
-# to use the internal git submodule
-make -C src WOLFSSL_INTERNAL=yes module_group_more="tls_wolfssl" group_include=more every-module
 # cmake
 cd build; make tls_wolfssl
-cd build; make WOLFSSL_INTERNAL=ON tls_wolfssl
 ...
 	</programlisting>
 
