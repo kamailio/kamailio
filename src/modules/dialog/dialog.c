@@ -865,7 +865,7 @@ static int mod_init(void)
 	}
 
 	if(dlg_process_mode != 0) {
-		sr_event_register_cb(SREV_SIP_REPLY_OUT, dlg_sip_reply_out);
+		sr_event_register_cb(SREV_SIP_REPLY_OUT, dlg_sip_reply_out, 0);
 	}
 	return 0;
 }

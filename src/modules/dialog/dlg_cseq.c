@@ -861,7 +861,7 @@ done:
 int dlg_register_cseq_callbacks(void)
 {
 	_dlg_cseq_tracking = 1;
-	sr_event_register_cb(SREV_NET_DATA_IN, dlg_cseq_msg_received);
-	sr_event_register_cb(SREV_NET_DATA_OUT, dlg_cseq_msg_sent);
+	sr_event_register_cb(SREV_NET_DATA_IN, dlg_cseq_msg_received, 0);
+	sr_event_register_cb(SREV_NET_DATA_OUT, dlg_cseq_msg_sent, 0);
 	return 0;
 }
