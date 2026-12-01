@@ -215,8 +215,8 @@ static int mod_init(void)
 		}
 	}
 
-	sr_event_register_cb(SREV_NET_DATA_IN, sipdump_msg_received);
-	sr_event_register_cb(SREV_NET_DATA_OUT, sipdump_msg_sent);
+	sr_event_register_cb(SREV_NET_DATA_IN, sipdump_msg_received, 0);
+	sr_event_register_cb(SREV_NET_DATA_OUT, sipdump_msg_sent, 0);
 
 	return 0;
 }
