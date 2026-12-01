@@ -527,7 +527,7 @@ int register_core_stats(void)
 	}
 	if(stats_proc_stats_init_rpc() < 0)
 		return -1;
-	sr_event_register_cb(SREV_CORE_STATS, sts_update_core_stats);
+	sr_event_register_cb(SREV_CORE_STATS, sts_update_core_stats, 0);
 
 	return 0;
 }
