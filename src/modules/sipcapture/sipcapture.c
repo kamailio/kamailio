@@ -979,13 +979,13 @@ static int mod_init(void)
 			}
 		}
 
-		if(sr_event_register_cb(SREV_RCV_NOSIP, nosip_hep_msg) < 0) {
+		if(sr_event_register_cb(SREV_RCV_NOSIP, nosip_hep_msg, 0) < 0) {
 			LM_ERR("failed to register SREV_RCV_NOSIP event\n");
 			return -1;
 		}
 	} else {
 		/* register DGRAM event */
-		if(sr_event_register_cb(SREV_NET_DGRAM_IN, hep_msg_received) < 0) {
+		if(sr_event_register_cb(SREV_NET_DGRAM_IN, hep_msg_received, 0) < 0) {
 			LM_ERR("failed to register SREV_NET_DGRAM_IN event\n");
 			return -1;
 		}
