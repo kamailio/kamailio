@@ -57,30 +57,36 @@ typedef struct sr_event_param
 
 typedef int (*sr_event_cb_f)(sr_event_param_t *evp);
 
+typedef struct sr_event_item
+{
+	sr_event_cb_f cbf;
+	int rank;
+} sr_event_item_t;
+
 typedef struct sr_event_cb
 {
-	sr_event_cb_f net_data_in[SREV_CB_LIST_SIZE];
-	sr_event_cb_f net_data_out[SREV_CB_LIST_SIZE];
-	sr_event_cb_f core_stats;
-	sr_event_cb_f run_action;
-	sr_event_cb_f pkg_update_stats;
-	sr_event_cb_f net_dgram_in;
-	sr_event_cb_f tcp_http_100c;
-	sr_event_cb_f tcp_msrp_frame;
-	sr_event_cb_f tcp_ws_frame_in;
-	sr_event_cb_f tcp_ws_frame_out;
-	sr_event_cb_f stun_in;
-	sr_event_cb_f rcv_nosip;
-	sr_event_cb_f tcp_closed[SREV_CB_LIST_SIZE];
-	sr_event_cb_f net_data_recv;
-	sr_event_cb_f net_data_sent;
-	sr_event_cb_f sip_reply_out[SREV_CB_LIST_SIZE];
-	sr_event_cb_f tcp_ws_close[SREV_CB_LIST_SIZE];
-	sr_event_cb_f tcp_ws_handshake;
+	sr_event_item_t net_data_in[SREV_CB_LIST_SIZE];
+	sr_event_item_t net_data_out[SREV_CB_LIST_SIZE];
+	sr_event_item_t core_stats;
+	sr_event_item_t run_action;
+	sr_event_item_t pkg_update_stats;
+	sr_event_item_t net_dgram_in;
+	sr_event_item_t tcp_http_100c;
+	sr_event_item_t tcp_msrp_frame;
+	sr_event_item_t tcp_ws_frame_in;
+	sr_event_item_t tcp_ws_frame_out;
+	sr_event_item_t stun_in;
+	sr_event_item_t rcv_nosip;
+	sr_event_item_t tcp_closed[SREV_CB_LIST_SIZE];
+	sr_event_item_t net_data_recv;
+	sr_event_item_t net_data_sent;
+	sr_event_item_t sip_reply_out[SREV_CB_LIST_SIZE];
+	sr_event_item_t tcp_ws_close[SREV_CB_LIST_SIZE];
+	sr_event_item_t tcp_ws_handshake;
 } sr_event_cb_t;
 
 void sr_event_cb_init(void);
-int sr_event_register_cb(int type, sr_event_cb_f f);
+int sr_event_register_cb(int type, sr_event_cb_f f, int rank);
 int sr_event_exec(int type, sr_event_param_t *evp);
 int sr_event_enabled(int type);
 

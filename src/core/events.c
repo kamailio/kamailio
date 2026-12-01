@@ -128,16 +128,17 @@ void sr_event_cb_init(void)
 /**
  *
  */
-int sr_event_register_cb(int type, sr_event_cb_f f)
+int sr_event_register_cb(int type, sr_event_cb_f f, int rank)
 {
 	int i;
+	sr_event_item_t *item = NULL;
 
 	sr_event_cb_init();
 	switch(type) {
 		case SREV_NET_DATA_IN:
 			for(i = 0; i < SREV_CB_LIST_SIZE; i++) {
-				if(_sr_events_list.net_data_in[i] == 0) {
-					_sr_events_list.net_data_in[i] = f;
+				if(_sr_events_list.net_data_in[i].cbf == 0) {
+					item = &_sr_events_list.net_data_in[i];
 					break;
 				}
 			}
@@ -146,8 +147,8 @@ int sr_event_register_cb(int type, sr_event_cb_f f)
 			break;
 		case SREV_NET_DATA_OUT:
 			for(i = SREV_CB_LIST_SIZE - 1; i >= 0; i--) {
-				if(_sr_events_list.net_data_out[i] == 0) {
-					_sr_events_list.net_data_out[i] = f;
+				if(_sr_events_list.net_data_out[i].cbf == 0) {
+					item = &_sr_events_list.net_data_out[i];
 					break;
 				}
 			}
@@ -155,69 +156,69 @@ int sr_event_register_cb(int type, sr_event_cb_f f)
 				return -1;
 			break;
 		case SREV_CORE_STATS:
-			if(_sr_events_list.core_stats == 0)
-				_sr_events_list.core_stats = f;
+			if(_sr_events_list.core_stats.cbf == 0)
+				item = &_sr_events_list.core_stats;
 			else
 				return -1;
 			break;
 		case SREV_CFG_RUN_ACTION:
-			if(_sr_events_list.run_action == 0)
-				_sr_events_list.run_action = f;
+			if(_sr_events_list.run_action.cbf == 0)
+				item = &_sr_events_list.run_action;
 			else
 				return -1;
 			break;
 		case SREV_PKG_UPDATE_STATS:
-			if(_sr_events_list.pkg_update_stats == 0)
-				_sr_events_list.pkg_update_stats = f;
+			if(_sr_events_list.pkg_update_stats.cbf == 0)
+				item = &_sr_events_list.pkg_update_stats;
 			else
 				return -1;
 			break;
 		case SREV_NET_DGRAM_IN:
-			if(_sr_events_list.net_dgram_in == 0)
-				_sr_events_list.net_dgram_in = f;
+			if(_sr_events_list.net_dgram_in.cbf == 0)
+				item = &_sr_events_list.net_dgram_in;
 			else
 				return -1;
 			break;
 		case SREV_TCP_HTTP_100C:
-			if(_sr_events_list.tcp_http_100c == 0)
-				_sr_events_list.tcp_http_100c = f;
+			if(_sr_events_list.tcp_http_100c.cbf == 0)
+				item = &_sr_events_list.tcp_http_100c;
 			else
 				return -1;
 			break;
 		case SREV_TCP_MSRP_FRAME:
-			if(_sr_events_list.tcp_msrp_frame == 0)
-				_sr_events_list.tcp_msrp_frame = f;
+			if(_sr_events_list.tcp_msrp_frame.cbf == 0)
+				item = &_sr_events_list.tcp_msrp_frame;
 			else
 				return -1;
 			break;
 		case SREV_TCP_WS_FRAME_IN:
-			if(_sr_events_list.tcp_ws_frame_in == 0)
-				_sr_events_list.tcp_ws_frame_in = f;
+			if(_sr_events_list.tcp_ws_frame_in.cbf == 0)
+				item = &_sr_events_list.tcp_ws_frame_in;
 			else
 				return -1;
 			break;
 		case SREV_TCP_WS_FRAME_OUT:
-			if(_sr_events_list.tcp_ws_frame_out == 0)
-				_sr_events_list.tcp_ws_frame_out = f;
+			if(_sr_events_list.tcp_ws_frame_out.cbf == 0)
+				item = &_sr_events_list.tcp_ws_frame_out;
 			else
 				return -1;
 			break;
 		case SREV_STUN_IN:
-			if(_sr_events_list.stun_in == 0)
-				_sr_events_list.stun_in = f;
+			if(_sr_events_list.stun_in.cbf == 0)
+				item = &_sr_events_list.stun_in;
 			else
 				return -1;
 			break;
 		case SREV_RCV_NOSIP:
-			if(_sr_events_list.rcv_nosip == 0)
-				_sr_events_list.rcv_nosip = f;
+			if(_sr_events_list.rcv_nosip.cbf == 0)
+				item = &_sr_events_list.rcv_nosip;
 			else
 				return -1;
 			break;
 		case SREV_TCP_CLOSED:
 			for(i = 0; i < SREV_CB_LIST_SIZE; i++) {
-				if(_sr_events_list.tcp_closed[i] == 0) {
-					_sr_events_list.tcp_closed[i] = f;
+				if(_sr_events_list.tcp_closed[i].cbf == 0) {
+					item = &_sr_events_list.tcp_closed[i];
 					break;
 				}
 			}
@@ -225,21 +226,21 @@ int sr_event_register_cb(int type, sr_event_cb_f f)
 				return -1;
 			break;
 		case SREV_NET_DATA_RECV:
-			if(_sr_events_list.net_data_recv == 0)
-				_sr_events_list.net_data_recv = f;
+			if(_sr_events_list.net_data_recv.cbf == 0)
+				item = &_sr_events_list.net_data_recv;
 			else
 				return -1;
 			break;
 		case SREV_NET_DATA_SENT:
-			if(_sr_events_list.net_data_sent == 0)
-				_sr_events_list.net_data_sent = f;
+			if(_sr_events_list.net_data_sent.cbf == 0)
+				item = &_sr_events_list.net_data_sent;
 			else
 				return -1;
 			break;
 		case SREV_SIP_REPLY_OUT:
 			for(i = 0; i < SREV_CB_LIST_SIZE; i++) {
-				if(_sr_events_list.sip_reply_out[i] == 0) {
-					_sr_events_list.sip_reply_out[i] = f;
+				if(_sr_events_list.sip_reply_out[i].cbf == 0) {
+					item = &_sr_events_list.sip_reply_out[i];
 					break;
 				}
 			}
@@ -248,8 +249,8 @@ int sr_event_register_cb(int type, sr_event_cb_f f)
 			break;
 		case SREV_TCP_WS_CLOSE:
 			for(i = 0; i < SREV_CB_LIST_SIZE; i++) {
-				if(_sr_events_list.tcp_ws_close[i] == 0) {
-					_sr_events_list.tcp_ws_close[i] = f;
+				if(_sr_events_list.tcp_ws_close[i].cbf == 0) {
+					item = &_sr_events_list.tcp_ws_close[i];
 					break;
 				}
 			}
@@ -257,14 +258,16 @@ int sr_event_register_cb(int type, sr_event_cb_f f)
 				return -1;
 			break;
 		case SREV_TCP_WS_HANDSHAKE:
-			if(_sr_events_list.tcp_ws_handshake == 0)
-				_sr_events_list.tcp_ws_handshake = f;
+			if(_sr_events_list.tcp_ws_handshake.cbf == 0)
+				item = &_sr_events_list.tcp_ws_handshake;
 			else
 				return -1;
 			break;
 		default:
 			return -1;
 	}
+	item->cbf = f;
+	item->rank = rank;
 	return 0;
 }
 
@@ -280,7 +283,7 @@ int sr_event_exec(int type, sr_event_param_t *evp)
 #endif /* EXTRA_DEBUG */
 	switch(type) {
 		case SREV_NET_DATA_IN:
-			if(unlikely(_sr_events_list.net_data_in[0] != 0)) {
+			if(unlikely(_sr_events_list.net_data_in[0].cbf != 0)) {
 #ifdef EXTRA_DEBUG
 				p = (str *)evp->data;
 				LM_DBG("PRE-IN ++++++++++++++++++++++++++++++++\n"
@@ -288,10 +291,10 @@ int sr_event_exec(int type, sr_event_param_t *evp)
 						p->len, p->s);
 #endif /* EXTRA_DEBUG */
 				ret = 0;
-				for(i = 0;
-						i < SREV_CB_LIST_SIZE && _sr_events_list.net_data_in[i];
+				for(i = 0; i < SREV_CB_LIST_SIZE
+						   && _sr_events_list.net_data_in[i].cbf;
 						i++) {
-					ret |= _sr_events_list.net_data_in[i](evp);
+					ret |= _sr_events_list.net_data_in[i].cbf(evp);
 				}
 #ifdef EXTRA_DEBUG
 				LM_DBG("POST-IN ++++++++++++++++++++++++++++++++\n"
@@ -303,7 +306,7 @@ int sr_event_exec(int type, sr_event_param_t *evp)
 				return 1;
 			break;
 		case SREV_NET_DATA_OUT:
-			if(unlikely(_sr_events_list.net_data_out[SREV_CB_LIST_SIZE - 1]
+			if(unlikely(_sr_events_list.net_data_out[SREV_CB_LIST_SIZE - 1].cbf
 						!= 0)) {
 #ifdef EXTRA_DEBUG
 				p = (str *)evp->data;
@@ -313,8 +316,8 @@ int sr_event_exec(int type, sr_event_param_t *evp)
 #endif /* EXTRA_DEBUG */
 				ret = 0;
 				for(i = 0; i < SREV_CB_LIST_SIZE; i++) {
-					if(_sr_events_list.net_data_out[i]) {
-						ret |= _sr_events_list.net_data_out[i](evp);
+					if(_sr_events_list.net_data_out[i].cbf) {
+						ret |= _sr_events_list.net_data_out[i].cbf(evp);
 					}
 				}
 #ifdef EXTRA_DEBUG
@@ -327,114 +330,114 @@ int sr_event_exec(int type, sr_event_param_t *evp)
 				return 1;
 			break;
 		case SREV_CORE_STATS:
-			if(unlikely(_sr_events_list.core_stats != 0)) {
-				ret = _sr_events_list.core_stats(evp);
+			if(unlikely(_sr_events_list.core_stats.cbf != 0)) {
+				ret = _sr_events_list.core_stats.cbf(evp);
 				return ret;
 			} else
 				return 1;
 			break;
 		case SREV_CFG_RUN_ACTION:
-			if(unlikely(_sr_events_list.run_action != 0)) {
-				ret = _sr_events_list.run_action(evp);
+			if(unlikely(_sr_events_list.run_action.cbf != 0)) {
+				ret = _sr_events_list.run_action.cbf(evp);
 				return ret;
 			} else
 				return 1;
 		case SREV_PKG_UPDATE_STATS:
-			if(unlikely(_sr_events_list.pkg_update_stats != 0)) {
-				ret = _sr_events_list.pkg_update_stats(evp);
+			if(unlikely(_sr_events_list.pkg_update_stats.cbf != 0)) {
+				ret = _sr_events_list.pkg_update_stats.cbf(evp);
 				return ret;
 			} else
 				return 1;
 		case SREV_NET_DGRAM_IN:
-			if(unlikely(_sr_events_list.net_dgram_in != 0)) {
-				ret = _sr_events_list.net_dgram_in(evp);
+			if(unlikely(_sr_events_list.net_dgram_in.cbf != 0)) {
+				ret = _sr_events_list.net_dgram_in.cbf(evp);
 				return ret;
 			} else
 				return 1;
 		case SREV_TCP_HTTP_100C:
-			if(unlikely(_sr_events_list.tcp_http_100c != 0)) {
-				ret = _sr_events_list.tcp_http_100c(evp);
+			if(unlikely(_sr_events_list.tcp_http_100c.cbf != 0)) {
+				ret = _sr_events_list.tcp_http_100c.cbf(evp);
 				return ret;
 			} else
 				return 1;
 		case SREV_TCP_MSRP_FRAME:
-			if(unlikely(_sr_events_list.tcp_msrp_frame != 0)) {
-				ret = _sr_events_list.tcp_msrp_frame(evp);
+			if(unlikely(_sr_events_list.tcp_msrp_frame.cbf != 0)) {
+				ret = _sr_events_list.tcp_msrp_frame.cbf(evp);
 				return ret;
 			} else
 				return 1;
 		case SREV_TCP_WS_FRAME_IN:
-			if(unlikely(_sr_events_list.tcp_ws_frame_in != 0)) {
-				ret = _sr_events_list.tcp_ws_frame_in(evp);
+			if(unlikely(_sr_events_list.tcp_ws_frame_in.cbf != 0)) {
+				ret = _sr_events_list.tcp_ws_frame_in.cbf(evp);
 				return ret;
 			} else
 				return 1;
 		case SREV_TCP_WS_FRAME_OUT:
-			if(unlikely(_sr_events_list.tcp_ws_frame_out != 0)) {
-				ret = _sr_events_list.tcp_ws_frame_out(evp);
+			if(unlikely(_sr_events_list.tcp_ws_frame_out.cbf != 0)) {
+				ret = _sr_events_list.tcp_ws_frame_out.cbf(evp);
 				return ret;
 			} else
 				return 1;
 		case SREV_STUN_IN:
-			if(unlikely(_sr_events_list.stun_in != 0)) {
-				ret = _sr_events_list.stun_in(evp);
+			if(unlikely(_sr_events_list.stun_in.cbf != 0)) {
+				ret = _sr_events_list.stun_in.cbf(evp);
 				return ret;
 			} else
 				return 1;
 		case SREV_RCV_NOSIP:
-			if(unlikely(_sr_events_list.rcv_nosip != 0)) {
-				ret = _sr_events_list.rcv_nosip(evp);
+			if(unlikely(_sr_events_list.rcv_nosip.cbf != 0)) {
+				ret = _sr_events_list.rcv_nosip.cbf(evp);
 				return ret;
 			} else
 				return 1;
 		case SREV_TCP_CLOSED:
-			if(unlikely(_sr_events_list.tcp_closed[0] != 0)) {
+			if(unlikely(_sr_events_list.tcp_closed[0].cbf != 0)) {
 				ret = 0;
-				for(i = 0;
-						i < SREV_CB_LIST_SIZE && _sr_events_list.tcp_closed[i];
+				for(i = 0; i < SREV_CB_LIST_SIZE
+						   && _sr_events_list.tcp_closed[i].cbf;
 						i++) {
-					ret |= _sr_events_list.tcp_closed[i](evp);
+					ret |= _sr_events_list.tcp_closed[i].cbf(evp);
 				}
 				return ret;
 			} else
 				return 1;
 		case SREV_NET_DATA_RECV:
-			if(unlikely(_sr_events_list.net_data_recv != 0)) {
-				ret = _sr_events_list.net_data_recv(evp);
+			if(unlikely(_sr_events_list.net_data_recv.cbf != 0)) {
+				ret = _sr_events_list.net_data_recv.cbf(evp);
 				return ret;
 			} else
 				return 1;
 		case SREV_NET_DATA_SENT:
-			if(unlikely(_sr_events_list.net_data_sent != 0)) {
-				ret = _sr_events_list.net_data_sent(evp);
+			if(unlikely(_sr_events_list.net_data_sent.cbf != 0)) {
+				ret = _sr_events_list.net_data_sent.cbf(evp);
 				return ret;
 			} else
 				return 1;
 		case SREV_SIP_REPLY_OUT:
-			if(unlikely(_sr_events_list.sip_reply_out[0] != 0)) {
+			if(unlikely(_sr_events_list.sip_reply_out[0].cbf != 0)) {
 				ret = 0;
 				for(i = 0; i < SREV_CB_LIST_SIZE
-						   && _sr_events_list.sip_reply_out[i];
+						   && _sr_events_list.sip_reply_out[i].cbf;
 						i++) {
-					ret |= _sr_events_list.sip_reply_out[i](evp);
+					ret |= _sr_events_list.sip_reply_out[i].cbf(evp);
 				}
 				return ret;
 			} else
 				return 1;
 		case SREV_TCP_WS_CLOSE:
-			if(unlikely(_sr_events_list.tcp_ws_close[0] != 0)) {
+			if(unlikely(_sr_events_list.tcp_ws_close[0].cbf != 0)) {
 				ret = 0;
 				for(i = 0; i < SREV_CB_LIST_SIZE
-						   && _sr_events_list.tcp_ws_close[i];
+						   && _sr_events_list.tcp_ws_close[i].cbf;
 						i++) {
-					ret = _sr_events_list.tcp_ws_close[i](evp);
+					ret = _sr_events_list.tcp_ws_close[i].cbf(evp);
 				}
 				return ret;
 			} else
 				return 1;
 		case SREV_TCP_WS_HANDSHAKE:
-			if(unlikely(_sr_events_list.tcp_ws_handshake != 0)) {
-				ret = _sr_events_list.tcp_ws_handshake(evp);
+			if(unlikely(_sr_events_list.tcp_ws_handshake.cbf != 0)) {
+				ret = _sr_events_list.tcp_ws_handshake.cbf(evp);
 				return ret;
 			} else
 				return 1;
@@ -450,43 +453,44 @@ int sr_event_enabled(int type)
 {
 	switch(type) {
 		case SREV_NET_DATA_IN:
-			return (_sr_events_list.net_data_in[0] != 0) ? 1 : 0;
+			return (_sr_events_list.net_data_in[0].cbf != 0) ? 1 : 0;
 		case SREV_NET_DATA_OUT:
-			return (_sr_events_list.net_data_out[SREV_CB_LIST_SIZE - 1] != 0)
+			return (_sr_events_list.net_data_out[SREV_CB_LIST_SIZE - 1].cbf
+						   != 0)
 						   ? 1
 						   : 0;
 		case SREV_CORE_STATS:
-			return (_sr_events_list.core_stats != 0) ? 1 : 0;
+			return (_sr_events_list.core_stats.cbf != 0) ? 1 : 0;
 		case SREV_CFG_RUN_ACTION:
-			return (_sr_events_list.run_action != 0) ? 1 : 0;
+			return (_sr_events_list.run_action.cbf != 0) ? 1 : 0;
 		case SREV_PKG_UPDATE_STATS:
-			return (_sr_events_list.pkg_update_stats != 0) ? 1 : 0;
+			return (_sr_events_list.pkg_update_stats.cbf != 0) ? 1 : 0;
 		case SREV_NET_DGRAM_IN:
-			return (_sr_events_list.net_dgram_in != 0) ? 1 : 0;
+			return (_sr_events_list.net_dgram_in.cbf != 0) ? 1 : 0;
 		case SREV_TCP_HTTP_100C:
-			return (_sr_events_list.tcp_http_100c != 0) ? 1 : 0;
+			return (_sr_events_list.tcp_http_100c.cbf != 0) ? 1 : 0;
 		case SREV_TCP_MSRP_FRAME:
-			return (_sr_events_list.tcp_msrp_frame != 0) ? 1 : 0;
+			return (_sr_events_list.tcp_msrp_frame.cbf != 0) ? 1 : 0;
 		case SREV_TCP_WS_FRAME_IN:
-			return (_sr_events_list.tcp_ws_frame_in != 0) ? 1 : 0;
+			return (_sr_events_list.tcp_ws_frame_in.cbf != 0) ? 1 : 0;
 		case SREV_TCP_WS_FRAME_OUT:
-			return (_sr_events_list.tcp_ws_frame_out != 0) ? 1 : 0;
+			return (_sr_events_list.tcp_ws_frame_out.cbf != 0) ? 1 : 0;
 		case SREV_STUN_IN:
-			return (_sr_events_list.stun_in != 0) ? 1 : 0;
+			return (_sr_events_list.stun_in.cbf != 0) ? 1 : 0;
 		case SREV_RCV_NOSIP:
-			return (_sr_events_list.rcv_nosip != 0) ? 1 : 0;
+			return (_sr_events_list.rcv_nosip.cbf != 0) ? 1 : 0;
 		case SREV_TCP_CLOSED:
-			return (_sr_events_list.tcp_closed[0] != 0) ? 1 : 0;
+			return (_sr_events_list.tcp_closed[0].cbf != 0) ? 1 : 0;
 		case SREV_NET_DATA_RECV:
-			return (_sr_events_list.net_data_recv != 0) ? 1 : 0;
+			return (_sr_events_list.net_data_recv.cbf != 0) ? 1 : 0;
 		case SREV_NET_DATA_SENT:
-			return (_sr_events_list.net_data_sent != 0) ? 1 : 0;
+			return (_sr_events_list.net_data_sent.cbf != 0) ? 1 : 0;
 		case SREV_SIP_REPLY_OUT:
-			return (_sr_events_list.sip_reply_out[0] != 0) ? 1 : 0;
+			return (_sr_events_list.sip_reply_out[0].cbf != 0) ? 1 : 0;
 		case SREV_TCP_WS_CLOSE:
-			return (_sr_events_list.tcp_ws_close[0] != 0) ? 1 : 0;
+			return (_sr_events_list.tcp_ws_close[0].cbf != 0) ? 1 : 0;
 		case SREV_TCP_WS_HANDSHAKE:
-			return (_sr_events_list.tcp_ws_handshake != 0) ? 1 : 0;
+			return (_sr_events_list.tcp_ws_handshake.cbf != 0) ? 1 : 0;
 	}
 	return 0;
 }
