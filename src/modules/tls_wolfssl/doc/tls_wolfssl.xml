@@ -42,7 +42,7 @@
         with the <emphasis>tls</emphasis> module.
 			</para>
 			<para>
-	The module no longer supports multi-process mode and requires the global config <code>tcp_main_threads = 1</code>. All wolfSSL functions run in the <code>PROC_TCP_MAIN</code> process. Shared memory and pthreads monkey-patching are not used.
+	The module no longer supports multi-process mode and requires the global config <code>tcp_main_threads = 1 or 2</code>. All wolfSSL functions run in the <code>PROC_TCP_MAIN</code> process. Shared memory and pthreads monkey-patching are not used.
 			</para>
 			<para>
 	This module is derived from the &tls-url;
@@ -50,8 +50,8 @@
 	Credit goes to the authors of the tls module.
 			</para>
 			<para>
-	This module builds from wolfSSl 5.2.0 onwards. There is a git submodule that
-	contains a recent version of wolfSSL for easier building.
+	This module builds from wolfSSL 5.2.0 onwards, against the wolfSSL library
+	of the platform: see <xref linkend="tls_wolfssl.compile"/>.
 			</para>
 			<para>
 	This user is referred to the documentation of the &tls-url; module for configuration
