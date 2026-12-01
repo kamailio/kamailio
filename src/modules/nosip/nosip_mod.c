@@ -103,7 +103,7 @@ static int mod_init(void)
 	nosip_route_no = route_no;
 
 	/* register non-sip hooks */
-	sr_event_register_cb(SREV_RCV_NOSIP, nosip_rcv_msg);
+	sr_event_register_cb(SREV_RCV_NOSIP, nosip_rcv_msg, 0);
 
 	if(nosip_msg_match != NULL) {
 		memset(&nosip_msg_match_regexp, 0, sizeof(regex_t));
