@@ -55,15 +55,16 @@ Chapter 1. Admin Guide
    This module is mutually exclusive with the tls module.
 
    The module no longer supports multi-process mode and requires the
-   global config tcp_main_threads = 1. All wolfSSL functions run in the
-   PROC_TCP_MAIN process. Shared memory and pthreads monkey-patching are
-   not used.
+   global config tcp_main_threads = 1 or 2. All wolfSSL functions run in
+   the PROC_TCP_MAIN process. Shared memory and pthreads monkey-patching
+   are not used.
 
    This module is derived from the tls module and adapted to wolfSSL.
    Credit goes to the authors of the tls module.
 
-   This module builds from wolfSSl 5.2.0 onwards. There is a git submodule
-   that contains a recent version of wolfSSL for easier building.
+   This module builds from wolfSSL 5.2.0 onwards, against the wolfSSL
+   library of the platform: see Section 4, “Compiling the wolfSSL TLS
+   Module”.
 
    This user is referred to the documentation of the tls module for
    configuration and other information. Not all configuration keys are
