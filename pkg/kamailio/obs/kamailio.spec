@@ -1345,139 +1345,139 @@ rm -rf %{buildroot}
 %doc %{_docdir}/kamailio/README
 
 %dir %{_docdir}/kamailio/modules
-%doc %{_docdir}/kamailio/modules/README.acc
-%doc %{_docdir}/kamailio/modules/README.acc_diameter
-%doc %{_docdir}/kamailio/modules/README.alias_db
-%doc %{_docdir}/kamailio/modules/README.app_jsdt
-%doc %{_docdir}/kamailio/modules/README.async
-%doc %{_docdir}/kamailio/modules/README.auth
-%doc %{_docdir}/kamailio/modules/README.auth_db
-%doc %{_docdir}/kamailio/modules/README.auth_diameter
-%doc %{_docdir}/kamailio/modules/README.avp
-%doc %{_docdir}/kamailio/modules/README.avpops
-%doc %{_docdir}/kamailio/modules/README.benchmark
-%doc %{_docdir}/kamailio/modules/README.blst
-%doc %{_docdir}/kamailio/modules/README.call_control
-%doc %{_docdir}/kamailio/modules/README.cfg_db
-%doc %{_docdir}/kamailio/modules/README.cfg_rpc
-%doc %{_docdir}/kamailio/modules/README.cfgutils
-%doc %{_docdir}/kamailio/modules/README.corex
-%doc %{_docdir}/kamailio/modules/README.counters
-%doc %{_docdir}/kamailio/modules/README.ctl
-%doc %{_docdir}/kamailio/modules/README.db_cluster
-%doc %{_docdir}/kamailio/modules/README.db_flatstore
-%doc %{_docdir}/kamailio/modules/README.db_text
-%doc %{_docdir}/kamailio/modules/README.db2_ops
-%doc %{_docdir}/kamailio/modules/README.debugger
-%doc %{_docdir}/kamailio/modules/README.dialog
-%doc %{_docdir}/kamailio/modules/README.dispatcher
-%doc %{_docdir}/kamailio/modules/README.diversion
-%doc %{_docdir}/kamailio/modules/README.dlgs
-%doc %{_docdir}/kamailio/modules/README.dmq
-%doc %{_docdir}/kamailio/modules/README.domain
-%doc %{_docdir}/kamailio/modules/README.domainpolicy
-%doc %{_docdir}/kamailio/modules/README.drouting
-%doc %{_docdir}/kamailio/modules/README.enum
-%doc %{_docdir}/kamailio/modules/README.exec
-%doc %{_docdir}/kamailio/modules/README.file_out
-%doc %{_docdir}/kamailio/modules/README.group
-%doc %{_docdir}/kamailio/modules/README.htable
-%doc %{_docdir}/kamailio/modules/README.imc
-%doc %{_docdir}/kamailio/modules/README.influxdbc
-%doc %{_docdir}/kamailio/modules/README.ipops
-%doc %{_docdir}/kamailio/modules/README.kemix
-%doc %{_docdir}/kamailio/modules/README.kex
-%doc %{_docdir}/kamailio/modules/README.lrkproxy
-%doc %{_docdir}/kamailio/modules/README.mangler
-%doc %{_docdir}/kamailio/modules/README.math
-%doc %{_docdir}/kamailio/modules/README.matrix
-%doc %{_docdir}/kamailio/modules/README.maxfwd
-%doc %{_docdir}/kamailio/modules/README.mediaproxy
-%doc %{_docdir}/kamailio/modules/README.misctest
-%doc %{_docdir}/kamailio/modules/README.mohqueue
-%doc %{_docdir}/kamailio/modules/README.mqueue
-%doc %{_docdir}/kamailio/modules/README.msilo
-%doc %{_docdir}/kamailio/modules/README.msrp
-%doc %{_docdir}/kamailio/modules/README.mtree
-%doc %{_docdir}/kamailio/modules/README.nat_traversal
-%doc %{_docdir}/kamailio/modules/README.nathelper
-%doc %{_docdir}/kamailio/modules/README.p_usrloc
-%doc %{_docdir}/kamailio/modules/README.path
-%doc %{_docdir}/kamailio/modules/README.pdb
-%doc %{_docdir}/kamailio/modules/README.pdt
-%doc %{_docdir}/kamailio/modules/README.peerstate
-%doc %{_docdir}/kamailio/modules/README.permissions
-%doc %{_docdir}/kamailio/modules/README.pike
-%doc %{_docdir}/kamailio/modules/README.pipelimit
-%doc %{_docdir}/kamailio/modules/README.posops
-%doc %{_docdir}/kamailio/modules/README.prefix_route
-%doc %{_docdir}/kamailio/modules/README.ptimer
-%doc %{_docdir}/kamailio/modules/README.pv
-%doc %{_docdir}/kamailio/modules/README.pv_headers
-%doc %{_docdir}/kamailio/modules/README.pvtpl
-%doc %{_docdir}/kamailio/modules/README.pua_rpc
-%doc %{_docdir}/kamailio/modules/README.qos
-%doc %{_docdir}/kamailio/modules/README.ratelimit
-%doc %{_docdir}/kamailio/modules/README.registrar
-%doc %{_docdir}/kamailio/modules/README.rr
-%doc %{_docdir}/kamailio/modules/README.rtimer
-%doc %{_docdir}/kamailio/modules/README.rtpproxy
-%doc %{_docdir}/kamailio/modules/README.rtpengine
-%doc %{_docdir}/kamailio/modules/README.sanity
-%doc %{_docdir}/kamailio/modules/README.sca
-%doc %{_docdir}/kamailio/modules/README.sdpops
-%doc %{_docdir}/kamailio/modules/README.seas
-%doc %{_docdir}/kamailio/modules/README.sipcapture
-%doc %{_docdir}/kamailio/modules/README.sipp
-%doc %{_docdir}/kamailio/modules/README.siprepo
-%doc %{_docdir}/kamailio/modules/README.sipt
-%doc %{_docdir}/kamailio/modules/README.siptrace
-%doc %{_docdir}/kamailio/modules/README.siputils
-%doc %{_docdir}/kamailio/modules/README.sl
-%doc %{_docdir}/kamailio/modules/README.sms
-%doc %{_docdir}/kamailio/modules/README.smsops
-%doc %{_docdir}/kamailio/modules/README.speeddial
-%doc %{_docdir}/kamailio/modules/README.sqlops
-%doc %{_docdir}/kamailio/modules/README.ss7ops
-%doc %{_docdir}/kamailio/modules/README.sst
-%doc %{_docdir}/kamailio/modules/README.statistics
-%doc %{_docdir}/kamailio/modules/README.stun
-%doc %{_docdir}/kamailio/modules/README.sworker
-%doc %{_docdir}/kamailio/modules/README.textops
-%doc %{_docdir}/kamailio/modules/README.textopsx
-%doc %{_docdir}/kamailio/modules/README.timer
-%doc %{_docdir}/kamailio/modules/README.tm
-%doc %{_docdir}/kamailio/modules/README.tmrec
-%doc %{_docdir}/kamailio/modules/README.tmx
-%doc %{_docdir}/kamailio/modules/README.topoh
-%doc %{_docdir}/kamailio/modules/README.topos_htable
-%doc %{_docdir}/kamailio/modules/README.uac
-%doc %{_docdir}/kamailio/modules/README.uac_redirect
-%doc %{_docdir}/kamailio/modules/README.uid_auth_db
-%doc %{_docdir}/kamailio/modules/README.uid_avp_db
-%doc %{_docdir}/kamailio/modules/README.uid_domain
-%doc %{_docdir}/kamailio/modules/README.uid_gflags
-%doc %{_docdir}/kamailio/modules/README.uid_uri_db
-%doc %{_docdir}/kamailio/modules/README.uri_db
-%doc %{_docdir}/kamailio/modules/README.userblocklist
-%doc %{_docdir}/kamailio/modules/README.usrloc
-%doc %{_docdir}/kamailio/modules/README.xhttp
-%doc %{_docdir}/kamailio/modules/README.xhttp_prom
-%doc %{_docdir}/kamailio/modules/README.xhttp_rpc
-%doc %{_docdir}/kamailio/modules/README.xlog
-%doc %{_docdir}/kamailio/modules/README.xprint
-%doc %{_docdir}/kamailio/modules/README.jsonrpcs
-%doc %{_docdir}/kamailio/modules/README.nosip
-%doc %{_docdir}/kamailio/modules/README.tsilo
-%doc %{_docdir}/kamailio/modules/README.call_obj
-%doc %{_docdir}/kamailio/modules/README.evrexec
-%doc %{_docdir}/kamailio/modules/README.keepalive
-%doc %{_docdir}/kamailio/modules/README.log_custom
-%doc %{_docdir}/kamailio/modules/README.statsc
-%doc %{_docdir}/kamailio/modules/README.topos
-%doc %{_docdir}/kamailio/modules/README.cfgt
-%doc %{_docdir}/kamailio/modules/README.log_systemd
-%doc %{_docdir}/kamailio/modules/README.systemdops
+%doc %{_docdir}/kamailio/modules/README.acc.md
+%doc %{_docdir}/kamailio/modules/README.acc_diameter.md
+%doc %{_docdir}/kamailio/modules/README.alias_db.md
+%doc %{_docdir}/kamailio/modules/README.app_jsdt.md
+%doc %{_docdir}/kamailio/modules/README.async.md
+%doc %{_docdir}/kamailio/modules/README.auth.md
+%doc %{_docdir}/kamailio/modules/README.auth_db.md
+%doc %{_docdir}/kamailio/modules/README.auth_diameter.md
+%doc %{_docdir}/kamailio/modules/README.avp.md
+%doc %{_docdir}/kamailio/modules/README.avpops.md
+%doc %{_docdir}/kamailio/modules/README.benchmark.md
+%doc %{_docdir}/kamailio/modules/README.blst.md
+%doc %{_docdir}/kamailio/modules/README.call_control.md
+%doc %{_docdir}/kamailio/modules/README.cfg_db.md
+%doc %{_docdir}/kamailio/modules/README.cfg_rpc.md
+%doc %{_docdir}/kamailio/modules/README.cfgutils.md
+%doc %{_docdir}/kamailio/modules/README.corex.md
+%doc %{_docdir}/kamailio/modules/README.counters.md
+%doc %{_docdir}/kamailio/modules/README.ctl.md
+%doc %{_docdir}/kamailio/modules/README.db_cluster.md
+%doc %{_docdir}/kamailio/modules/README.db_flatstore.md
+%doc %{_docdir}/kamailio/modules/README.db_text.md
+%doc %{_docdir}/kamailio/modules/README.db2_ops.md
+%doc %{_docdir}/kamailio/modules/README.debugger.md
+%doc %{_docdir}/kamailio/modules/README.dialog.md
+%doc %{_docdir}/kamailio/modules/README.dispatcher.md
+%doc %{_docdir}/kamailio/modules/README.diversion.md
+%doc %{_docdir}/kamailio/modules/README.dlgs.md
+%doc %{_docdir}/kamailio/modules/README.dmq.md
+%doc %{_docdir}/kamailio/modules/README.domain.md
+%doc %{_docdir}/kamailio/modules/README.domainpolicy.md
+%doc %{_docdir}/kamailio/modules/README.drouting.md
+%doc %{_docdir}/kamailio/modules/README.enum.md
+%doc %{_docdir}/kamailio/modules/README.exec.md
+%doc %{_docdir}/kamailio/modules/README.file_out.md
+%doc %{_docdir}/kamailio/modules/README.group.md
+%doc %{_docdir}/kamailio/modules/README.htable.md
+%doc %{_docdir}/kamailio/modules/README.imc.md
+%doc %{_docdir}/kamailio/modules/README.influxdbc.md
+%doc %{_docdir}/kamailio/modules/README.ipops.md
+%doc %{_docdir}/kamailio/modules/README.kemix.md
+%doc %{_docdir}/kamailio/modules/README.kex.md
+%doc %{_docdir}/kamailio/modules/README.lrkproxy.md
+%doc %{_docdir}/kamailio/modules/README.mangler.md
+%doc %{_docdir}/kamailio/modules/README.math.md
+%doc %{_docdir}/kamailio/modules/README.matrix.md
+%doc %{_docdir}/kamailio/modules/README.maxfwd.md
+%doc %{_docdir}/kamailio/modules/README.mediaproxy.md
+%doc %{_docdir}/kamailio/modules/README.misctest.md
+%doc %{_docdir}/kamailio/modules/README.mohqueue.md
+%doc %{_docdir}/kamailio/modules/README.mqueue.md
+%doc %{_docdir}/kamailio/modules/README.msilo.md
+%doc %{_docdir}/kamailio/modules/README.msrp.md
+%doc %{_docdir}/kamailio/modules/README.mtree.md
+%doc %{_docdir}/kamailio/modules/README.nat_traversal.md
+%doc %{_docdir}/kamailio/modules/README.nathelper.md
+%doc %{_docdir}/kamailio/modules/README.p_usrloc.md
+%doc %{_docdir}/kamailio/modules/README.path.md
+%doc %{_docdir}/kamailio/modules/README.pdb.md
+%doc %{_docdir}/kamailio/modules/README.pdt.md
+%doc %{_docdir}/kamailio/modules/README.peerstate.md
+%doc %{_docdir}/kamailio/modules/README.permissions.md
+%doc %{_docdir}/kamailio/modules/README.pike.md
+%doc %{_docdir}/kamailio/modules/README.pipelimit.md
+%doc %{_docdir}/kamailio/modules/README.posops.md
+%doc %{_docdir}/kamailio/modules/README.prefix_route.md
+%doc %{_docdir}/kamailio/modules/README.ptimer.md
+%doc %{_docdir}/kamailio/modules/README.pv.md
+%doc %{_docdir}/kamailio/modules/README.pv_headers.md
+%doc %{_docdir}/kamailio/modules/README.pvtpl.md
+%doc %{_docdir}/kamailio/modules/README.pua_rpc.md
+%doc %{_docdir}/kamailio/modules/README.qos.md
+%doc %{_docdir}/kamailio/modules/README.ratelimit.md
+%doc %{_docdir}/kamailio/modules/README.registrar.md
+%doc %{_docdir}/kamailio/modules/README.rr.md
+%doc %{_docdir}/kamailio/modules/README.rtimer.md
+%doc %{_docdir}/kamailio/modules/README.rtpproxy.md
+%doc %{_docdir}/kamailio/modules/README.rtpengine.md
+%doc %{_docdir}/kamailio/modules/README.sanity.md
+%doc %{_docdir}/kamailio/modules/README.sca.md
+%doc %{_docdir}/kamailio/modules/README.sdpops.md
+%doc %{_docdir}/kamailio/modules/README.seas.md
+%doc %{_docdir}/kamailio/modules/README.sipcapture.md
+%doc %{_docdir}/kamailio/modules/README.sipp.md
+%doc %{_docdir}/kamailio/modules/README.siprepo.md
+%doc %{_docdir}/kamailio/modules/README.sipt.md
+%doc %{_docdir}/kamailio/modules/README.siptrace.md
+%doc %{_docdir}/kamailio/modules/README.siputils.md
+%doc %{_docdir}/kamailio/modules/README.sl.md
+%doc %{_docdir}/kamailio/modules/README.sms.md
+%doc %{_docdir}/kamailio/modules/README.smsops.md
+%doc %{_docdir}/kamailio/modules/README.speeddial.md
+%doc %{_docdir}/kamailio/modules/README.sqlops.md
+%doc %{_docdir}/kamailio/modules/README.ss7ops.md
+%doc %{_docdir}/kamailio/modules/README.sst.md
+%doc %{_docdir}/kamailio/modules/README.statistics.md
+%doc %{_docdir}/kamailio/modules/README.stun.md
+%doc %{_docdir}/kamailio/modules/README.sworker.md
+%doc %{_docdir}/kamailio/modules/README.textops.md
+%doc %{_docdir}/kamailio/modules/README.textopsx.md
+%doc %{_docdir}/kamailio/modules/README.timer.md
+%doc %{_docdir}/kamailio/modules/README.tm.md
+%doc %{_docdir}/kamailio/modules/README.tmrec.md
+%doc %{_docdir}/kamailio/modules/README.tmx.md
+%doc %{_docdir}/kamailio/modules/README.topoh.md
+%doc %{_docdir}/kamailio/modules/README.topos_htable.md
+%doc %{_docdir}/kamailio/modules/README.uac.md
+%doc %{_docdir}/kamailio/modules/README.uac_redirect.md
+%doc %{_docdir}/kamailio/modules/README.uid_auth_db.md
+%doc %{_docdir}/kamailio/modules/README.uid_avp_db.md
+%doc %{_docdir}/kamailio/modules/README.uid_domain.md
+%doc %{_docdir}/kamailio/modules/README.uid_gflags.md
+%doc %{_docdir}/kamailio/modules/README.uid_uri_db.md
+%doc %{_docdir}/kamailio/modules/README.uri_db.md
+%doc %{_docdir}/kamailio/modules/README.userblocklist.md
+%doc %{_docdir}/kamailio/modules/README.usrloc.md
+%doc %{_docdir}/kamailio/modules/README.xhttp.md
+%doc %{_docdir}/kamailio/modules/README.xhttp_prom.md
+%doc %{_docdir}/kamailio/modules/README.xhttp_rpc.md
+%doc %{_docdir}/kamailio/modules/README.xlog.md
+%doc %{_docdir}/kamailio/modules/README.xprint.md
+%doc %{_docdir}/kamailio/modules/README.jsonrpcs.md
+%doc %{_docdir}/kamailio/modules/README.nosip.md
+%doc %{_docdir}/kamailio/modules/README.tsilo.md
+%doc %{_docdir}/kamailio/modules/README.call_obj.md
+%doc %{_docdir}/kamailio/modules/README.evrexec.md
+%doc %{_docdir}/kamailio/modules/README.keepalive.md
+%doc %{_docdir}/kamailio/modules/README.log_custom.md
+%doc %{_docdir}/kamailio/modules/README.statsc.md
+%doc %{_docdir}/kamailio/modules/README.topos.md
+%doc %{_docdir}/kamailio/modules/README.cfgt.md
+%doc %{_docdir}/kamailio/modules/README.log_systemd.md
+%doc %{_docdir}/kamailio/modules/README.systemdops.md
 
 %dir %attr(-,kamailio,kamailio) %{_sysconfdir}/kamailio
 %config(noreplace) %{_sysconfdir}/kamailio/dictionary.kamailio
@@ -1669,65 +1669,65 @@ rm -rf %{buildroot}
 %if %{with jansson}
 %files      acc_json
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.acc_json
+%doc %{_docdir}/kamailio/modules/README.acc_json.md
 %{_libdir}/kamailio/modules/acc_json.so
 %endif
 
 
 %files      auth-ephemeral
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.auth_ephemeral
+%doc %{_docdir}/kamailio/modules/README.auth_ephemeral.md
 %{_libdir}/kamailio/modules/auth_ephemeral.so
 
 
 %files      auth-xkeys
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.auth_xkeys
+%doc %{_docdir}/kamailio/modules/README.auth_xkeys.md
 %{_libdir}/kamailio/modules/auth_xkeys.so
 
 
 %files      carrierroute
 %defattr(-,root,root)
-%{_docdir}/kamailio/modules/README.carrierroute
+%{_docdir}/kamailio/modules/README.carrierroute.md
 %{_libdir}/kamailio/modules/carrierroute.so
 
 
 %if %{with cnxcc}
 %files      cnxcc
 %defattr(-,root,root)
-%{_docdir}/kamailio/modules/README.cnxcc
+%{_docdir}/kamailio/modules/README.cnxcc.md
 %{_libdir}/kamailio/modules/cnxcc.so
 %endif
 
 
 %files      cpl
 %defattr(-,root,root)
-%{_docdir}/kamailio/modules/README.cplc
+%{_docdir}/kamailio/modules/README.cplc.md
 %{_libdir}/kamailio/modules/cplc.so
 
 
 %files      crypto
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.crypto
+%doc %{_docdir}/kamailio/modules/README.crypto.md
 %{_libdir}/kamailio/modules/crypto.so
 
 
 %files      dialplan
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.dialplan
+%doc %{_docdir}/kamailio/modules/README.dialplan.md
 %{_libdir}/kamailio/modules/dialplan.so
 
 
 %files      dmq_userloc
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.dmq_usrloc
+%doc %{_docdir}/kamailio/modules/README.dmq_usrloc.md
 %{_libdir}/kamailio/modules/dmq_usrloc.so
 
 
 %if %{with dnssec}
 %files      dnssec
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.dnssec
+%doc %{_docdir}/kamailio/modules/README.dnssec.md
 %{_libdir}/kamailio/modules/dnssec.so
 %endif
 
@@ -1735,60 +1735,60 @@ rm -rf %{buildroot}
 %if %{with evapi}
 %files      evapi
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.evapi
+%doc %{_docdir}/kamailio/modules/README.evapi.md
 %{_libdir}/kamailio/modules/evapi.so
 %endif
 
 
 %files      gcrypt
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.gcrypt
+%doc %{_docdir}/kamailio/modules/README.gcrypt.md
 %{_libdir}/kamailio/modules/gcrypt.so
 
 
 %files      geoip
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.geoip2
+%doc %{_docdir}/kamailio/modules/README.geoip2.md
 %{_libdir}/kamailio/modules/geoip2.so
 
 
 %files      gzcompress
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.gzcompress
+%doc %{_docdir}/kamailio/modules/README.gzcompress.md
 %{_libdir}/kamailio/modules/gzcompress.so
 
 
 %if %{with http_async_client}
 %files      http_async_client
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.http_async_client
+%doc %{_docdir}/kamailio/modules/README.http_async_client.md
 %{_libdir}/kamailio/modules/http_async_client.so
 %endif
 
 %files      http_client
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.http_client
+%doc %{_docdir}/kamailio/modules/README.http_client.md
 %{_libdir}/kamailio/modules/http_client.so
 
 %if %{with ims}
 %files      ims
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.cdp
-%doc %{_docdir}/kamailio/modules/README.cdp_avp
-%doc %{_docdir}/kamailio/modules/README.ims_auth
-%doc %{_docdir}/kamailio/modules/README.ims_charging
-%doc %{_docdir}/kamailio/modules/README.ims_dialog
-%doc %{_docdir}/kamailio/modules/README.ims_diameter_server
-%doc %{_docdir}/kamailio/modules/README.ims_icscf
-%doc %{_docdir}/kamailio/modules/README.ims_ipsec_pcscf
-%doc %{_docdir}/kamailio/modules/README.ims_isc
-%doc %{_docdir}/kamailio/modules/README.ims_ocs
-%doc %{_docdir}/kamailio/modules/README.ims_qos
-%doc %{_docdir}/kamailio/modules/README.ims_qos_npn
-%doc %{_docdir}/kamailio/modules/README.ims_registrar_pcscf
-%doc %{_docdir}/kamailio/modules/README.ims_registrar_scscf
-%doc %{_docdir}/kamailio/modules/README.ims_usrloc_pcscf
-%doc %{_docdir}/kamailio/modules/README.ims_usrloc_scscf
+%doc %{_docdir}/kamailio/modules/README.cdp.md
+%doc %{_docdir}/kamailio/modules/README.cdp_avp.md
+%doc %{_docdir}/kamailio/modules/README.ims_auth.md
+%doc %{_docdir}/kamailio/modules/README.ims_charging.md
+%doc %{_docdir}/kamailio/modules/README.ims_dialog.md
+%doc %{_docdir}/kamailio/modules/README.ims_diameter_server.md
+%doc %{_docdir}/kamailio/modules/README.ims_icscf.md
+%doc %{_docdir}/kamailio/modules/README.ims_ipsec_pcscf.md
+%doc %{_docdir}/kamailio/modules/README.ims_isc.md
+%doc %{_docdir}/kamailio/modules/README.ims_ocs.md
+%doc %{_docdir}/kamailio/modules/README.ims_qos.md
+%doc %{_docdir}/kamailio/modules/README.ims_qos_npn.md
+%doc %{_docdir}/kamailio/modules/README.ims_registrar_pcscf.md
+%doc %{_docdir}/kamailio/modules/README.ims_registrar_scscf.md
+%doc %{_docdir}/kamailio/modules/README.ims_usrloc_pcscf.md
+%doc %{_docdir}/kamailio/modules/README.ims_usrloc_scscf.md
 %{_libdir}/kamailio/modules/cdp.so
 %{_libdir}/kamailio/modules/cdp_avp.so
 %{_libdir}/kamailio/modules/ims_auth.so
@@ -1811,8 +1811,8 @@ rm -rf %{buildroot}
 %if %{with jansson}
 %files      jansson
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.jansson
-%doc %{_docdir}/kamailio/modules/README.janssonrpcc
+%doc %{_docdir}/kamailio/modules/README.jansson.md
+%doc %{_docdir}/kamailio/modules/README.janssonrpcc.md
 %{_libdir}/kamailio/modules/jansson.so
 %{_libdir}/kamailio/modules/janssonrpcc.so
 %endif
@@ -1821,8 +1821,8 @@ rm -rf %{buildroot}
 %if %{with json}
 %files      json
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.json
-%doc %{_docdir}/kamailio/modules/README.jsonrpcc
+%doc %{_docdir}/kamailio/modules/README.json.md
+%doc %{_docdir}/kamailio/modules/README.jsonrpcc.md
 %{_libdir}/kamailio/modules/json.so
 %{_libdir}/kamailio/modules/jsonrpcc.so
 %endif
@@ -1830,48 +1830,48 @@ rm -rf %{buildroot}
 
 %files      jwt
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.jwt
+%doc %{_docdir}/kamailio/modules/README.jwt.md
 %{_libdir}/kamailio/modules/jwt.so
 
 
 %files      kafka
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.kafka
+%doc %{_docdir}/kamailio/modules/README.kafka.md
 %{_libdir}/kamailio/modules/kafka.so
 
 
 %if %{with kazoo}
 %files      kazoo
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.kazoo
+%doc %{_docdir}/kamailio/modules/README.kazoo.md
 %{_libdir}/kamailio/modules/kazoo.so
 %endif
 
 %files      lcr
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.lcr
+%doc %{_docdir}/kamailio/modules/README.lcr.md
 %{_libdir}/kamailio/modules/lcr.so
 
 
 %files      ldap
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.db2_ldap
-%doc %{_docdir}/kamailio/modules/README.h350
-%doc %{_docdir}/kamailio/modules/README.ldap
+%doc %{_docdir}/kamailio/modules/README.db2_ldap.md
+%doc %{_docdir}/kamailio/modules/README.h350.md
+%doc %{_docdir}/kamailio/modules/README.ldap.md
 %{_libdir}/kamailio/modules/db2_ldap.so
 %{_libdir}/kamailio/modules/h350.so
 %{_libdir}/kamailio/modules/ldap.so
 
 %files      lost
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.lost
+%doc %{_docdir}/kamailio/modules/README.lost.md
 %{_libdir}/kamailio/modules/lost.so
 
 
 %if %{with lua}
 %files      lua
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.app_lua
+%doc %{_docdir}/kamailio/modules/README.app_lua.md
 %{_libdir}/kamailio/modules/app_lua.so
 %endif
 
@@ -1879,14 +1879,14 @@ rm -rf %{buildroot}
 %if %{with lwsc}
 %files      lwsc
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.lwsc
+%doc %{_docdir}/kamailio/modules/README.lwsc.md
 %{_libdir}/kamailio/modules/lwsc.so
 %endif
 
 %if %{with memcached}
 %files      memcached
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.memcached
+%doc %{_docdir}/kamailio/modules/README.memcached.md
 %{_libdir}/kamailio/modules/memcached.so
 %endif
 
@@ -1894,8 +1894,8 @@ rm -rf %{buildroot}
 %if %{with mongodb}
 %files      mongodb
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.db_mongodb
-%doc %{_docdir}/kamailio/modules/README.ndb_mongodb
+%doc %{_docdir}/kamailio/modules/README.db_mongodb.md
+%doc %{_docdir}/kamailio/modules/README.ndb_mongodb.md
 %{_libdir}/kamailio/modules/db_mongodb.so
 %{_libdir}/kamailio/modules/ndb_mongodb.so
 %{_datadir}/kamailio/mongodb/kamailio/acc_cdrs.json
@@ -1988,13 +1988,13 @@ rm -rf %{buildroot}
 
 %files      mqtt
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.mqtt
+%doc %{_docdir}/kamailio/modules/README.mqtt.md
 %{_libdir}/kamailio/modules/mqtt.so
 
 
 %files      mysql
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.db_mysql
+%doc %{_docdir}/kamailio/modules/README.db_mysql.md
 %{_libdir}/kamailio/modules/db_mysql.so
 %{_libdir}/kamailio/kamctl/kamctl.mysql
 %{_libdir}/kamailio/kamctl/kamdbctl.mysql
@@ -2005,27 +2005,27 @@ rm -rf %{buildroot}
 %if %{with nats}
 %files      nats
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.nats
+%doc %{_docdir}/kamailio/modules/README.nats.md
 %{_libdir}/kamailio/modules/nats.so
 %endif
 
 
 %files      nghttp2
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.nghttp2
+%doc %{_docdir}/kamailio/modules/README.nghttp2.md
 %{_libdir}/kamailio/modules/nghttp2.so
 
 
 %files      outbound
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.outbound
+%doc %{_docdir}/kamailio/modules/README.outbound.md
 %{_libdir}/kamailio/modules/outbound.so
 
 
 %if %{with perl}
 %files      perl
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.app_perl
+%doc %{_docdir}/kamailio/modules/README.app_perl.md
 %{_libdir}/kamailio/modules/app_perl.so
 %dir %{_libdir}/kamailio/perl
 %{_libdir}/kamailio/perl/Kamailio.pm
@@ -2059,14 +2059,14 @@ rm -rf %{buildroot}
 %if %{with phonenum}
 %files      phonenum
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.phonenum
+%doc %{_docdir}/kamailio/modules/README.phonenum.md
 %{_libdir}/kamailio/modules/phonenum.so
 %endif
 
 
 %files      postgresql
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.db_postgres
+%doc %{_docdir}/kamailio/modules/README.db_postgres.md
 %{_libdir}/kamailio/modules/db_postgres.so
 %{_libdir}/kamailio/kamctl/kamctl.pgsql
 %{_libdir}/kamailio/kamctl/kamdbctl.pgsql
@@ -2076,26 +2076,26 @@ rm -rf %{buildroot}
 
 %files      presence
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.presence
-%doc %{_docdir}/kamailio/modules/README.presence_conference
-%doc %{_docdir}/kamailio/modules/README.presence_dfks
-%doc %{_docdir}/kamailio/modules/README.presence_dialoginfo
-%doc %{_docdir}/kamailio/modules/README.presence_mwi
-%doc %{_docdir}/kamailio/modules/README.presence_profile
-%doc %{_docdir}/kamailio/modules/README.presence_reginfo
-%doc %{_docdir}/kamailio/modules/README.presence_xml
-%doc %{_docdir}/kamailio/modules/README.pua
-%doc %{_docdir}/kamailio/modules/README.pua_bla
-%doc %{_docdir}/kamailio/modules/README.pua_dialoginfo
+%doc %{_docdir}/kamailio/modules/README.presence.md
+%doc %{_docdir}/kamailio/modules/README.presence_conference.md
+%doc %{_docdir}/kamailio/modules/README.presence_dfks.md
+%doc %{_docdir}/kamailio/modules/README.presence_dialoginfo.md
+%doc %{_docdir}/kamailio/modules/README.presence_mwi.md
+%doc %{_docdir}/kamailio/modules/README.presence_profile.md
+%doc %{_docdir}/kamailio/modules/README.presence_reginfo.md
+%doc %{_docdir}/kamailio/modules/README.presence_xml.md
+%doc %{_docdir}/kamailio/modules/README.pua.md
+%doc %{_docdir}/kamailio/modules/README.pua_bla.md
+%doc %{_docdir}/kamailio/modules/README.pua_dialoginfo.md
 %if %{with json}
-%doc %{_docdir}/kamailio/modules/README.pua_json
+%doc %{_docdir}/kamailio/modules/README.pua_json.md
 %endif
-%doc %{_docdir}/kamailio/modules/README.pua_reginfo
-%doc %{_docdir}/kamailio/modules/README.pua_usrloc
-%doc %{_docdir}/kamailio/modules/README.pua_xmpp
-%doc %{_docdir}/kamailio/modules/README.rls
-%doc %{_docdir}/kamailio/modules/README.xcap_client
-%doc %{_docdir}/kamailio/modules/README.xcap_server
+%doc %{_docdir}/kamailio/modules/README.pua_reginfo.md
+%doc %{_docdir}/kamailio/modules/README.pua_usrloc.md
+%doc %{_docdir}/kamailio/modules/README.pua_xmpp.md
+%doc %{_docdir}/kamailio/modules/README.rls.md
+%doc %{_docdir}/kamailio/modules/README.xcap_client.md
+%doc %{_docdir}/kamailio/modules/README.xcap_server.md
 %{_libdir}/kamailio/modules/presence.so
 %{_libdir}/kamailio/modules/presence_conference.so
 %{_libdir}/kamailio/modules/presence_dfks.so
@@ -2121,12 +2121,12 @@ rm -rf %{buildroot}
 %files      python
 %defattr(-,root,root)
 %if %{with python2}
-%doc %{_docdir}/kamailio/modules/README.app_python
+%doc %{_docdir}/kamailio/modules/README.app_python.md
 %{_libdir}/kamailio/modules/app_python.so
 %endif
 %if %{with python3}
-%doc %{_docdir}/kamailio/modules/README.app_python3
-%doc %{_docdir}/kamailio/modules/README.app_python3s
+%doc %{_docdir}/kamailio/modules/README.app_python3.md
+%doc %{_docdir}/kamailio/modules/README.app_python3s.md
 %{_libdir}/kamailio/modules/app_python3.so
 %{_libdir}/kamailio/modules/app_python3s.so
 %endif
@@ -2135,17 +2135,17 @@ rm -rf %{buildroot}
 %if %{with rabbitmq}
 %files      rabbitmq
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.rabbitmq
+%doc %{_docdir}/kamailio/modules/README.rabbitmq.md
 %{_libdir}/kamailio/modules/rabbitmq.so
 %endif
 
 
 %files      radius
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.acc_radius
-%doc %{_docdir}/kamailio/modules/README.auth_radius
-%doc %{_docdir}/kamailio/modules/README.misc_radius
-%doc %{_docdir}/kamailio/modules/README.peering
+%doc %{_docdir}/kamailio/modules/README.acc_radius.md
+%doc %{_docdir}/kamailio/modules/README.auth_radius.md
+%doc %{_docdir}/kamailio/modules/README.misc_radius.md
+%doc %{_docdir}/kamailio/modules/README.peering.md
 %{_libdir}/kamailio/modules/acc_radius.so
 %{_libdir}/kamailio/modules/auth_radius.so
 %{_libdir}/kamailio/modules/misc_radius.so
@@ -2155,9 +2155,9 @@ rm -rf %{buildroot}
 %if %{with redis}
 %files      redis
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.db_redis
-%doc %{_docdir}/kamailio/modules/README.ndb_redis
-%doc %{_docdir}/kamailio/modules/README.topos_redis
+%doc %{_docdir}/kamailio/modules/README.db_redis.md
+%doc %{_docdir}/kamailio/modules/README.ndb_redis.md
+%doc %{_docdir}/kamailio/modules/README.topos_redis.md
 %{_libdir}/kamailio/modules/db_redis.so
 %{_libdir}/kamailio/modules/ndb_redis.so
 %{_libdir}/kamailio/modules/topos_redis.so
@@ -2168,21 +2168,21 @@ rm -rf %{buildroot}
 
 %files      regex
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.regex
+%doc %{_docdir}/kamailio/modules/README.regex.md
 %{_libdir}/kamailio/modules/regex.so
 
 
 %files      rtjson
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.rtjson
+%doc %{_docdir}/kamailio/modules/README.rtjson.md
 %{_libdir}/kamailio/modules/rtjson.so
 
 
 %if %{with ruby}
 %files      ruby
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.app_ruby
-%doc %{_docdir}/kamailio/modules/README.app_ruby_proc
+%doc %{_docdir}/kamailio/modules/README.app_ruby.md
+%doc %{_docdir}/kamailio/modules/README.app_ruby_proc.md
 %{_libdir}/kamailio/modules/app_ruby.so
 %{_libdir}/kamailio/modules/app_ruby_proc.so
 %endif
@@ -2191,38 +2191,38 @@ rm -rf %{buildroot}
 %if %{with sctp}
 %files      sctp
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.sctp
+%doc %{_docdir}/kamailio/modules/README.sctp.md
 %{_libdir}/kamailio/modules/sctp.so
 %endif
 
 
 %files      secfilter
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.secfilter
+%doc %{_docdir}/kamailio/modules/README.secfilter.md
 %{_libdir}/kamailio/modules/secfilter.so
 
 
 %files      sipdump
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.sipdump
+%doc %{_docdir}/kamailio/modules/README.sipdump.md
 %{_libdir}/kamailio/modules/sipdump.so
 
 
 %files      sipjson
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.sipjson
+%doc %{_docdir}/kamailio/modules/README.sipjson.md
 %{_libdir}/kamailio/modules/sipjson.so
 
 
 %files      slack
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.slack
+%doc %{_docdir}/kamailio/modules/README.slack.md
 %{_libdir}/kamailio/modules/slack.so
 
 
 %files      snmpstats
 %defattr(-,root,root)
-%{_docdir}/kamailio/modules/README.snmpstats
+%{_docdir}/kamailio/modules/README.snmpstats.md
 %{_libdir}/kamailio/modules/snmpstats.so
 %{_datadir}/snmp/mibs/KAMAILIO-MIB
 %{_datadir}/snmp/mibs/KAMAILIO-REG-MIB
@@ -2233,13 +2233,13 @@ rm -rf %{buildroot}
 
 %files      statsd
 %defattr(-,root,root)
-%{_docdir}/kamailio/modules/README.statsd
+%{_docdir}/kamailio/modules/README.statsd.md
 %{_libdir}/kamailio/modules/statsd.so
 
 
 %files      sqlite
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.db_sqlite
+%doc %{_docdir}/kamailio/modules/README.db_sqlite.md
 %{_libdir}/kamailio/modules/db_sqlite.so
 %{_libdir}/kamailio/kamctl/kamctl.sqlite
 %{_libdir}/kamailio/kamctl/kamdbctl.sqlite
@@ -2249,47 +2249,47 @@ rm -rf %{buildroot}
 
 %files      tls
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.tls
+%doc %{_docdir}/kamailio/modules/README.tls.md
 %{_libdir}/kamailio/modules/tls.so
 
 
 %if %{with wolfssl}
 %files      tls_wolfssl
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.tls_wolfssl
+%doc %{_docdir}/kamailio/modules/README.tls_wolfssl.md
 %{_libdir}/kamailio/modules/tls_wolfssl.so
 %endif
 
 
 %files      tcpops
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.tcpops
+%doc %{_docdir}/kamailio/modules/README.tcpops.md
 %{_libdir}/kamailio/modules/tcpops.so
 
 
 %files      unixodbc
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.db_unixodbc
+%doc %{_docdir}/kamailio/modules/README.db_unixodbc.md
 %{_libdir}/kamailio/modules/db_unixodbc.so
 
 
 %files      utils
 %defattr(-,root,root)
-%{_docdir}/kamailio/modules/README.utils
+%{_docdir}/kamailio/modules/README.utils.md
 %{_libdir}/kamailio/modules/utils.so
 
 
 %if %{with websocket}
 %files      websocket
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.websocket
+%doc %{_docdir}/kamailio/modules/README.websocket.md
 %{_libdir}/kamailio/modules/websocket.so
 %endif
 
 
 %files      xhttp-pi
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.xhttp_pi
+%doc %{_docdir}/kamailio/modules/README.xhttp_pi.md
 %{_libdir}/kamailio/modules/xhttp_pi.so
 %dir %{_datadir}/kamailio/xhttp_pi
 %{_datadir}/kamailio/xhttp_pi/*
@@ -2297,27 +2297,27 @@ rm -rf %{buildroot}
 
 %files      xmlops
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.xmlops
+%doc %{_docdir}/kamailio/modules/README.xmlops.md
 %{_libdir}/kamailio/modules/xmlops.so
 
 
 %if %{with xmlrpc}
 %files      xmlrpc
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.xmlrpc
+%doc %{_docdir}/kamailio/modules/README.xmlrpc.md
 %{_libdir}/kamailio/modules/xmlrpc.so
 %endif
 
 
 %files      xmpp
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.xmpp
+%doc %{_docdir}/kamailio/modules/README.xmpp.md
 %{_libdir}/kamailio/modules/xmpp.so
 
 
 %files          uuid
 %defattr(-,root,root)
-%doc %{_docdir}/kamailio/modules/README.uuid
+%doc %{_docdir}/kamailio/modules/README.uuid.md
 %{_libdir}/kamailio/modules/uuid.so
 
 
