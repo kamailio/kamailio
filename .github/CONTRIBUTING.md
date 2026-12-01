@@ -55,7 +55,7 @@ and commit history, there are several *rules* required for each contribution.
     * a tool (code inside subfolder utils/)
     * an example or main configs (files inside subfolders etc/ or misc/examples/)
   * commit message format **has to follow the rules** specified in the next section
-  * commit message content **has to follow the rules** specified in the next section 
+  * commit message content **has to follow the rules** specified in the next section
   * changes to the **README** file of a module **must not** be done directly in that
   file. Instead, edit the xml files located in **modules/modname/doc/** folder
     * to regenerate the README, run **make modules-readme modules=modules/modname**
@@ -169,6 +169,18 @@ dialplan: basic safety for concurrent rpc reload
   * do not mention any developer name or yourself when fixing an issue introduced
   by an old commit done by that developer or you. That commit can be referenced
   by hash id.
+
+#### AI-Assisted Commits ####
+
+Do not add references to the AI agent name or sessions, i.e., do not include
+fields like:
+
+- `Co-Authored-By`
+- `Claude-Session`
+
+Try to make smaller commits when the overall result is expected to be a large
+changeset, especially when creating pull requests, which at the end can be
+squashed if considered better at the merge.
 
 #### Commit Message Examples ####
 
