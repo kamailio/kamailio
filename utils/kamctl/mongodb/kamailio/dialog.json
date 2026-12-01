@@ -1,6 +1,6 @@
 {
   "name": "dialog",
-  "version": 7,
+  "version": 8,
   "columns": [
     "id": {
       "type": "int",
@@ -121,6 +121,16 @@
       "type": "string",
       "default": null,
       "null": true
+    },
+    "parent_h_id": {
+      "type": "int",
+      "default": 0,
+      "null": false
+    },
+    "parent_h_entry": {
+      "type": "int",
+      "default": 0,
+      "null": false
     }
   ]
 }
