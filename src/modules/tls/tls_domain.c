@@ -899,8 +899,12 @@ static tls_domain_t *tls_server_name_select(
 		SSL *ssl, tls_domain_t *orig_domain, str *server_name, int versions)
 {
 	tls_domain_t *new_domain;
+	tls_extra_data_t *data;
 
-	new_domain = tls_lookup_cfg(*tls_domains_cfg, TLS_DOMAIN_SRV,
+	/* look up in the connection's cfg: it holds a ref across tls.reload */
+	data = (tls_extra_data_t *)SSL_get_app_data(ssl);
+	new_domain = tls_lookup_cfg(
+			(data && data->cfg) ? data->cfg : *tls_domains_cfg, TLS_DOMAIN_SRV,
 			&orig_domain->ip, orig_domain->port, server_name, 0);
 	if(new_domain == NULL) {
 		LM_DBG("TLS domain for socket [%s:%d] and server_name='%.*s' "

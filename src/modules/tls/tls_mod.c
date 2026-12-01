@@ -646,7 +646,7 @@ int tls_fix_engine_keys(tls_domains_cfg_t *, tls_domain_t *, tls_domain_t *);
  *
  * @return 0 on success, -1 on failure
  */
-int tls_reload_engine_keys(void)
+int tls_reload_engine_keys(tls_domains_cfg_t *cfg)
 {
 #ifdef KSR_SSL_ENGINE
 	if(!strncmp(tls_engine_settings.engine.s, "NONE", 4))
@@ -655,7 +655,7 @@ int tls_reload_engine_keys(void)
 	if(tls_engine_init() < 0)
 		return -1;
 	/* PROC_TCP_MAIN owns the single SSL_CTX */
-	if(tls_fix_engine_keys(*tls_domains_cfg, &srv_defaults, &cli_defaults) < 0)
+	if(tls_fix_engine_keys(cfg, &srv_defaults, &cli_defaults) < 0)
 		return -1;
 	LM_INFO("HSM/engine keys reloaded\n");
 	return 0;

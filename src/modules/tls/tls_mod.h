@@ -45,7 +45,7 @@ extern int tls_child_rank;
 #include "tls_openssl.h"
 
 #ifdef KSR_SSL_COMMON
-int tls_reload_engine_keys(void);
+int tls_reload_engine_keys(tls_domains_cfg_t *cfg);
 
 /** Defined in tls_mod.c; loads an engine/PKCS#11 private key by URI. */
 EVP_PKEY *tls_engine_private_key(const char *key_id);
