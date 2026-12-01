@@ -200,7 +200,7 @@ set(MOD_LIST_TLSDEPS crypto tls)
 # * modules depending on static openssl library
 set(MOD_LIST_TLSA tlsa)
 
-# * modules depending on static wolfssl library
+# * modules depending on wolfssl library
 set(MOD_LIST_TLS_WOLFSSL tls_wolfssl)
 
 # * modules depending on openssl library
