@@ -2,6 +2,7 @@
  * dmq module - distributed message queue
  *
  * Copyright (C) 2011 Bucur Marius - Ovidiu
+ * Copyright (C) 2026 Henning Westerholt, GILAWA
  *
  * This file is part of Kamailio, a free SIP server.
  *
@@ -27,6 +28,11 @@
 #include "../../core/resolve.h"
 #include "dmqnode.h"
 #include "dmq.h"
+
+/** Pointer to the dmq node data */
+static dmq_node_data_t **global_dmq_node_data = NULL;
+/* lock to protect the dmq_node_data itself */
+static gen_lock_t *global_dmq_node_data_lock;
 
 dmq_node_t *dmq_self_node;
 dmq_node_t *dmq_notification_node;
@@ -76,19 +82,181 @@ int dmq_get_status_int(str *status)
 }
 
 /**
- * @brief initialize dmg node list
+ * initialises the dmq node data, initialises the global data, pointer and list
+ *
+ * @return 0 on success, -1 on failure
  */
-dmq_node_list_t *init_dmq_node_list()
+int init_dmq_node_data(void)
 {
 	dmq_node_list_t *node_list;
+
+	if(global_dmq_node_data == NULL) {
+		global_dmq_node_data = (dmq_node_data_t **)shm_malloc(
+				sizeof(dmq_node_data_t *));
+		if(global_dmq_node_data == NULL) {
+			SHM_MEM_ERROR;
+			return -1;
+		}
+		if((*global_dmq_node_data = shm_malloc(
+				sizeof(dmq_node_data_t))) == NULL) {
+			SHM_MEM_ERROR;
+			goto error;
+		}
+		global_dmq_node_data_lock = lock_alloc();
+		if(!global_dmq_node_data_lock) {
+			SHM_MEM_ERROR;
+			goto error;
+		}
+		lock_init(global_dmq_node_data_lock);
+	}
 	node_list = shm_malloc(sizeof(dmq_node_list_t));
 	if(node_list == NULL) {
 		SHM_MEM_ERROR;
-		return NULL;
+		goto error;
 	}
 	memset(node_list, 0, sizeof(dmq_node_list_t));
-	lock_init(&node_list->lock);
-	return node_list;
+	/* we meed to have at least one list element for next */
+	node_list->nodes = shm_malloc(sizeof(dmq_node_t));
+	if(node_list->nodes == NULL) {
+		SHM_MEM_ERROR;
+		goto error;
+	}
+
+	(*global_dmq_node_data)->list = node_list;
+	LM_DBG("initialized dmq node data %p with lock %p\n",
+			global_dmq_node_data, global_dmq_node_data_lock);
+
+	return 0;
+
+error:
+	if(node_list)
+		shm_free(node_list);
+	if(global_dmq_node_data_lock)
+		lock_dealloc(global_dmq_node_data_lock);
+	if(global_dmq_node_data)
+		shm_free(*global_dmq_node_data);
+	if(global_dmq_node_data)
+		shm_free(global_dmq_node_data);
+	return -1;
+}
+
+/**
+ * Destroy the dmq node data
+ */
+void destroy_dmq_node_data(void)
+{
+	LM_DBG("destroying dmq node data\n");
+	dmq_node_data_t *data = get_dmq_node_data();
+        destroy_dmq_node_list(data->list, 1);
+        if(global_dmq_node_data) {
+                *global_dmq_node_data = NULL;
+                shm_free(*global_dmq_node_data);
+                global_dmq_node_data = NULL;
+        }
+        if(global_dmq_node_data_lock) {
+                lock_destroy(global_dmq_node_data_lock);
+                lock_dealloc(global_dmq_node_data_lock);
+                global_dmq_node_data_lock = NULL;
+        }
+}
+
+/**
+ * Free the all nodes, the node data and the pointer
+ */
+void free_dmq_node_data(dmq_node_data_t *data)
+{
+	LM_DBG("freeing dmq node data %p\n", data);
+	if(data == NULL)
+		return;
+
+        destroy_dmq_node_list(data->list, 1);
+        shm_free(data);
+}
+
+
+
+/**
+ * Increases lock counter and returns a pointer to the
+ * current routing data
+ *
+ * @return pointer to the global routing data on success,
+ * NULL on failure
+*/
+dmq_node_data_t *get_dmq_node_data(void)
+{
+	dmq_node_data_t *ret;
+
+	if(!global_dmq_node_data_lock)
+		return NULL;
+
+	lock_get(global_dmq_node_data_lock);
+	if(!global_dmq_node_data || !*global_dmq_node_data) {
+		lock_release(global_dmq_node_data_lock);
+		return NULL;
+	}
+	ret = *global_dmq_node_data;
+	++ret->proc_cnt;
+	lock_release(global_dmq_node_data_lock);
+	// safe reference to "ret" held here
+	LM_DBG("aquired node data %p\n", ret);
+	return ret;
+}
+
+/**
+ * decrements the lock counter of the routing data
+ *
+ * @param data data to be released
+ */
+void release_dmq_node_data(dmq_node_data_t *data)
+{
+	lock_get(global_dmq_node_data_lock);
+	--data->proc_cnt;
+	lock_release(global_dmq_node_data_lock);
+	LM_DBG("released node data %p\n", data);
+}
+
+/**
+ * replace an existing node list in the dmq data, releases its memory
+ *
+ * @param data data to be replaced
+ */
+int dmq_replace_node_data(dmq_node_list_t *newlist)
+{
+	dmq_node_data_t *old_data;
+	dmq_node_data_t *new_data = NULL;
+	int i = 0;
+
+	if(newlist == NULL)
+		return -1;
+
+	if((new_data = shm_malloc(sizeof(dmq_node_data_t))) == NULL) {
+		SHM_MEM_ERROR;
+		return -1;
+	}
+
+	new_data->list = newlist;
+	new_data->proc_cnt = 0;
+	lock_get(global_dmq_node_data_lock);
+	// swap out pointers with lock held
+	old_data = *global_dmq_node_data;
+	*global_dmq_node_data = new_data;
+	// lock still held for proc_cnt
+	while(old_data->proc_cnt > 0) {
+		// release lock while sleeping so other threads can drop reference.
+		// no other thread can be checking the same table as the pointers were
+		// swapped with the lock held
+		lock_release(global_dmq_node_data_lock);
+		LM_ERR("data is still locked after %d seconds\n", i);
+		sleep_us(i * 1000000);
+		i++;
+		lock_get(global_dmq_node_data_lock);
+	}
+	lock_release(global_dmq_node_data_lock);
+	free_dmq_node_data(old_data);
+	LM_DBG("swapped old data %p with new data %p, list %p with %d elements\n",
+			old_data, new_data, newlist, newlist->count);
+
+        return 0;
 }
 
 /**
@@ -100,6 +268,12 @@ int cmp_dmq_node(dmq_node_t *node, dmq_node_t *cmpnode)
 		LM_ERR("cmp_dmq_node - null node received\n");
 		return -1;
 	}
+	LM_DBG("compare host %.*s:%.*s, port %.*s:%.*s and proto %d:%d\n",
+			node->uri.host.len, node->uri.host.s,
+			cmpnode->uri.host.len, cmpnode->uri.host.s,
+			node->uri.port.len, node->uri.port.s,
+			cmpnode->uri.port.len, cmpnode->uri.port.s,
+			node->uri.proto, cmpnode->uri.proto);
 	return STR_EQ(node->uri.host, cmpnode->uri.host)
 		   && STR_EQ(node->uri.port, cmpnode->uri.port)
 		   && (node->uri.proto == cmpnode->uri.proto);
@@ -247,22 +421,32 @@ error:
 /**
  * @brief find dmq node by uri
  */
-dmq_node_t *find_dmq_node_uri(dmq_node_list_t *list, str *uri)
+dmq_node_t *find_dmq_node_uri(str *uri)
 {
 	dmq_node_t *ret, find;
 
+	LM_DBG("trying to find node by URI %.*s\n", uri->len, uri->s);
 	memset(&find, 0, sizeof(find));
 	if(parse_uri(uri->s, uri->len, &find.uri) < 0) {
 		LM_ERR("error parsing uri\n");
 		return NULL;
 	}
-	ret = find_dmq_node(list, &find);
+	ret = find_dmq_node(&find);
 	return ret;
 }
 
-dmq_node_t *find_dmq_node_uri2(str *uri)
-{
-	return find_dmq_node_uri(dmq_node_list, uri);
+/**
+ * @brief destroy dmq node list
+ */
+void destroy_dmq_node_list(dmq_node_list_t *nlist, int shm) {
+	dmq_node_t *cur;
+	cur = nlist->nodes;
+
+	while(cur) {
+		destroy_dmq_node(cur, shm);
+		cur = cur->next;
+	}
+	shm_free(nlist);
 }
 
 /**
@@ -280,31 +464,93 @@ void destroy_dmq_node(dmq_node_t *node, int shm)
 /**
  * @brief find dmq node
  */
-dmq_node_t *find_dmq_node(dmq_node_list_t *list, dmq_node_t *node)
+dmq_node_t *find_dmq_node(dmq_node_t *node)
 {
-	dmq_node_t *cur = list->nodes;
+	dmq_node_t *cur;
+	dmq_node_data_t *ndata;
+
+	ndata = get_dmq_node_data();
+	if(!ndata) {
+		LM_ERR("could not aquire dmq node data\n");
+		return NULL;
+	}
+
+	LM_DBG("trying to find dmq node %p\n", node);
+	cur = ndata->list->nodes;
 	while(cur) {
 		if(cmp_dmq_node(cur, node)) {
+			release_dmq_node_data(ndata);
 			return cur;
 		}
 		cur = cur->next;
 	}
+	release_dmq_node_data(ndata);
 	return NULL;
 }
 
 /**
  * @brief find dmq node ip
  */
-dmq_node_t *find_dmq_node_ip(dmq_node_list_t *list, dmq_node_t *node)
+dmq_node_t *find_dmq_node_ip(dmq_node_t *node)
 {
-	dmq_node_t *cur = list->nodes;
+	dmq_node_t *cur;
+	dmq_node_data_t *ndata;
+
+	ndata = get_dmq_node_data();
+	if(!ndata) {
+		LM_ERR("could not aquire dmq node data\n");
+		return NULL;
+	}
+
+	LM_DBG("trying to find dmq node %p\n by IP", node);
+	cur = ndata->list->nodes;
 	while(cur) {
 		if(cmp_dmq_node_ip(cur, node)) {
+			release_dmq_node_data(ndata);
 			return cur;
 		}
 		cur = cur->next;
 	}
+	release_dmq_node_data(ndata);
 	return NULL;
+}
+
+/**
+ * @brief duplicate dmq node list
+ */
+dmq_node_list_t *shm_dup_node_list(dmq_node_list_t *oldlist)
+{
+	dmq_node_t *cur;
+	dmq_node_list_t *newlist;
+
+	if(oldlist == NULL) {
+		LM_ERR("empty list\n");
+		return NULL;
+	}
+
+	newlist = shm_malloc(sizeof(dmq_node_list_t));
+	if(newlist == NULL) {
+		SHM_MEM_ERROR;
+		return NULL;
+	}
+	memset(newlist, 0, sizeof(dmq_node_list_t));
+	newlist->nodes = shm_dup_node(oldlist->nodes);
+
+	cur = oldlist->nodes->next;
+	while(cur) {
+		newlist->nodes->next = shm_dup_node(cur);
+		if(newlist->nodes->next == NULL) {
+			SHM_MEM_ERROR;
+			destroy_dmq_node_list(newlist, 1);
+			return NULL;
+		}
+		cur = cur->next;
+	}
+	newlist->count = oldlist->count;
+
+	LM_DBG("new node list %p with %d elements duplicated from %p\n",
+			newlist, newlist->count, oldlist);
+	return newlist;
 }
 
 /**
@@ -369,14 +615,24 @@ void pkg_free_node(dmq_node_t *node)
  * - node - the structure with characteristics of the node to be deleted
  * - filter - if 0: delete node always; if 1: delete node if not local
  */
-int dmq_node_del_filter(dmq_node_list_t *list, dmq_node_t *node, int filter)
+int dmq_node_del_filter(dmq_node_t *node, int filter)
 {
 	dmq_node_t *cur, **prev;
-	LM_DBG("trying to acquire dmq_node_list->lock\n");
-	lock_get(&list->lock);
-	LM_DBG("acquired dmq_node_list->lock\n");
-	cur = list->nodes;
-	prev = &list->nodes;
+	dmq_node_list_t *newlist;
+	dmq_node_data_t *ndata;
+
+	ndata = get_dmq_node_data();
+	if(!ndata) {
+		LM_ERR("could not aquire dmq node data\n");
+		return -1;
+	}
+
+	LM_DBG("delete node %p with filter %d\n", node, filter);
+	newlist = shm_dup_node_list(ndata->list);
+	release_dmq_node_data(ndata);
+
+	cur = newlist->nodes;
+	prev = &cur;
 	while(cur) {
 		if(cmp_dmq_node(cur, node)) {
 			if(filter == 0 || cur->local == 0) {
@@ -391,37 +647,41 @@ int dmq_node_del_filter(dmq_node_list_t *list, dmq_node_t *node, int filter)
 				if(need_peer_evt)
 					cur->status = DMQ_NODE_DISABLED;
 				*prev = cur->next;
-				lock_release(&list->lock);
-				LM_DBG("released dmq_node_list->lock\n");
 				if(need_peer_evt)
 					dmq_peer_run_event_route(cur);
 				destroy_dmq_node(cur, 1);
+				newlist->count--;
+				release_dmq_node_data(ndata);
+
+				if(dmq_replace_node_data(newlist) != 0) {
+					LM_ERR("Could not replace dmq node list\n");
+					destroy_dmq_node_list(newlist, 1);
+					return -1;
+				}
 				return 1;
 			}
-			lock_release(&list->lock);
-			LM_DBG("released dmq_node_list->lock\n");
+			destroy_dmq_node_list(newlist, 1);
 			return 1;
 		}
 		prev = &cur->next;
 		cur = cur->next;
 	}
-	lock_release(&list->lock);
-	LM_DBG("released dmq_node_list->lock\n");
+	destroy_dmq_node_list(newlist, 1);
 	return 0;
 }
 
 /**
  * @brief delete dmq node
  */
-int del_dmq_node(dmq_node_list_t *list, dmq_node_t *node)
+int del_dmq_node(dmq_node_t *node)
 {
-	return dmq_node_del_filter(list, node, 0);
+	return dmq_node_del_filter(node, 0);
 }
 
 /**
  * @brief delete dmq node by uri
  */
-int dmq_node_del_by_uri(dmq_node_list_t *list, str *suri)
+int dmq_node_del_by_uri(str *suri)
 {
 	dmq_node_t dnode;
 
@@ -431,15 +691,17 @@ int dmq_node_del_by_uri(dmq_node_list_t *list, str *suri)
 		return -1;
 	}
 
-	return dmq_node_del_filter(list, &dnode, 1);
+	return dmq_node_del_filter(&dnode, 1);
 }
 
 /**
  * @brief add dmq node
  */
-dmq_node_t *add_dmq_node(dmq_node_list_t *list, str *uri, int no_peer_evt)
+dmq_node_t *add_dmq_node(str *uri, int no_peer_evt)
 {
 	dmq_node_t *newnode;
+	dmq_node_list_t *newlist;
+	dmq_node_data_t *ndata;
 
 	newnode = build_dmq_node(uri, 1);
 	if(!newnode) {
@@ -447,14 +709,24 @@ dmq_node_t *add_dmq_node(dmq_node_list_t *list, str *uri, int no_peer_evt)
 		goto error;
 	}
 	LM_DBG("dmq node successfully created\n");
-	LM_DBG("trying to acquire dmq_node_list->lock\n");
-	lock_get(&list->lock);
-	LM_DBG("acquired dmq_node_list->lock\n");
-	newnode->next = list->nodes;
-	list->nodes = newnode;
-	list->count++;
-	lock_release(&list->lock);
-	LM_DBG("released dmq_node_list->lock\n");
+
+	ndata = get_dmq_node_data();
+	if(!ndata) {
+		LM_ERR("could not aquire dmq node data\n");
+		return NULL;
+	}
+
+	newlist = shm_dup_node_list(ndata->list);
+	release_dmq_node_data(ndata);
+
+	newnode->next = newlist->nodes;
+	newlist->nodes = newnode;
+	newlist->count++;
+	if(dmq_replace_node_data(newlist) != 0) {
+		LM_ERR("Could not replace dmq node list\n");
+		destroy_dmq_node_list(newlist, 1);
+		return NULL;
+	}
 	/* Initial status may come from URI (;status=...) or default (active).
 	 * dmq_peer_run_event_route() dedupes via last_peer_evt so the same state
 	 * is never announced twice (e.g. add then notification). */
@@ -468,17 +740,28 @@ error:
 /**
  * @brief update status of existing dmq node
  */
-int update_dmq_node_status(dmq_node_list_t *list, dmq_node_t *node, int status)
+int update_dmq_node_status(dmq_node_t *node, int status)
 {
 	dmq_node_t *cur;
+	dmq_node_list_t *newlist;
+	dmq_node_data_t *ndata;
 	int oldst;
 	int pending_evt = 0;
-	LM_DBG("trying to acquire dmq_node_list->lock\n");
-	lock_get(&list->lock);
-	LM_DBG("acquired dmq_node_list->lock\n");
-	cur = list->nodes;
+
+	ndata = get_dmq_node_data();
+	if(!ndata) {
+		LM_ERR("could not aquire dmq node data\n");
+		return -1;
+	}
+
+	LM_DBG("updating dmq node %p status %d\n", node, status);
+	newlist = shm_dup_node_list(ndata->list);
+	release_dmq_node_data(ndata);
+
+	cur = newlist->nodes;
 	while(cur) {
 		if(cmp_dmq_node(cur, node)) {
+			LM_DBG("doing uptdate on %p\n", cur);
 			oldst = cur->status;
 			cur->status = status;
 			if(!cur->local) {
@@ -492,16 +775,19 @@ int update_dmq_node_status(dmq_node_list_t *list, dmq_node_t *node, int status)
 						&& status == DMQ_NODE_DISABLED)
 					pending_evt = DMQ_NODE_DISABLED;
 			}
-			lock_release(&list->lock);
-			LM_DBG("released dmq_node_list->lock\n");
 			if(pending_evt)
 				dmq_peer_run_event_route(cur);
+
+			if(dmq_replace_node_data(newlist) != 0) {
+				LM_ERR("Could not replace dmq node list\n");
+				destroy_dmq_node_list(newlist, 1);
+				return -1;
+			}
 			return 1;
 		}
 		cur = cur->next;
 	}
-	lock_release(&list->lock);
-	LM_DBG("released dmq_node_list->lock\n");
+	destroy_dmq_node_list(newlist, 1);
 	return 0;
 }
 
@@ -509,14 +795,27 @@ int update_dmq_node_status(dmq_node_list_t *list, dmq_node_t *node, int status)
  * @brief update status of existing dmq node, when 408 timeout received
  */
 int update_dmq_node_status_on_timeout(
-		dmq_node_list_t *list, dmq_node_t *node, int fail_count_status)
+		dmq_node_t *node, int fail_count_status)
 {
 	dmq_node_t *cur;
+	dmq_node_list_t *newlist;
+	dmq_node_data_t *ndata;
 	int pending_evt = 0;
-	lock_get(&list->lock);
-	cur = list->nodes;
+
+	ndata = get_dmq_node_data();
+	if(!ndata) {
+		LM_ERR("could not aquire dmq node data\n");
+		return -1;
+	}
+
+	LM_DBG("updating dmq node %p status %d\n", node, fail_count_status);
+	newlist = shm_dup_node_list(ndata->list);
+	release_dmq_node_data(ndata);
+
+	cur = newlist->nodes;
 	while(cur) {
 		if(cmp_dmq_node(cur, node)) {
+			LM_DBG("doing uptdate on %p\n", cur);
 			/* if node has specific status */
 			if(cur->status & fail_count_status) {
 				/* update fail_count*/
@@ -556,14 +855,20 @@ int update_dmq_node_status_on_timeout(
 						pending_evt = DMQ_NODE_NOT_ACTIVE;
 				}
 			}
-			lock_release(&list->lock);
+
 			if(pending_evt)
 				dmq_peer_run_event_route(cur);
+
+			if(dmq_replace_node_data(newlist) != 0) {
+				LM_ERR("Could not replace dmq node list\n");
+				destroy_dmq_node_list(newlist, 1);
+				return -1;
+			}
 			return 1;
 		}
 		cur = cur->next;
 	}
-	lock_release(&list->lock);
+	destroy_dmq_node_list(newlist, 1);
 	return 0;
 }
 
@@ -614,23 +919,26 @@ int build_node_str(dmq_node_t *node, char *buf, int buflen)
 /**
  * @brief reset fail counter
  */
-int reset_dmq_node_fail_count(dmq_node_list_t *list, dmq_node_t *node)
+int reset_dmq_node_fail_count(dmq_node_t *node)
 {
 	dmq_node_t *cur;
-	LM_DBG("trying to acquire dmq_node_list->lock\n");
-	lock_get(&list->lock);
-	LM_DBG("acquired dmq_node_list->lock\n");
-	cur = list->nodes;
+	dmq_node_data_t *ndata;
+
+	ndata = get_dmq_node_data();
+	if(!ndata) {
+		LM_ERR("could not aquire dmq node data\n");
+		return -1;
+	}
+
+	cur = ndata->list->nodes;
 	while(cur) {
 		if(cmp_dmq_node(cur, node)) {
 			cur->fail_count = 0;
-			lock_release(&list->lock);
-			LM_DBG("released dmq_node_list->lock\n");
+			release_dmq_node_data(ndata);
 			return 1;
 		}
 		cur = cur->next;
 	}
-	lock_release(&list->lock);
-	LM_DBG("released dmq_node_list->lock\n");
+	release_dmq_node_data(ndata);
 	return 0;
 }

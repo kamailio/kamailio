@@ -89,8 +89,6 @@ sl_api_t _dmq_slb = {0};
 str dmq_request_method = str_init("KDMQ");
 dmq_worker_t *dmq_workers = NULL;
 dmq_peer_list_t *dmq_peer_list = 0;
-/* the list of dmq servers */
-dmq_node_list_t *dmq_node_list = NULL;
 /* dmq module is a peer itself for receiving notifications regarding nodes */
 dmq_peer_t *dmq_notification_peer = NULL;
 /* add notification servers */
@@ -232,10 +230,9 @@ static int mod_init(void)
 		return -1;
 	}
 
-	/* load the dmq node list - the list containing the dmq servers */
-	dmq_node_list = init_dmq_node_list();
-	if(dmq_node_list == NULL) {
-		LM_ERR("cannot initialize node list\n");
+	/* initialize the dmq node data - the list containing the dmq servers */
+	if(init_dmq_node_data() != 0) {
+		LM_ERR("cannot initialize node data\n");
 		return -1;
 	}
 
@@ -387,6 +384,7 @@ static void destroy(void)
 	if(dmq_init_callback_done) {
 		shm_free(dmq_init_callback_done);
 	}
+	destroy_dmq_node_data();
 }
 
 static int dmq_add_notification_address(modparam_t type, void *val)
@@ -435,7 +433,15 @@ static int dmq_add_notification_address(modparam_t type, void *val)
 static void dmq_rpc_list_nodes(rpc_t *rpc, void *c)
 {
 	void *h;
-	dmq_node_t *cur = dmq_node_list->nodes;
+	dmq_node_t *cur;
+	dmq_node_data_t *ndata;
+
+	ndata = get_dmq_node_data();
+	if(!ndata) {
+		LM_ERR("could not aquire dmq node data\n");
+		return;
+	}
+	cur = ndata->list->nodes;
 	char ip[IP6_MAX_STR_SIZE + 1];
 
 	while(cur) {
@@ -452,6 +458,7 @@ static void dmq_rpc_list_nodes(rpc_t *rpc, void *c)
 			goto error;
 		cur = cur->next;
 	}
+	release_dmq_node_data(ndata);
 	return;
 error:
 	LM_ERR("Failed to add item to RPC response\n");
@@ -469,7 +476,7 @@ void rpc_dmq_remove(rpc_t *rpc, void *ctx)
 		rpc->fault(ctx, 500, "Invalid Parameters");
 		return;
 	}
-	if(dmq_node_del_by_uri(dmq_node_list, &taddr) < 0) {
+	if(dmq_node_del_by_uri(&taddr) < 0) {
 		rpc->fault(ctx, 500, "Failure");
 		return;
 	}
@@ -487,11 +494,11 @@ void rpc_dmq_add(rpc_t *rpc, void *ctx)
 		rpc->fault(ctx, 500, "Invalid Parameters");
 		return;
 	}
-	if(find_dmq_node_uri(dmq_node_list, &taddr)) {
+	if(find_dmq_node_uri(&taddr)) {
 		rpc->fault(ctx, 500, "Node is already added");
 		return;
 	}
-	if(add_dmq_node(dmq_node_list, &taddr, 0) == NULL) {
+	if(add_dmq_node(&taddr, 0) == NULL) {
 		rpc->fault(ctx, 500, "Failure");
 		return;
 	}
@@ -517,8 +524,7 @@ void rpc_dmq_change_status(rpc_t *rpc, void *ctx)
 				ctx, 500, "Invalid Status - use: active, not_active, disabled");
 		return;
 	}
-	lock_get(&dmq_node_list->lock);
-	node = find_dmq_node_uri(dmq_node_list, &taddr);
+	node = find_dmq_node_uri(&taddr);
 	if(node == NULL) {
 		rpc->fault(ctx, 500, "Node Not Found");
 	} else if(node->local) {
@@ -530,7 +536,6 @@ void rpc_dmq_change_status(rpc_t *rpc, void *ctx)
 		node->status = status;
 		rpc->rpl_printf(ctx, "Ok. DMQ node status changed.");
 	}
-	lock_release(&dmq_node_list->lock);
 }
 
 static const char *rpc_dmq_change_status_doc[3] = {
@@ -615,7 +620,7 @@ static sr_kemi_t sr_kemi_dmq_exports[] = {
  * Run peer event route from @a node->status (DMQ_NODE_ACTIVE -> dmq:peer-up,
  * DMQ_NODE_NOT_ACTIVE -> dmq:peer-down, DMQ_NODE_DISABLED -> dmq:peer-disabled).
  * Callers must set node->status to the intended announcement before calling
- * (e.g. under dmq_node_list lock, or after applying a transition).
+ * (e.g. under dmq_node_data lock, or after applying a transition).
  * Duplicate for the same status are suppressed using last_peer_evt.
  */
 void dmq_peer_run_event_route(dmq_node_t *node)

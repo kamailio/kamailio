@@ -24,6 +24,7 @@
 
 #include "dmq_funcs.h"
 #include "notification_peer.h"
+#include "dmqnode.h"
 #include "../../core/dset.h"
 #include "../../core/resolve.h"
 #include "../../core/forward.h"
@@ -144,14 +145,18 @@ int build_uri_str(str *username, struct sip_uri *uri, str *from)
 int is_from_remote_node(sip_msg_t *msg)
 {
 	ip_addr_t *ip;
+	dmq_node_data_t *ndata;
 	dmq_node_t *node;
 	int result = -1;
 
 	ip = &msg->rcv.src_ip;
-	LM_DBG("trying to acquire dmq_node_list->lock\n");
-	lock_get(&dmq_node_list->lock);
-	LM_DBG("acquired dmq_node_list->lock\n");
-	node = dmq_node_list->nodes;
+	LM_DBG("check if request comes from another node\n");
+	ndata = get_dmq_node_data();
+	if(!ndata) {
+		LM_ERR("could not aquire dmq node data\n");
+		return -1;
+	}
+	node = ndata->list->nodes;
 
 	while(node) {
 		if(!node->local && ip_addr_cmp(ip, &node->ip_address)) {
@@ -161,8 +166,7 @@ int is_from_remote_node(sip_msg_t *msg)
 		node = node->next;
 	}
 done:
-	lock_release(&dmq_node_list->lock);
-	LM_DBG("released dmq_node_list->lock\n");
+	release_dmq_node_data(ndata);
 	return result;
 }
 
@@ -178,11 +182,15 @@ int bcast_dmq_message1(dmq_peer_t *peer, str *body, dmq_node_t *except,
 		dmq_resp_cback_t *resp_cback, int max_forwards, str *content_type,
 		int incl_inactive)
 {
+	dmq_node_data_t *ndata;
 	dmq_node_t *node;
-	LM_DBG("trying to acquire dmq_node_list->lock\n");
-	lock_get(&dmq_node_list->lock);
-	LM_DBG("acquired dmq_node_list->lock\n");
-	node = dmq_node_list->nodes;
+	LM_DBG("broadcast dmq message\n");
+	ndata = get_dmq_node_data();
+	if(!ndata) {
+		LM_ERR("could not aquire dmq node data\n");
+		return -1;
+	}
+	node = ndata->list->nodes;
 	while(node) {
 		/* we do not send the message to the following:
 		 *   - the except node
@@ -199,17 +207,13 @@ int bcast_dmq_message1(dmq_peer_t *peer, str *body, dmq_node_t *except,
 				   peer, body, node, resp_cback, max_forwards, content_type)
 				< 0) {
 			LM_ERR("error sending dmq message\n");
-			goto error;
+			release_dmq_node_data(ndata);
+			return -1;
 		}
 		node = node->next;
 	}
-	lock_release(&dmq_node_list->lock);
-	LM_DBG("released dmq_node_list->lock\n");
+	release_dmq_node_data(ndata);
 	return 0;
-error:
-	lock_release(&dmq_node_list->lock);
-	LM_DBG("released dmq_node_list->lock\n");
-	return -1;
 }
 
 int bcast_dmq_message(dmq_peer_t *peer, str *body, dmq_node_t *except,
@@ -343,7 +347,7 @@ int ki_dmq_send_message(
 			goto error;
 		}
 	}
-	dmq_node_t *to_dmq_node = find_dmq_node_uri(dmq_node_list, to_str);
+	dmq_node_t *to_dmq_node = find_dmq_node_uri(to_str);
 	if(!to_dmq_node) {
 		LM_ERR("cannot find dmq_node: %.*s\n", to_str->len, to_str->s);
 		goto error;
@@ -456,6 +460,7 @@ int cfg_dmq_bcast_message(
  */
 int ki_dmq_t_replicate_mode(struct sip_msg *msg, int mode)
 {
+	dmq_node_data_t *ndata;
 	dmq_node_t *node;
 	struct socket_info *sock;
 	int first = 1;
@@ -468,15 +473,18 @@ int ki_dmq_t_replicate_mode(struct sip_msg *msg, int mode)
 		return -1;
 	}
 
+	LM_DBG("replicating SIP message with dmq\n");
 	/* TODO - backup/restore original send socket */
 	sock = lookup_local_socket(&dmq_server_socket);
 	if(sock) {
 		set_force_socket(msg, sock);
 	}
-	LM_DBG("trying to acquire dmq_node_list->lock\n");
-	lock_get(&dmq_node_list->lock);
-	LM_DBG("acquired dmq_node_list->lock\n");
-	node = dmq_node_list->nodes;
+	ndata = get_dmq_node_data();
+	if(!ndata) {
+		LM_ERR("could not aquire dmq node data\n");
+		return -1;
+	}
+	node = ndata->list->nodes;
 	while(node) {
 		/* we do not send the message to the following:
 		 *   - ourself
@@ -506,12 +514,10 @@ int ki_dmq_t_replicate_mode(struct sip_msg *msg, int mode)
 
 		node = node->next;
 	}
-	lock_release(&dmq_node_list->lock);
-	LM_DBG("released dmq_node_list->lock\n");
+	release_dmq_node_data(ndata);
 	return 0;
 error:
-	lock_release(&dmq_node_list->lock);
-	LM_DBG("released dmq_node_list->lock\n");
+	release_dmq_node_data(ndata);
 	return -1;
 }
 
@@ -552,12 +558,18 @@ int cfg_dmq_is_from_node(struct sip_msg *msg, char *p1, char *p2)
  */
 void ping_servers(unsigned int ticks, void *param)
 {
+	dmq_node_data_t *ndata;
+	dmq_node_t *node;
 	str *body;
 	int ret;
 	LM_DBG("ping_servers\n");
-
-	if(!dmq_node_list->nodes
-			|| (dmq_node_list->nodes->local && !dmq_node_list->nodes->next)) {
+	ndata = get_dmq_node_data();
+	if(!ndata) {
+		LM_ERR("could not aquire dmq node data\n");
+		return;
+	}
+	node = ndata->list->nodes;
+	if(!node || (node->local && !node->next)) {
 		LM_DBG("node list is empty - attempt to rebuild from notification "
 			   "address\n");
 		*dmq_init_callback_done = 0;
@@ -566,15 +578,17 @@ void ping_servers(unsigned int ticks, void *param)
 					add_server_and_notify(dmq_notification_address_list);
 			if(!dmq_notification_node) {
 				LM_ERR("cannot retrieve initial nodelist, first list "
-					   "entry%.*s\n",
+					   "entry %.*s\n",
 						STR_FMT(&dmq_notification_address_list->s));
 			}
 		} else {
 			LM_ERR("no notification address");
 		}
+		release_dmq_node_data(ndata);
 		return;
 	}
 
+	release_dmq_node_data(ndata);
 	body = build_notification_body();
 	if(!body) {
 		LM_ERR("could not build notification body\n");

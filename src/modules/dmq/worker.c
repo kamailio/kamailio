@@ -74,7 +74,7 @@ void worker_loop(int id)
 				if(parse_from_header(current_job->msg) < 0) {
 					LM_ERR("bad sip message or missing From hdr\n");
 				} else {
-					dmq_node = find_dmq_node_uri(dmq_node_list,
+					dmq_node = find_dmq_node_uri(
 							&((struct to_body *)current_job->msg->from->parsed)
 									 ->uri);
 				}

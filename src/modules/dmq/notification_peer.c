@@ -57,7 +57,7 @@ int add_notification_peer()
 		goto error;
 	}
 	/* add itself to the node list */
-	dmq_self_node = add_dmq_node(dmq_node_list, &dmq_server_address, 1);
+	dmq_self_node = add_dmq_node(&dmq_server_address, 1);
 	if(!dmq_self_node) {
 		LM_ERR("error adding self node\n");
 		goto error;
@@ -310,9 +310,8 @@ dmq_node_t *add_server_and_notify(str_list_t *server_list)
 		while(server_list != NULL) {
 			LM_DBG("adding notification node %.*s\n", server_list->s.len,
 					server_list->s.s);
-			if(!find_dmq_node_uri(
-					   dmq_node_list, &server_list->s)) // check for duplicates
-				pfirst = add_dmq_node(dmq_node_list, &server_list->s, 0);
+			if(!find_dmq_node_uri(&server_list->s)) // check for duplicates
+				pfirst = add_dmq_node(&server_list->s, 0);
 			server_list = server_list->next;
 		}
 	} else {
@@ -333,12 +332,12 @@ dmq_node_t *add_server_and_notify(str_list_t *server_list)
 		pfirst = NULL;
 		host_cnt =
 				get_dmq_host_list(puri_list, MAXDMQHOSTS, &puri->host, puri, 1);
+		LM_DBG("got list with %d hosts\n", host_cnt);
 		for(index = 0; index < host_cnt; index++) {
 			pstr->s = puri_list[index];
 			pstr->len = strlen(puri_list[index]);
-			if(!find_dmq_node_uri(
-					   dmq_node_list, pstr)) { // check for duplicates
-				pnode = add_dmq_node(dmq_node_list, pstr, 0);
+			if(!find_dmq_node_uri(pstr)) { // check for duplicates
+				pnode = add_dmq_node(pstr, 0);
 				if(pnode && !pfirst) {
 					pfirst = pnode;
 				}
@@ -375,7 +374,7 @@ dmq_node_t *add_server_and_notify(str_list_t *server_list)
  * 	sip:host2:port2;param2=value2
  * 	...
  */
-int extract_node_list(dmq_node_list_t *update_list, struct sip_msg *msg)
+int extract_node_list(struct sip_msg *msg)
 {
 	int content_length, total_nodes = 0;
 	str body;
@@ -387,13 +386,14 @@ int extract_node_list(dmq_node_list_t *update_list, struct sip_msg *msg)
 	dmq_node_t *peer_upv[DMQ_EXTRACT_PEER_EVT_MAX];
 	dmq_node_t *peer_downv[DMQ_EXTRACT_PEER_EVT_MAX];
 	dmq_node_t *peer_disabledv[DMQ_EXTRACT_PEER_EVT_MAX];
+	dmq_node_list_t *newlist;
 	int peer_upc = 0;
 	int peer_up_dropped = 0;
 	int peer_downc = 0;
 	int peer_down_dropped = 0;
 	int peer_disabledc = 0;
 	int peer_disabled_dropped = 0;
-	int pi;
+	int pi, changed = 0;
 
 	if(!msg->content_length
 			&& (parse_headers(msg, HDR_CONTENTLENGTH_F, 0) < 0
@@ -413,10 +413,13 @@ int extract_node_list(dmq_node_list_t *update_list, struct sip_msg *msg)
 	tmp = body.s;
 	end = body.s + body.len;
 
-	/* acquire big list lock */
-	LM_DBG("trying to acquire dmq_node_list->lock\n");
-	lock_get(&update_list->lock);
-	LM_DBG("acquired dmq_node_list->lock\n");
+	newlist = shm_malloc(sizeof(dmq_node_list_t));
+	if(newlist == NULL) {
+		SHM_MEM_ERROR;
+		return -1;
+	}
+	memset(newlist, 0, sizeof(dmq_node_list_t));
+
 	while(tmp < end) {
 		match = q_memchr(tmp, '\n', end - tmp);
 		if(match) {
@@ -436,11 +439,12 @@ int extract_node_list(dmq_node_list_t *update_list, struct sip_msg *msg)
 			LM_ERR("error building dmq node\n");
 			goto error;
 		}
-		ret = find_dmq_node(update_list, find);
+		ret = find_dmq_node(find);
 
 		if(!ret) {
-			LM_INFO("dmq node not found by name,try again with IP address\n");
-			ret = find_dmq_node_ip(update_list, find);
+			LM_INFO("dmq node not found by name %.*s, trying again with IP address\n",
+					tmp_uri.len, tmp_uri.s);
+			ret = find_dmq_node_ip(find);
 		}
 
 		if(!ret) {
@@ -450,10 +454,11 @@ int extract_node_list(dmq_node_list_t *update_list, struct sip_msg *msg)
 				LM_ERR("error creating new dmq node\n");
 				goto error;
 			}
-			cur->next = update_list->nodes;
-			update_list->nodes = cur;
-			update_list->count++;
+			cur->next = newlist->nodes;
+			newlist->nodes = cur;
+			newlist->count++;
 			total_nodes++;
+			changed = 1;
 			if(!cur->local && cur->status == DMQ_NODE_ACTIVE) {
 				if(peer_upc < DMQ_EXTRACT_PEER_EVT_MAX)
 					peer_upv[peer_upc++] = cur;
@@ -497,9 +502,6 @@ int extract_node_list(dmq_node_list_t *update_list, struct sip_msg *msg)
 		destroy_dmq_node(find, 0);
 	}
 
-	/* release big list lock */
-	lock_release(&update_list->lock);
-	LM_DBG("released dmq_node_list->lock\n");
 	for(pi = 0; pi < peer_upc; pi++)
 		dmq_peer_run_event_route(peer_upv[pi]);
 	for(pi = 0; pi < peer_downc; pi++)
@@ -515,10 +517,18 @@ int extract_node_list(dmq_node_list_t *update_list, struct sip_msg *msg)
 	if(peer_disabled_dropped > 0)
 		LM_WARN("dmq extract: %d peers skipped peer-disabled (max %d)\n",
 				peer_disabled_dropped, DMQ_EXTRACT_PEER_EVT_MAX);
+
+	if (changed == 1) {
+		if(dmq_replace_node_data(newlist) != 0) {
+			LM_ERR("Could not replace dmq node list\n");
+			destroy_dmq_node_list(newlist, 1);
+			return -1;
+		}
+	}
+
 	return total_nodes;
 error:
-	lock_release(&update_list->lock);
-	LM_DBG("released dmq_node_list->lock\n");
+	destroy_dmq_node_list(newlist, 1);
 	return -1;
 }
 
@@ -565,7 +575,7 @@ int dmq_notification_callback_f(
 			maxforwards--;
 		}
 	}
-	nodes_recv = extract_node_list(dmq_node_list, msg);
+	nodes_recv = extract_node_list(msg);
 	LM_DBG("received %d new or changed nodes\n", nodes_recv);
 	response_body = build_notification_body();
 	if(response_body == NULL) {
@@ -608,6 +618,8 @@ str *build_notification_body()
 	/* the current length of the body */
 	int clen = 0;
 	dmq_node_t *cur_node = NULL;
+	dmq_node_data_t *ndata;
+
 	str *body;
 	body = pkg_malloc(sizeof(str));
 	if(body == NULL) {
@@ -624,10 +636,14 @@ str *build_notification_body()
 		return NULL;
 	}
 	/* we add each server to the body - each on a different line */
-	LM_DBG("trying to acquire dmq_node_list->lock\n");
-	lock_get(&dmq_node_list->lock);
-	LM_DBG("acquired dmq_node_list->lock\n");
-	cur_node = dmq_node_list->nodes;
+	ndata = get_dmq_node_data();
+	if(!ndata) {
+		LM_ERR("could not aquire dmq node data\n");
+		return NULL;
+	}
+
+	LM_DBG("building notification body\n");
+	cur_node = ndata->list->nodes;
 	while(cur_node) {
 		if(cur_node->local || cur_node->status == DMQ_NODE_ACTIVE) {
 			LM_DBG("body_len = %d - clen = %d\n", body->len, clen);
@@ -644,13 +660,11 @@ str *build_notification_body()
 		}
 		cur_node = cur_node->next;
 	}
-	lock_release(&dmq_node_list->lock);
-	LM_DBG("released dmq_node_list->lock\n");
+	release_dmq_node_data(ndata);
 	body->len = clen;
 	return body;
 error:
-	lock_release(&dmq_node_list->lock);
-	LM_DBG("released dmq_node_list->lock\n");
+	release_dmq_node_data(ndata);
 	pkg_free(body->s);
 	pkg_free(body);
 	return NULL;
@@ -689,12 +703,12 @@ int notification_resp_callback_f(
 	if(code == 200) {
 		if(dmq_fail_count_enabled) {
 			/* reset node fail counter */
-			reset_dmq_node_fail_count(dmq_node_list, node);
+			reset_dmq_node_fail_count(node);
 		}
 
 		/* be sure that the node that answered is in active state */
-		update_dmq_node_status(dmq_node_list, node, DMQ_NODE_ACTIVE);
-		nodes_recv = extract_node_list(dmq_node_list, msg);
+		update_dmq_node_status(node, DMQ_NODE_ACTIVE);
+		nodes_recv = extract_node_list(msg);
 		LM_DBG("received %d new or changed nodes\n", nodes_recv);
 		if(dmq_init_callback_done && !*dmq_init_callback_done) {
 			*dmq_init_callback_done = 1;
@@ -719,7 +733,7 @@ int notification_resp_callback_f(
 
 		if(dmq_fail_count_enabled) {
 			/* alwaws increment fail_count here and possibly update state */
-			update_dmq_node_status_on_timeout(dmq_node_list, node,
+			update_dmq_node_status_on_timeout(node,
 					(DMQ_NODE_ACTIVE | DMQ_NODE_NOT_ACTIVE
 							| DMQ_NODE_DISABLED));
 			return 0;
@@ -731,8 +745,7 @@ int notification_resp_callback_f(
 			if(STR_EQ(node->orig_uri, slp->s)) {
 				LM_ERR("not deleting notification peer [%.*s]\n",
 						STR_FMT(&slp->s));
-				update_dmq_node_status(
-						dmq_node_list, node, DMQ_NODE_NOT_ACTIVE);
+				update_dmq_node_status(node, DMQ_NODE_NOT_ACTIVE);
 				return 0;
 			}
 			slp = slp->next;
@@ -742,10 +755,10 @@ int notification_resp_callback_f(
 		 * otherwise, let fail_count reach threshold before update status */
 		if(!dmq_remove_inactive) {
 			/* put the node in not_active state */
-			update_dmq_node_status(dmq_node_list, node, DMQ_NODE_NOT_ACTIVE);
+			update_dmq_node_status(node, DMQ_NODE_NOT_ACTIVE);
 		} else {
 			/* put the node in disabled state and wait for the next ping before deleting it */
-			update_dmq_node_status(dmq_node_list, node, DMQ_NODE_DISABLED);
+			update_dmq_node_status(node, DMQ_NODE_DISABLED);
 		}
 	}
 	return 0;
@@ -771,8 +784,7 @@ int default_resp_callback_f(
 		if(dmq_fail_count_enabled) {
 			/* increment fail_count here and possibly update state, if node in active state */
 			/* this will prevent other modules that use DMQ to affect node state past the not_active state */
-			update_dmq_node_status_on_timeout(
-					dmq_node_list, node, DMQ_NODE_ACTIVE);
+			update_dmq_node_status_on_timeout(node, DMQ_NODE_ACTIVE);
 		}
 	}
 
