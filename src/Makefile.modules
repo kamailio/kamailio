@@ -259,13 +259,18 @@ $(share_prefix)/$(share_dir):
 ifneq (,$(wildcard doc/Makefile))
 #doc/Makefile present => we can generate README
 
-README: doc/*.xml ../../../doc/docbook/entities.xml
-	$(MAKE) -C doc $(MOD_NAME).txt
-	mv doc/$(MOD_NAME).txt $@
+.PHONY: README
+README: README.md
+
+README.md: doc/*.xml ../../../doc/docbook/entities.xml \
+		../../../doc/docbook/readme.md.xsl ../../../doc/docbook/readme.md.lua
+	$(MAKE) -C doc $(MOD_NAME).md
+	mv doc/$(MOD_NAME).md $@
 
 else
 # do nothing
 
+.PHONY: README
 README:
 endif
 
