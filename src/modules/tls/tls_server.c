@@ -2354,6 +2354,8 @@ int tls_run_event_routes(struct tcp_connection *c)
 					   &sr_tls_event_callback, &evname)
 					< 0) {
 				LM_ERR("error running event route kemi callback\n");
+				tls_set_pv_con(0);
+				set_route_type(backup_rt);
 				return -1;
 			}
 		}

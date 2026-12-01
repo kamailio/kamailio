@@ -141,8 +141,11 @@ struct tcp_connection *get_cur_connection(struct sip_msg *msg)
 {
 	struct tcp_connection *c;
 
-	if(_tls_pv_con != 0)
+	if(_tls_pv_con != 0) {
+		/* callers release the ref with tcpconn_chld_put() */
+		tcpconn_ref(_tls_pv_con);
 		return _tls_pv_con;
+	}
 
 	if(msg->rcv.proto != PROTO_TLS && msg->rcv.proto != PROTO_WSS) {
 		ERR("Transport protocol is not TLS (bug in config)\n");
