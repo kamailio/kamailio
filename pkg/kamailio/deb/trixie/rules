@@ -18,7 +18,6 @@ ifneq (,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
 endif
 
 export RADCLI=1
-export WOLFSSL_INTERNAL=no
 # tlsa
 export KTLS_INCLUDE_TLSA=yes
 export LIBSSL_STATIC_SRCLIB=yes
