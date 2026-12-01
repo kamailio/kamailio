@@ -64,7 +64,10 @@ void auth_server_stateless_sm_process(
 
 void Send_ASA(cdp_session_t *s, AAAMessage *msg);
 
-void Send_STR(cdp_session_t *s, AAAMessage *msg);
-void Send_ASR(cdp_session_t *s, AAAMessage *msg);
+AAAMessage *Create_STR(cdp_session_t *s, AAAMessage *msg);
+AAAMessage *Create_ASR(cdp_session_t *s, AAAMessage *msg);
+
+void auth_hold_requests(void);
+void auth_release_requests(void);
 
 #endif
