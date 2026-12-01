@@ -38,6 +38,7 @@
 #include "../../core/timer.h"
 #include "../../core/globals.h"
 #include "../../core/tcp_conn.h"
+#include "../../core/tcp_conn_api.h"
 #include "../../core/tcp_int_send.h"
 #include "../../core/tcp_reactor.h" /* tcp_reactor_dispatch_tls_event() - mode 2 */
 #include "../../core/tcp_read.h"
@@ -2303,6 +2304,9 @@ void tls_lookup_event_routes(void)
 		_tls_evrt_connection_out = -1; /* disable */
 	if(_tls_evrt_connection_out != -1)
 		forward_set_send_info(1);
+	if(ksr_tcp_main_threads == 2 && _tls_evrt_connection_out != -1)
+		LM_WARN("tcp_main_threads=2: tls:connection-out runs in a worker"
+				" after the first send; drop() closes the connection\n");
 }
 
 /**
@@ -2350,7 +2354,7 @@ int tls_run_event_routes(struct tcp_connection *c)
 	init_run_actions_ctx(&ctx);
 	tls_set_pv_con(c);
 	if(_tls_evrt_connection_out >= 0) {
-		run_top_route(event_rt.rlist[_tls_evrt_connection_out], fmsg, 0);
+		run_top_route(event_rt.rlist[_tls_evrt_connection_out], fmsg, &ctx);
 	} else {
 		keng = sr_kemi_eng_get();
 		if(keng != NULL) {
@@ -2364,10 +2368,13 @@ int tls_run_event_routes(struct tcp_connection *c)
 			}
 		}
 	}
-	/* drop() executed in the event route - set nosend flag
-	 * mode 2: the route runs in a worker; c->flags belongs to the io_wait thread */
-	if(unlikely(ctx.run_flags & DROP_R_F) && ksr_tcp_main_threads != 2) {
-		c->flags |= F_CONN_NOSEND;
+	/* drop(): close c; the route runs after the connect, so the first
+	 * message can be out. Modes 0/1: also stop a send still to start */
+	if(unlikely(ctx.run_flags & DROP_R_F)) {
+		if(ksr_tcp_main_threads != 2)
+			c->flags |= F_CONN_NOSEND;
+		if(!is_tcp_main())
+			tcpconn_ctrl(c->id, TCPCONN_CTRL_CLOSE, 0);
 	}
 	tls_set_pv_con(0);
 	set_route_type(backup_rt);

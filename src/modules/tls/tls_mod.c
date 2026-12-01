@@ -585,6 +585,9 @@ static int mod_init(void)
 #endif
 	if(sr_tls_event_callback.s == NULL || sr_tls_event_callback.len <= 0) {
 		tls_lookup_event_routes();
+	} else if(ksr_tcp_main_threads == 2) {
+		LM_WARN("tcp_main_threads=2: tls:connection-out runs in a worker"
+				" after the first send; drop() closes the connection\n");
 	}
 	/*
 	 * register the need to be called post-fork of all children
