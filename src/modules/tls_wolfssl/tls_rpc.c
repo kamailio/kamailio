@@ -42,9 +42,13 @@
 #include "tls_rpc.h"
 #include "tls_cfg.h"
 
+#include <pthread.h>
+
 static const char *tls_reload_doc[2] = {"Reload TLS configuration file", 0};
 
-static int tls_reload_do(str *config_file, char *errmsg, int errmsg_size)
+static pthread_mutex_t tls_reload_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static int tls_reload_cfg(str *config_file, char *errmsg, int errmsg_size)
 {
 	tls_domains_cfg_t *cfg = NULL;
 
@@ -76,19 +80,34 @@ static int tls_reload_do(str *config_file, char *errmsg, int errmsg_size)
 
 	DBG("TLS configuration successfully loaded");
 
+	/* load the PKCS#11 keys before publishing the new cfg */
+	if(tls_load_pkcs11_keys(cfg, &srv_defaults, &cli_defaults) < 0) {
+		snprintf(errmsg, errmsg_size,
+				"PKCS#11 key load failed, TLS configuration kept"
+				" (consult server log)");
+		tls_free_cfg(cfg);
+		return -1;
+	}
+
 	lock_get(tls_domains_cfg_lock);
 	cfg->next = (*tls_domains_cfg);
 	*tls_domains_cfg = cfg;
 	lock_release(tls_domains_cfg_lock);
 
-	if(tls_load_pkcs11_keys(*tls_domains_cfg, &srv_defaults, &cli_defaults)
-			< 0) {
-		LM_ERR("failed to load PKCS#11 keys in child process(es)\n");
-		return -1;
-	}
-
 	LM_INFO("TLS configuration reloaded\n");
 	return 0;
+}
+
+/* mode 2: pool threads run reloads; serialize them for the config parser
+ * statics */
+static int tls_reload_do(str *config_file, char *errmsg, int errmsg_size)
+{
+	int ret;
+
+	pthread_mutex_lock(&tls_reload_mutex);
+	ret = tls_reload_cfg(config_file, errmsg, errmsg_size);
+	pthread_mutex_unlock(&tls_reload_mutex);
+	return ret;
 }
 
 typedef struct tls_reload_task
