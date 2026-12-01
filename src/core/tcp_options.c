@@ -24,6 +24,7 @@
 #include "tcp_options.h"
 #include "dprint.h"
 #include "globals.h"
+#include "receive.h" /* KSR_EVRT_RECEIVED_* */
 #include "timer_ticks.h"
 #include "cfg/cfg.h"
 #include "tcp_init.h" /* DEFAULT* */
@@ -347,6 +348,10 @@ int tcp_options_check()
 				ksr_tcp_reactor_threads);
 		return -1;
 	}
+	/* the received route grows the message in place up to BUF_SIZE: read
+	 * tcp messages into the BUF_SIZE clone buffer */
+	if(ksr_evrt_received_mode & KSR_EVRT_RECEIVED_MESSAGE)
+		tcp_set_clone_rcvbuf(1);
 
 #ifdef TCP_ASYNC
 	/* mode 2 connects on the single io_wait thread: a blocking connect()

@@ -1542,7 +1542,7 @@ static int tcp_read_hep3(struct tcp_connection *c, rd_conn_flags_t *read_flags)
 	if(bytes <= 0) {
 		if(likely(r->parsed >= r->pos)) {
 			LM_DBG("no new bytes to read, but still unparsed content\n");
-			return 0;
+			return bytes;
 		}
 	}
 
@@ -1550,14 +1550,22 @@ static int tcp_read_hep3(struct tcp_connection *c, rd_conn_flags_t *read_flags)
 
 	p = r->parsed;
 
+	/* hep3 starts a message: skip the check inside a sip message */
+	if(p != r->start)
+		goto skip;
+
 	/* Process first six bytes (HEP3 + 2 bytes the size)*/
 	if(size < 6) {
 		LM_DBG("not enough bytes to parse (%u)\n", size);
+		/* a partial hep3 header: wait for the rest before the sip parser */
+		if(size > 0 && memcmp(p, "HEP3", (size < 4) ? size : 4) == 0)
+			r->flags |= F_TCP_REQ_HEP3;
 		goto skip;
 	}
 
 	if(p[0] != 'H' || p[1] != 'E' || p[2] != 'P' || p[3] != '3') {
 		/* not hep3 */
+		r->flags &= ~F_TCP_REQ_HEP3;
 		LM_DBG("not HEP3 packet header (%u): %c %c %c %c / %x %x %x %x\n", size,
 				p[0], p[1], p[2], p[3], p[0], p[1], p[2], p[3]);
 		goto skip;
@@ -1596,7 +1604,10 @@ skip:
 static int hep3_process_msg(char *tcpbuf, unsigned int len,
 		struct receive_info *rcv_info, struct tcp_connection *con)
 {
+	/* mode 2: workers; modes 0/1: readers - each a single thread */
+	static char *hbuf = NULL;
 	sip_msg_t msg;
+	char *payload;
 	int ret;
 	sr_event_param_t evp = {0};
 
@@ -1628,7 +1639,24 @@ static int hep3_process_msg(char *tcpbuf, unsigned int len,
 		return -1;
 	}
 
-	ret = receive_msg(msg.buf, msg.len, &msg.rcv);
+	/* copy the sip payload into a BUF_SIZE+1 buffer and terminate it:
+	 * receive_msg() grows the message in place up to BUF_SIZE, and the
+	 * hep3 chunks before the payload stay intact (sipcapture keeps
+	 * pointers to them, e.g. the correlation id) */
+	payload = msg.buf;
+	if(msg.len < BUF_SIZE) {
+		if(hbuf == NULL)
+			hbuf = pkg_malloc(BUF_SIZE + 1);
+		if(unlikely(hbuf == NULL)) {
+			PKG_MEM_ERROR;
+			free_sip_msg(&msg);
+			return -1;
+		}
+		memcpy(hbuf, msg.buf, msg.len);
+		hbuf[msg.len] = '\0';
+		payload = hbuf;
+	}
+	ret = receive_msg(payload, msg.len, &msg.rcv);
 	LM_DBG("running hep3-enclosed sip request route returned %d\n", ret);
 	free_sip_msg(&msg);
 
@@ -1715,7 +1743,7 @@ int receive_tcp_msg(char *tcpbuf, unsigned int len,
 		return ws_process_msg(buf, len, rcv_info, con);
 #endif
 	if(unlikely(con->req.flags & F_TCP_REQ_HEP3))
-		return hep3_process_msg(tcpbuf, len, rcv_info, con);
+		return hep3_process_msg(buf, len, rcv_info, con);
 	ret = receive_msg(buf, len, rcv_info);
 	if(ksr_tcp_script_mode & TCP_SCRIPT_MODE_CONTINUE) {
 		return 0;
@@ -2122,6 +2150,8 @@ again:
 #endif
 		if(unlikely(req->flags & F_TCP_REQ_WS_HANDSHAKE)) {
 			LM_DBG("websocket handshake response complete\n");
+		} else if(unlikely(req->flags & F_TCP_REQ_HEP3)) {
+			LM_DBG("hep3 packet complete\n");
 		} else if(likely(TCP_REQ_HAS_CLEN(req))) {
 			LM_DBG("content-length=%d\n", req->content_len);
 #ifdef EXTRA_DEBUG
