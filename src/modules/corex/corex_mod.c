@@ -283,7 +283,7 @@ static int mod_init(void)
 	corex_evrt_reply_out_no = route_lookup(&event_rt, "corex:reply-out");
 
 	if(corex_evrt_reply_out_no >= 0 || corex_evcb_reply_out.len > 0) {
-		sr_event_register_cb(SREV_SIP_REPLY_OUT, corex_sip_reply_out);
+		sr_event_register_cb(SREV_SIP_REPLY_OUT, corex_sip_reply_out, 0);
 	}
 	return 0;
 }
