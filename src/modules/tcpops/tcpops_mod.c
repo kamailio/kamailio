@@ -160,7 +160,7 @@ static int mod_init(void)
 
 	if(tcp_closed_event) {
 		/* register event only if tcp_closed_event != 0 */
-		if(sr_event_register_cb(SREV_TCP_CLOSED, tcpops_handle_tcp_closed)
+		if(sr_event_register_cb(SREV_TCP_CLOSED, tcpops_handle_tcp_closed, 0)
 				!= 0) {
 			LM_ERR("problem registering tcpops_handle_tcp_closed call-back\n");
 			return -1;
