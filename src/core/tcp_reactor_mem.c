@@ -49,6 +49,40 @@ static sr_malloc_f _ksr_pkg_orig_xmallocxn;
 static sr_realloc_f _ksr_pkg_orig_xrealloc;
 static sr_realloc_f _ksr_pkg_orig_xreallocxf;
 static sr_free_f _ksr_pkg_orig_xfree;
+static sr_mem_status_f _ksr_pkg_orig_xstatus;
+static sr_mem_status_filter_f _ksr_pkg_orig_xstatus_filter;
+static sr_mem_report_f _ksr_pkg_orig_xreport;
+static sr_mem_sums_f _ksr_pkg_orig_xsums;
+
+/* the dumps walk the free lists: hold the lock against the pool threads.
+ * xinfo stays bare: the stats event calls it inside a locked alloc */
+static void _ksr_pkg_l_xstatus(void *mbp)
+{
+	pthread_mutex_lock(&_ksr_pkg_lock);
+	_ksr_pkg_orig_xstatus(mbp);
+	pthread_mutex_unlock(&_ksr_pkg_lock);
+}
+
+static void _ksr_pkg_l_xstatus_filter(void *mbp, str *fmatch, FILE *fp)
+{
+	pthread_mutex_lock(&_ksr_pkg_lock);
+	_ksr_pkg_orig_xstatus_filter(mbp, fmatch, fp);
+	pthread_mutex_unlock(&_ksr_pkg_lock);
+}
+
+static void _ksr_pkg_l_xreport(void *mbp, mem_report_t *mrep)
+{
+	pthread_mutex_lock(&_ksr_pkg_lock);
+	_ksr_pkg_orig_xreport(mbp, mrep);
+	pthread_mutex_unlock(&_ksr_pkg_lock);
+}
+
+static void _ksr_pkg_l_xsums(void *mbp)
+{
+	pthread_mutex_lock(&_ksr_pkg_lock);
+	_ksr_pkg_orig_xsums(mbp);
+	pthread_mutex_unlock(&_ksr_pkg_lock);
+}
 
 /* The wrappers just take the mutex and delegate to the saved original. Two
  * sets: the DBG_SR_MEMORY build carries (file, func, line, mname) through the
@@ -173,15 +207,25 @@ void tcp_reactor_pkg_lock_install(void)
 	_ksr_pkg_orig_xrealloc = _pkg_root.xrealloc;
 	_ksr_pkg_orig_xreallocxf = _pkg_root.xreallocxf;
 	_ksr_pkg_orig_xfree = _pkg_root.xfree;
+	_ksr_pkg_orig_xstatus = _pkg_root.xstatus;
+	_ksr_pkg_orig_xstatus_filter = _pkg_root.xstatus_filter;
+	_ksr_pkg_orig_xreport = _pkg_root.xreport;
+	_ksr_pkg_orig_xsums = _pkg_root.xsums;
 
-	/* Only the alloc/free/realloc paths are wrapped - status/info/report are
-	 * diagnostic and not on the hot concurrent path. */
 	_pkg_root.xmalloc = _ksr_pkg_l_xmalloc;
 	_pkg_root.xmallocxz = _ksr_pkg_l_xmallocxz;
 	_pkg_root.xmallocxn = _ksr_pkg_l_xmallocxn;
 	_pkg_root.xrealloc = _ksr_pkg_l_xrealloc;
 	_pkg_root.xreallocxf = _ksr_pkg_l_xreallocxf;
 	_pkg_root.xfree = _ksr_pkg_l_xfree;
+	if(_pkg_root.xstatus)
+		_pkg_root.xstatus = _ksr_pkg_l_xstatus;
+	if(_pkg_root.xstatus_filter)
+		_pkg_root.xstatus_filter = _ksr_pkg_l_xstatus_filter;
+	if(_pkg_root.xreport)
+		_pkg_root.xreport = _ksr_pkg_l_xreport;
+	if(_pkg_root.xsums)
+		_pkg_root.xsums = _ksr_pkg_l_xsums;
 
 	LM_INFO("reactor: PROC_TCP_MAIN pkg allocator serialized for the io_wait "
 			"and pool threads\n");

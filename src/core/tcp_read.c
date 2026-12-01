@@ -2349,8 +2349,9 @@ static ticks_t tcpconn_read_timeout(ticks_t t, struct timer_ln *tl, void *data)
 
 /* mode 2 worker: copy the message (SIP, HEP3 or MSRP) out of its exact-size shm
  * task into a pkg buffer of at least BUF_SIZE+1 bytes: in-place rewriters
- * (received route, textopsx, topoh, ...) grow the message up to BUF_SIZE. The buffer is kept per worker and resized on
- * demand: a worker handles one message at a time. Returns NULL on pkg OOM. */
+ * (received route, textopsx, topoh, ...) grow the message up to BUF_SIZE.
+ * The buffer is kept per worker and resized on demand: a worker handles one
+ * message at a time. Returns NULL on pkg OOM. */
 static char *tcp_reactor_rcv_copy(tcp_reactor_task_t *task)
 {
 	static char *buf = NULL;

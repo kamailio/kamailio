@@ -807,7 +807,7 @@ static int tcp_reactor_write_beside_read(struct tcp_connection *c)
 	if(!(c->flags & F_CONN_POOL_RD)
 			|| (c->flags & (F_CONN_POOL_WR | F_CONN_POOL_CLOSE))
 			|| c->state == S_CONN_BAD || !(c->flags & F_CONN_HASHED)
-			|| c->wsq_head == NULL)
+			|| c->wsq_head == NULL || _wbufq_non_empty(c))
 		return 0;
 	if(unlikely(tcp_reactor_enqueue_job(c, TCP_R_WRITE) < 0))
 		return 0; /* data waits in wsq; the read completion chains it */
@@ -1300,7 +1300,11 @@ static void tcp_reactor_stage_write(struct tcp_connection *c, char *buf,
 	ret = tcp_reactor_wsq_add(c, buf, len, send_flags);
 	shm_free(buf);
 	if(unlikely(ret < 0)) {
-		tcp_reactor_mark_bad(c);
+		/* close at once, as mode 0 does; a running job closes c at its end */
+		if(tcpconn_pool_busy(c))
+			tcp_reactor_mark_bad(c);
+		else
+			tcp_reactor_teardown(c, -1, 0);
 		return;
 	}
 	if(tcpconn_pool_busy(c)) {
@@ -1311,8 +1315,8 @@ static void tcp_reactor_stage_write(struct tcp_connection *c, char *buf,
 	if((c->flags & F_CONN_WRITE_W) && _wbufq_non_empty(c))
 		return;
 	if(unlikely(tcp_reactor_shield(c, -1) < 0)) {
-		c->state = S_CONN_BAD;
-		c->timeout = get_ticks_raw();
+		/* the caller holds the hash ref alone, as in watch_write() */
+		tcp_reactor_teardown(c, -1, 0);
 		return;
 	}
 	/* on failure: release the in-pool ref + un-shield; data waits in wsq */
