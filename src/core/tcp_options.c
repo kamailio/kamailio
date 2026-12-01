@@ -348,6 +348,15 @@ int tcp_options_check()
 				ksr_tcp_reactor_threads);
 		return -1;
 	}
+	/* mode 2 reads on the pool threads: a data-in event route would run the
+	 * script there, beside other reads */
+	if(ksr_tcp_main_threads == 2
+			&& (ksr_evrt_received_mode & KSR_EVRT_RECEIVED_DATAIN)) {
+		LM_ERR("received_route_mode=%d: data-in (2) is not supported with"
+			   " tcp_main_threads=2\n",
+				ksr_evrt_received_mode);
+		return -1;
+	}
 	/* the received route grows the message in place up to BUF_SIZE: read
 	 * tcp messages into the BUF_SIZE clone buffer */
 	if(ksr_evrt_received_mode & KSR_EVRT_RECEIVED_MESSAGE)

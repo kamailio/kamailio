@@ -1601,13 +1601,18 @@ static int tcp_reactor_flush_wbuf(
 	}
 	if(wempty_q) {
 		tcpconn->flags &= ~F_CONN_WANTS_WR;
-		if(!(tcpconn->flags & F_CONN_READ_W)) {
+		/* drop POLLOUT: level-triggered epoll re-fires it on every wait */
+		if(tcpconn->flags & F_CONN_READ_W) {
 			if(unlikely(tcpmain_io_watch_chg(tcpconn->s, POLLIN, fd_i) == -1)) {
 				LM_ERR("io_watch_chg (reactor wr) failed for %p fd "
 					   "%d\n",
 						tcpconn, tcpconn->s);
 				return -1;
 			}
+		} else if(unlikely(tcpmain_io_watch_del(tcpconn->s, fd_i, 0) == -1)) {
+			LM_ERR("io_watch_del (reactor wr) failed for %p fd %d\n", tcpconn,
+					tcpconn->s);
+			return -1;
 		}
 		tcpconn->flags &= ~F_CONN_WRITE_W;
 		if(tcpconn_close_after_send(tcpconn))

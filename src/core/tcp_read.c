@@ -610,7 +610,9 @@ int tcp_read_headers(
 			bytes = 0;
 		} else {
 #ifdef USE_TLS
-			if(unlikely(c->type == PROTO_TLS))
+			/* mode 2: a worker switches TLS and WSS on a websocket upgrade
+			 * while a pool thread reads; read both through tls */
+			if(unlikely(c->type == PROTO_TLS || c->type == PROTO_WSS))
 				bytes = tls_read(c, read_flags);
 			else
 #endif
@@ -1353,7 +1355,7 @@ static int tcp_read_ws(struct tcp_connection *c, rd_conn_flags_t *read_flags)
 
 	r = &c->req;
 #ifdef USE_TLS
-	if(unlikely(c->type == PROTO_WSS))
+	if(unlikely(c->type == PROTO_TLS || c->type == PROTO_WSS))
 		bytes = tls_read(c, read_flags);
 	else
 #endif
@@ -1530,7 +1532,7 @@ static int tcp_read_hep3(struct tcp_connection *c, rd_conn_flags_t *read_flags)
 
 	r = &c->req;
 #ifdef USE_TLS
-	if(unlikely(c->type == PROTO_TLS)) {
+	if(unlikely(c->type == PROTO_TLS || c->type == PROTO_WSS)) {
 		bytes = tls_read(c, read_flags);
 	} else {
 #endif
@@ -2339,19 +2341,15 @@ static ticks_t tcpconn_read_timeout(ticks_t t, struct timer_ln *tl, void *data)
 	return 0;
 }
 
-/* mode 2 worker: receive a SIP message from its shm task buffer. With
- * tcp_clone_rcvbuf set, receive it from a private pkg copy of BUF_SIZE+1 bytes:
- * in-place rewriters grow msg->buf up to BUF_SIZE, the shm copy is exact-size.
- * The copy is kept per worker, like receive_tcp_msg() does in mode 0: a worker
- * handles one message at a time, and the buffer is only resized. */
-static int tcp_reactor_receive_sip(tcp_reactor_task_t *task)
+/* mode 2 worker: copy the message (SIP, HEP3 or MSRP) out of its exact-size shm
+ * task into a pkg buffer of at least BUF_SIZE+1 bytes: in-place rewriters
+ * (received route, textopsx, topoh, ...) grow the message up to BUF_SIZE. The buffer is kept per worker and resized on
+ * demand: a worker handles one message at a time. Returns NULL on pkg OOM. */
+static char *tcp_reactor_rcv_copy(tcp_reactor_task_t *task)
 {
 	static char *buf = NULL;
 	static unsigned int bsize = 0;
 	unsigned int blen;
-
-	if(likely(tcp_get_clone_rcvbuf() == 0))
-		return receive_msg(task->msg_buf, task->msg_len, &task->rcv);
 
 	/* min buffer size is BUF_SIZE; grow when too small, shrink when far too big */
 	blen = (task->msg_len < BUF_SIZE) ? BUF_SIZE : task->msg_len;
@@ -2362,13 +2360,13 @@ static int tcp_reactor_receive_sip(tcp_reactor_task_t *task)
 		bsize = 0;
 		if(unlikely(buf == NULL)) {
 			PKG_MEM_ERROR;
-			return -1;
+			return NULL;
 		}
 		bsize = blen;
 	}
 	memcpy(buf, task->msg_buf, task->msg_len);
 	buf[task->msg_len] = '\0';
-	return receive_msg(buf, task->msg_len, &task->rcv);
+	return buf;
 }
 
 /* handle io routine, based on the fd_map type
@@ -2564,16 +2562,19 @@ inline static int handle_io(struct fd_map *fm, short events, int idx)
 			 * connection id read it from rcv->proto_reserved1 (== con->id). */
 			{
 				int rmret;
-				if(unlikely(task->flags & F_TCP_REQ_HEP3))
+				char *rbuf = tcp_reactor_rcv_copy(task);
+				if(unlikely(rbuf == NULL))
+					rmret = -1;
+				else if(unlikely(task->flags & F_TCP_REQ_HEP3))
 					rmret = hep3_process_msg(
-							task->msg_buf, task->msg_len, &task->rcv, NULL);
+							rbuf, task->msg_len, &task->rcv, NULL);
 #ifdef READ_MSRP
 				else if(unlikely(task->flags & F_TCP_REQ_MSRP_FRAME))
 					rmret = msrp_process_msg(
-							task->msg_buf, task->msg_len, &task->rcv, NULL);
+							rbuf, task->msg_len, &task->rcv, NULL);
 #endif
 				else {
-					rmret = tcp_reactor_receive_sip(task);
+					rmret = receive_msg(rbuf, task->msg_len, &task->rcv);
 					/* SIP honours tcp_script_mode: CONTINUE masks a negative
 					 * script result so the connection stays up - same as
 					 * receive_tcp_msg() in modes 0/1. */
