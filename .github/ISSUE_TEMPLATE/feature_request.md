@@ -19,6 +19,8 @@ Please try to fill this template as much as possible for any issue. It helps the
 
 If you submit a feature request (or enhancement) add the description of what you would like to be added.
 
+Replace sensitive information before you post it. For example, replace passwords in modparams with `xyz`, and replace each IP address with a token such as `a.b.c.d` or `f.g.h.j`.
+
 If there is no content to be filled in a section, the entire section can be removed.
 
 Note that a feature request may be closed automatically after about 2 months
@@ -78,6 +80,11 @@ If you found a solution or workaround for the issue, describe it. Ideally, provi
 -->
 
 ### Additional Information
+
+<!--
+Include the CPU architecture (for example in the output of `uname -a`).
+If relevant, add the config file snippets that show the current setup.
+-->
 
   * **Kamailio Version** - output of `kamailio -v`
 

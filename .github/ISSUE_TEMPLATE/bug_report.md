@@ -17,6 +17,8 @@ If you have questions about developing extensions to Kamailio or its existing C 
 
 Please try to fill this template as much as possible for any issue. It helps the developers to troubleshoot the issue.
 
+Replace sensitive information before you post it. For example, replace passwords in modparams with `xyz`, and replace each IP address with a token such as `a.b.c.d` or `f.g.h.j`.
+
 Note that an issue report may be closed automatically after about 2 months
 if there is no interest from developers or community users on pursuing it, being
 considered expired. In such case, it can be reopened by writing a comment that includes
@@ -93,6 +95,11 @@ If you found a solution or workaround for the issue, describe it. Ideally, provi
 -->
 
 ### Additional Information
+
+<!--
+Include the CPU architecture (for example in the output of `uname -a`).
+If the issue is exposed by the configuration, add the relevant config file snippets.
+-->
 
 - [ ] LLM/AI Assistants were involved in discovery, analysis or submission of the issue
 - [ ] It happened in a production deployment
