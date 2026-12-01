@@ -26,12 +26,36 @@ jobs:
           repo: kamailio
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: octokit/request-action@v2.x
+        id: check_last_release
+        with:
+          route: GET /repos/{owner}/{repo}/releases/latest
+          owner: ${{ github.repository_owner }}
+          repo: kamailio
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - id: vars
+        run: |
+          tag=${GITHUB_REF#refs/*/}
+          last_tag=${TAG_NAME}
+          make_latest="false"
+          if [ ${REF_TYPE} == 'tag' ] && dpkg --compare-versions ${tag} gt ${last_tag} ; then
+            make_latest="true"
+          fi
+          echo "tag=${tag}" >> $GITHUB_OUTPUT
+          echo "last_tag=${last_tag}" >> $GITHUB_OUTPUT
+          echo "make_latest=${make_latest}" >> $GITHUB_OUTPUT
+          echo tag:$tag last_tag:$last_tag make_latest:$make_latest
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG_NAME: ${{ fromJson(steps.check_last_release.outputs.data).tag_name }}
       - name: Show last execution info
         run: |
           echo "Last daily build: ${{ fromJson(steps.check_last_run.outputs.data).workflow_runs[0].head_sha }}"
 
     outputs:
       last_sha: ${{ fromJson(steps.check_last_run.outputs.data).workflow_runs[0].head_sha }}
+      make_latest: ${{ steps.vars.outputs.make_latest }}
 
   build:
     needs: [check]
@@ -167,7 +191,8 @@ jobs:
         - rocky-8
     runs-on: ubuntu-latest
     needs:
-    - build
+      - check
+      - build
     steps:
     - name: Download artifact images
       uses: actions/download-artifact@v8
@@ -184,5 +209,6 @@ jobs:
     - name: upload artifacts
       uses: softprops/action-gh-release@v3
       with:
+       make_latest: ${{ needs.check.outputs.make_latest }}
        files: |
          rpms-${{ matrix.os }}-${{ github.ref_name }}.tar.gz
