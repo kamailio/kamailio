@@ -194,6 +194,19 @@ static int w_dlg_setflag(struct sip_msg *msg, char *flag, char *s2);
 static int w_dlg_set_property(struct sip_msg *msg, char *prop, char *s2);
 static int w_dlg_reset_property(struct sip_msg *msg, char *prop, char *s2);
 static int w_dlg_manage(struct sip_msg *, char *, char *);
+static int w_dlg_child_new_call5(
+		sip_msg_t *, char *, char *, char *, char *, char *);
+static int w_dlg_child_new_call6(
+		sip_msg_t *, char *, char *, char *, char *, char *, char *);
+static int fixup_dlg_child_new_call(void **param, int param_no);
+static int w_dlg_child_req2(sip_msg_t *, char *, char *);
+static int w_dlg_child_req3(sip_msg_t *, char *, char *, char *);
+static int w_dlg_child_req4(sip_msg_t *, char *, char *, char *, char *);
+static int w_dlg_child_req5(
+		sip_msg_t *, char *, char *, char *, char *, char *);
+static int w_dlg_child_bye1(sip_msg_t *, char *, char *);
+static int w_dlg_child_bye2(sip_msg_t *, char *, char *);
+static int fixup_dlg_child_str(void **param, int param_no);
 static int w_dlg_bye(struct sip_msg *, char *, char *);
 static int w_dlg_refer(struct sip_msg *, char *, char *);
 static int w_dlg_refer_did(sip_msg_t *, char *, char *, char *, char *);
@@ -249,6 +262,22 @@ static int dlg_sip_reply_out(sr_event_param_t *evp);
 static cmd_export_t cmds[]={
 	{"dlg_manage", (cmd_function)w_dlg_manage,            0,0,
 			0, REQUEST_ROUTE },
+	{"dlg_child_new_call", (cmd_function)w_dlg_child_new_call5, 5,
+			fixup_dlg_child_new_call, 0, ANY_ROUTE },
+	{"dlg_child_new_call", (cmd_function)w_dlg_child_new_call6, 6,
+			fixup_dlg_child_new_call, 0, ANY_ROUTE },
+	{"dlg_child_req_within", (cmd_function)w_dlg_child_req2, 2,
+			fixup_dlg_child_str, 0, ANY_ROUTE },
+	{"dlg_child_req_within", (cmd_function)w_dlg_child_req3, 3,
+			fixup_dlg_child_str, 0, ANY_ROUTE },
+	{"dlg_child_req_within", (cmd_function)w_dlg_child_req4, 4,
+			fixup_dlg_child_str, 0, ANY_ROUTE },
+	{"dlg_child_req_within", (cmd_function)w_dlg_child_req5, 5,
+			fixup_dlg_child_str, 0, ANY_ROUTE },
+	{"dlg_child_bye", (cmd_function)w_dlg_child_bye1, 1,
+			fixup_dlg_child_str, 0, ANY_ROUTE },
+	{"dlg_child_bye", (cmd_function)w_dlg_child_bye2, 2,
+			fixup_dlg_child_str, 0, ANY_ROUTE },
 	{"dlg_set_state", (cmd_function)w_dlg_set_state,      1,fixup_spve_null,
 			fixup_free_spve_null, ANY_ROUTE },
 	{"dlg_update_state", (cmd_function)w_dlg_update_state, 0,0,
@@ -366,6 +395,8 @@ static param_export_t mod_params[]={
 	{ "from_sock_column",      PARAM_STR, &from_sock_column       },
 	{ "sflags_column",         PARAM_STR, &sflags_column          },
 	{ "toroute_name_column",   PARAM_STR, &toroute_name_column    },
+	{ "parent_h_id_column",    PARAM_STR, &parent_h_id_column     },
+	{ "parent_h_entry_column", PARAM_STR, &parent_h_entry_column  },
 
 	{ "vars_table_name",       PARAM_STR, &dialog_vars_table_name   },
 	{ "vars_h_id_column",      PARAM_STR, &vars_h_id_column       },
@@ -714,6 +745,14 @@ static int mod_init(void)
 	/* load the TM API */
 	if(load_tm_api(&d_tmb) != 0) {
 		LM_ERR("can't load TM API\n");
+		return -1;
+	}
+
+	/* needed to create the dialogs of dlg_child_new_call() */
+	if(d_tmb.register_tmcb(
+			   0, 0, TMCB_LOCAL_REQUEST_IN, dlg_on_local_reqin, 0, 0)
+			<= 0) {
+		LM_ERR("cannot register TMCB_LOCAL_REQUEST_IN callback\n");
 		return -1;
 	}
 
@@ -1253,6 +1292,202 @@ static int w_dlg_isflagset(struct sip_msg *msg, char *flag, str *s2)
 static int w_dlg_manage(struct sip_msg *msg, char *s1, char *s2)
 {
 	return dlg_manage(msg);
+}
+
+/**
+ *
+ */
+static int fixup_dlg_child_new_call(void **param, int param_no)
+{
+	if(param_no >= 1 && param_no <= 5)
+		return fixup_spve_null(param, 1);
+	if(param_no == 6) {
+		if(fixup_pvar_null(param, 1) != 0)
+			return -1;
+		if(((pv_spec_t *)(*param))->setf == NULL) {
+			LM_ERR("the output variable is read only\n");
+			return -1;
+		}
+	}
+	return 0;
+}
+
+/**
+ * dlg_child_new_call(ruri, nexthop, socket, headers, body[, pvar])
+ */
+static int w_dlg_child_new_call6(sip_msg_t *msg, char *p1, char *p2, char *p3,
+		char *p4, char *p5, char *p6)
+{
+	char *params[5] = {p1, p2, p3, p4, p5};
+	str vals[5] = {STR_NULL};
+	dlg_iuid_t child = {0};
+	pv_spec_t *pvs = (pv_spec_t *)p6;
+	pv_value_t val;
+	char idbuf[2 * INT2STR_MAX_LEN];
+	int i;
+
+	for(i = 0; i < 5; i++) {
+		if(fixup_get_svalue(msg, (gparam_t *)params[i], &vals[i]) != 0) {
+			LM_ERR("unable to get parameter %d\n", i + 1);
+			return -1;
+		}
+	}
+
+	if(dlg_child_new_call(
+			   &vals[0], &vals[1], &vals[2], &vals[3], &vals[4], &child)
+			< 0)
+		return -1;
+
+	if(pvs != NULL) {
+		memset(&val, 0, sizeof(pv_value_t));
+		val.flags = PV_VAL_STR;
+		val.rs.s = idbuf;
+		val.rs.len = snprintf(
+				idbuf, sizeof(idbuf), "%u:%u", child.h_entry, child.h_id);
+		if(pvs->setf(msg, &pvs->pvp, (int)EQ_T, &val) < 0) {
+			LM_ERR("failed to set the output variable\n");
+			return -1;
+		}
+	}
+	return 1;
+}
+
+static int w_dlg_child_new_call5(
+		sip_msg_t *msg, char *p1, char *p2, char *p3, char *p4, char *p5)
+{
+	return w_dlg_child_new_call6(msg, p1, p2, p3, p4, p5, NULL);
+}
+
+/**
+ *
+ */
+static int fixup_dlg_child_str(void **param, int param_no)
+{
+	return fixup_spve_null(param, 1);
+}
+
+/**
+ * evaluate the parameters, a missing one is left empty
+ */
+static int dlg_child_params(sip_msg_t *msg, char **params, str *vals, int count)
+{
+	int i;
+
+	for(i = 0; i < count; i++) {
+		vals[i].s = NULL;
+		vals[i].len = 0;
+		if(params[i] != NULL
+				&& fixup_get_svalue(msg, (gparam_t *)params[i], &vals[i])
+						   != 0) {
+			LM_ERR("unable to get parameter %d\n", i + 1);
+			return -1;
+		}
+	}
+	return 0;
+}
+
+/**
+ * dlg_child_req_within(handle, method[, headers][, content_type, content])
+ */
+static int w_dlg_child_req5(sip_msg_t *msg, char *handle, char *method,
+		char *headers, char *content_type, char *content)
+{
+	char *params[5] = {handle, method, headers, content_type, content};
+	str vals[5];
+
+	if(dlg_child_params(msg, params, vals, 5) < 0)
+		return -1;
+	return dlg_child_req_within(
+			&vals[0], &vals[1], &vals[2], &vals[3], &vals[4]);
+}
+
+static int w_dlg_child_req2(sip_msg_t *msg, char *handle, char *method)
+{
+	return w_dlg_child_req5(msg, handle, method, NULL, NULL, NULL);
+}
+
+static int w_dlg_child_req3(
+		sip_msg_t *msg, char *handle, char *method, char *headers)
+{
+	return w_dlg_child_req5(msg, handle, method, headers, NULL, NULL);
+}
+
+static int w_dlg_child_req4(sip_msg_t *msg, char *handle, char *method,
+		char *content_type, char *content)
+{
+	return w_dlg_child_req5(msg, handle, method, NULL, content_type, content);
+}
+
+/**
+ * dlg_child_bye(handle[, headers])
+ */
+static int w_dlg_child_bye2(sip_msg_t *msg, char *handle, char *headers)
+{
+	char *params[2] = {handle, headers};
+	str vals[2];
+
+	if(dlg_child_params(msg, params, vals, 2) < 0)
+		return -1;
+	return dlg_child_bye(&vals[0], &vals[1]);
+}
+
+static int w_dlg_child_bye1(sip_msg_t *msg, char *handle, char *s2)
+{
+	return w_dlg_child_bye2(msg, handle, NULL);
+}
+
+/**
+ *
+ */
+static int ki_dlg_child_req_within(sip_msg_t *msg, str *handle, str *method,
+		str *headers, str *content_type, str *content)
+{
+	return dlg_child_req_within(handle, method, headers, content_type, content);
+}
+
+/**
+ *
+ */
+static int ki_dlg_child_bye(sip_msg_t *msg, str *handle, str *headers)
+{
+	return dlg_child_bye(handle, headers);
+}
+
+/**
+ *
+ */
+static int ki_dlg_child_new_call(sip_msg_t *msg, str *ruri, str *nexthop,
+		str *send_socket, str *headers, str *body, str *pvname)
+{
+	dlg_iuid_t child = {0};
+	pv_spec_t *pvs = NULL;
+	pv_value_t val;
+	char idbuf[2 * INT2STR_MAX_LEN];
+
+	if(pvname != NULL && pvname->len > 0) {
+		pvs = pv_cache_get(pvname);
+		if(pvs == NULL || pvs->setf == NULL) {
+			LM_ERR("invalid output variable [%.*s]\n", pvname->len, pvname->s);
+			return -1;
+		}
+	}
+
+	if(dlg_child_new_call(ruri, nexthop, send_socket, headers, body, &child)
+			< 0)
+		return -1;
+
+	if(pvs != NULL) {
+		memset(&val, 0, sizeof(pv_value_t));
+		val.flags = PV_VAL_STR;
+		val.rs.s = idbuf;
+		val.rs.len = snprintf(
+				idbuf, sizeof(idbuf), "%u:%u", child.h_entry, child.h_id);
+		if(pvs->setf(msg, &pvs->pvp, (int)EQ_T, &val) < 0) {
+			LM_ERR("failed to set the output variable\n");
+			return -1;
+		}
+	}
+	return 1;
 }
 
 /**
@@ -2047,7 +2282,7 @@ void dlg_ka_timer_exec(unsigned int ticks, void *param)
 
 void dlg_clean_timer_exec(unsigned int ticks, void *param)
 {
-	dlg_clean_run(ticks);
+	dlg_clean_run(ticks, db_skip_load);
 	remove_expired_remote_profiles(time(NULL));
 }
 
@@ -2921,6 +3156,21 @@ static sr_kemi_t sr_kemi_dialog_exports[] = {
 		{ SR_KEMIP_NONE, SR_KEMIP_NONE, SR_KEMIP_NONE,
 			SR_KEMIP_NONE, SR_KEMIP_NONE, SR_KEMIP_NONE }
 	},
+	{ str_init("dialog"), str_init("dlg_child_req_within"),
+		SR_KEMIP_INT, ki_dlg_child_req_within,
+		{ SR_KEMIP_STR, SR_KEMIP_STR, SR_KEMIP_STR,
+			SR_KEMIP_STR, SR_KEMIP_STR, SR_KEMIP_NONE }
+	},
+	{ str_init("dialog"), str_init("dlg_child_bye"),
+		SR_KEMIP_INT, ki_dlg_child_bye,
+		{ SR_KEMIP_STR, SR_KEMIP_STR, SR_KEMIP_NONE,
+			SR_KEMIP_NONE, SR_KEMIP_NONE, SR_KEMIP_NONE }
+	},
+	{ str_init("dialog"), str_init("dlg_child_new_call"),
+		SR_KEMIP_INT, ki_dlg_child_new_call,
+		{ SR_KEMIP_STR, SR_KEMIP_STR, SR_KEMIP_STR,
+			SR_KEMIP_STR, SR_KEMIP_STR, SR_KEMIP_STR }
+	},
 	{ str_init("dialog"), str_init("dlg_set_state"),
 		SR_KEMIP_INT, ki_dlg_set_state,
 		{ SR_KEMIP_STR, SR_KEMIP_NONE, SR_KEMIP_NONE,
@@ -3178,6 +3428,9 @@ static inline void internal_rpc_dump_file_dlg(dlg_cell_t *dlg, FILE *dialogf)
 	srjson_AddNumberToObject(&jdoc, jdoc.root, "dflags", dlg->dflags);
 	srjson_AddNumberToObject(&jdoc, jdoc.root, "sflags", dlg->sflags);
 	srjson_AddNumberToObject(&jdoc, jdoc.root, "iflags", dlg->iflags);
+	srjson_AddNumberToObject(
+			&jdoc, jdoc.root, "parent_h_entry", dlg->parent_h_entry);
+	srjson_AddNumberToObject(&jdoc, jdoc.root, "parent_h_id", dlg->parent_h_id);
 
 	jdoc_caller = srjson_CreateObject(&jdoc);
 	if(!jdoc_caller) {
@@ -3305,14 +3558,15 @@ static inline void internal_rpc_print_dlg(
 	} else {
 		tdur = 0;
 	}
-	rpc->struct_add(h, "dddSSSdddddddddd", "h_entry", dlg->h_entry, "h_id",
+	rpc->struct_add(h, "dddSSSdddddddddddd", "h_entry", dlg->h_entry, "h_id",
 			dlg->h_id, "ref", dlg->ref, "call-id", &dlg->callid, "from_uri",
 			&dlg->from_uri, "to_uri", &dlg->to_uri, "state", dlg->state,
 			"start_ts", dlg->start_ts, "init_ts", dlg->init_ts, "end_ts",
 			dlg->end_ts, "duration", tdur, "timeout",
 			dlg->tl.timeout ? tnow + dlg->tl.timeout - get_ticks() : 0,
 			"lifetime", dlg->lifetime, "dflags", dlg->dflags, "sflags",
-			dlg->sflags, "iflags", dlg->iflags);
+			dlg->sflags, "iflags", dlg->iflags, "parent_h_entry",
+			dlg->parent_h_entry, "parent_h_id", dlg->parent_h_id);
 
 	if(rpc->struct_add(h, "{", "caller", &sh) < 0)
 		goto error;

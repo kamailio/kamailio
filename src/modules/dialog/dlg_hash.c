@@ -45,6 +45,7 @@
 #include "dlg_req_within.h"
 #include "dlg_db_handler.h"
 #include "dlg_dmq.h"
+#include "dlg_handlers.h"
 
 extern int dlg_ka_interval;
 
@@ -214,12 +215,54 @@ int dlg_ka_run(ticks_t ti)
 	return 0;
 }
 
+/* dialog to be handled once the table is not locked anymore */
+typedef struct dlg_clean_item
+{
+	dlg_iuid_t iuid;
+	struct dlg_clean_item *next;
+} dlg_clean_item_t;
+
+static void dlg_clean_item_add(
+		dlg_clean_item_t **list, unsigned int h_entry, unsigned int h_id)
+{
+	dlg_clean_item_t *item;
+
+	item = (dlg_clean_item_t *)pkg_malloc(sizeof(dlg_clean_item_t));
+	if(item == NULL) {
+		PKG_MEM_ERROR;
+		return;
+	}
+	item->iuid.h_entry = h_entry;
+	item->iuid.h_id = h_id;
+	item->next = *list;
+	*list = item;
+}
+
 /**
- * clean old unconfirmed dialogs
+ * check if a dialog is a child call this instance has to look after
+ */
+static int dlg_clean_is_child(dlg_cell_t *dlg, int skip_load)
+{
+	/* with partial loading, a parent not in memory may still exist */
+	if(skip_load != 0)
+		return 0;
+	/* replicas are looked after by the node that owns them */
+	if(dlg->dmq_node_uri.len > 0)
+		return 0;
+	return dlg->parent_h_id != 0 && (dlg->iflags & DLG_IFLAG_LOCAL_UAC)
+		   && dlg->state == DLG_STATE_CONFIRMED
+		   && !(dlg->dflags & DLG_FLAG_CALLEEBYE);
+}
+
+/**
+ * clean old unconfirmed dialogs and orphan child calls
  *
  */
-int dlg_clean_run(ticks_t ti)
+int dlg_clean_run(ticks_t ti, int skip_load)
 {
+	dlg_clean_item_t *parents = NULL;
+	dlg_clean_item_t *children = NULL;
+	dlg_clean_item_t *item;
 	unsigned int i;
 	unsigned int tm;
 	dlg_cell_t *dlg;
@@ -237,6 +280,9 @@ int dlg_clean_run(ticks_t ti)
 				/* dialog in unconfirmed or early state older than expected */
 				LM_NOTICE("dialog in early state is too old (%p ref %d)\n",
 						tdlg, tdlg->ref);
+				/* no state change happens here, end the children later */
+				if(tdlg->iflags & DLG_IFLAG_HAS_CHILDREN)
+					dlg_clean_item_add(&parents, tdlg->h_entry, tdlg->h_id);
 				unlink_unsafe_dlg(&d_table->entries[i], tdlg);
 				destroy_dlg(tdlg);
 				continue;
@@ -260,8 +306,24 @@ int dlg_clean_run(ticks_t ti)
 				destroy_dlg(tdlg);
 				continue;
 			}
+			/* the parent is in another slot, check it later */
+			if(dlg_clean_is_child(tdlg, skip_load))
+				dlg_clean_item_add(&children, tdlg->h_entry, tdlg->h_id);
 		}
 		dlg_unlock(d_table, &d_table->entries[i]);
+	}
+
+	while(parents != NULL) {
+		item = parents;
+		parents = parents->next;
+		dlg_end_children(item->iuid.h_entry, item->iuid.h_id);
+		pkg_free(item);
+	}
+	while(children != NULL) {
+		item = children;
+		children = children->next;
+		dlg_end_if_orphan(&item->iuid);
+		pkg_free(item);
 	}
 	return 0;
 }
@@ -857,6 +919,124 @@ dlg_cell_t *dlg_get_by_iuid(dlg_iuid_t *diuid)
 }
 
 /*!
+ * \brief Mark a dialog as a side call of an existing dialog
+ * \param dlg child dialog
+ * \param piuid unique id of the parent dialog
+ * \return 0 on success, -1 on failure
+ */
+int dlg_set_parent(dlg_cell_t *dlg, dlg_iuid_t *piuid)
+{
+	dlg_cell_t *parent;
+	int changed = 0;
+
+	if(dlg == NULL || piuid == NULL)
+		return -1;
+
+	/* dlg ref counter of the parent is increased by next line */
+	parent = dlg_get_by_iuid(piuid);
+	if(parent == NULL) {
+		LM_ERR("parent dialog [%u:%u] not found\n", piuid->h_entry,
+				piuid->h_id);
+		return -1;
+	}
+	if(parent == dlg) {
+		LM_ERR("dialog [%u:%u] cannot be its own parent\n", dlg->h_entry,
+				dlg->h_id);
+		dlg_release(parent);
+		return -1;
+	}
+
+	dlg->parent_h_entry = parent->h_entry;
+	dlg->parent_h_id = parent->h_id;
+
+	dlg_lock(d_table, &(d_table->entries[parent->h_entry]));
+	parent->child_gen++;
+	if(!(parent->iflags & DLG_IFLAG_HAS_CHILDREN)) {
+		parent->iflags |= DLG_IFLAG_HAS_CHILDREN;
+		parent->dflags |= DLG_FLAG_CHANGED | DLG_FLAG_CHANGED_IFLAGS;
+		changed = 1;
+	}
+	dlg_unlock(d_table, &(d_table->entries[parent->h_entry]));
+
+	if(changed && dlg_db_mode == DB_MODE_REALTIME) {
+		update_dialog_dbinfo(parent);
+	}
+
+	dlg_release(parent);
+	return 0;
+}
+
+/*!
+ * \brief Check if a dialog has a child that is not terminated
+ */
+static int dlg_has_live_child(unsigned int h_entry, unsigned int h_id)
+{
+	dlg_cell_t *dlg;
+	unsigned int i;
+	int found = 0;
+
+	for(i = 0; i < d_table->size && !found; i++) {
+		dlg_lock(d_table, &(d_table->entries[i]));
+		for(dlg = d_table->entries[i].first; dlg; dlg = dlg->next) {
+			if(dlg->parent_h_id == h_id && dlg->parent_h_entry == h_entry
+					&& dlg->state != DLG_STATE_DELETED) {
+				found = 1;
+				break;
+			}
+		}
+		dlg_unlock(d_table, &(d_table->entries[i]));
+	}
+	return found;
+}
+
+
+/*!
+ * \brief Clear the HAS_CHILDREN flag of a dialog if no child is left
+ * \param h_entry hash entry of the parent dialog
+ * \param h_id hash id of the parent dialog
+ */
+void dlg_update_parent_flag(unsigned int h_entry, unsigned int h_id)
+{
+	dlg_iuid_t piuid = {0};
+	dlg_cell_t *parent;
+	unsigned int gen;
+	int check;
+	int changed = 0;
+
+	piuid.h_entry = h_entry;
+	piuid.h_id = h_id;
+	parent = dlg_get_by_iuid(&piuid);
+	if(parent == NULL)
+		return;
+
+	dlg_lock(d_table, &(d_table->entries[h_entry]));
+	gen = parent->child_gen;
+	/* the flag of a terminated dialog is of no further use */
+	check = (parent->iflags & DLG_IFLAG_HAS_CHILDREN)
+			&& parent->state != DLG_STATE_DELETED;
+	dlg_unlock(d_table, &(d_table->entries[h_entry]));
+
+	if(check && !dlg_has_live_child(h_entry, h_id)) {
+		dlg_lock(d_table, &(d_table->entries[h_entry]));
+		/* keep the flag if a child was linked while searching */
+		if(parent->child_gen == gen) {
+			parent->iflags &= ~DLG_IFLAG_HAS_CHILDREN;
+			parent->dflags |= DLG_FLAG_CHANGED | DLG_FLAG_CHANGED_IFLAGS;
+			changed = 1;
+		}
+		dlg_unlock(d_table, &(d_table->entries[h_entry]));
+	}
+
+	if(changed) {
+		LM_DBG("no child left for dialog [%u:%u]\n", h_entry, h_id);
+		if(dlg_db_mode == DB_MODE_REALTIME)
+			update_dialog_dbinfo(parent);
+	}
+
+	dlg_release(parent);
+}
+
+/*!
  * \brief Helper function to get a dialog corresponding to a SIP message
  * \see get_dlg
  * \param h_entry hash index in the directory list
@@ -1232,7 +1412,10 @@ void next_state_dlg(
 					dlg->state = DLG_STATE_EARLY;
 					break;
 				default:
-					log_next_state_dlg(event, dlg);
+					/* replies to a local request are not serialized, a
+					 * provisional one can be handled after the final one */
+					if(!(dlg->iflags & DLG_IFLAG_LOCAL_UAC))
+						log_next_state_dlg(event, dlg);
 			}
 			break;
 		case DLG_EVENT_RPL3xx:
@@ -1367,6 +1550,18 @@ void next_state_dlg(
 	LM_DBG("dialog %p changed from state %d to "
 		   "state %d, due event %d (ref %d)\n",
 			dlg, *old_state, *new_state, event, dlg->ref);
+
+	/* a terminated parent takes its side calls with it */
+	if(*new_state == DLG_STATE_DELETED && *old_state != DLG_STATE_DELETED
+			&& (dlg->iflags & DLG_IFLAG_HAS_CHILDREN)) {
+		dlg_end_children(dlg->h_entry, dlg->h_id);
+	}
+
+	/* the last child to terminate clears the flag of its parent */
+	if(*new_state == DLG_STATE_DELETED && *old_state != DLG_STATE_DELETED
+			&& dlg->parent_h_id != 0) {
+		dlg_update_parent_flag(dlg->parent_h_entry, dlg->parent_h_id);
+	}
 }
 
 /**
