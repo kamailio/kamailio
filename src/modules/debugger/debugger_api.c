@@ -507,7 +507,7 @@ int dbg_init_bp_list(void)
 		_dbg_bp_list->set |= DBG_ABKPOINT_ON;
 	if(_dbg_cfgtrace == 1)
 		_dbg_bp_list->set |= DBG_CFGTRACE_ON;
-	sr_event_register_cb(SREV_CFG_RUN_ACTION, dbg_cfg_trace);
+	sr_event_register_cb(SREV_CFG_RUN_ACTION, dbg_cfg_trace, 0);
 	return 0;
 }
 
