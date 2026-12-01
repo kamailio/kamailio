@@ -70,22 +70,22 @@ Each new feature needs documentation where users look for it:
 | a pseudo-variable or transformation | the wiki: [pseudo-variables cookbook](https://www.kamailio.org/wikidocs/cookbooks/devel/pseudovariables/) or [transformations cookbook](https://www.kamailio.org/wikidocs/cookbooks/devel/transformations/) |
 | a function exported to the configuration file | export it both as a native configuration function and as a [KEMI](https://www.kamailio.org/docs/tutorials/devel/kamailio-kemi-framework/) function |
 
-Module documentation lives in docbook XML files. Docbook is the XML format that the build turns into each module's `README`. Follow these rules for the `README`:
+Module documentation lives in docbook XML files. Docbook is the XML format that the build turns into each module's `README.md`. Follow these rules for the `README.md`:
 
 1. Edit the XML files in `src/modules/<name>/doc/` and commit only those files.
-2. Leave the module `README` file unchanged. A script on the Kamailio server regenerates the `README` files from the XML files every few hours.
-3. A new module is the one exception: commit its first `README` once, together with the XML files.
-4. To check the result locally, regenerate the `README`, then restore it before you commit (see the commands below).
+2. Leave the module `README.md` file unchanged. A script on the Kamailio server regenerates the `README.md` files from the XML files every few hours.
+3. A new module is the one exception: commit its first `README.md` once, together with the XML files.
+4. To check the result locally, regenerate the `README.md`, then restore it before you commit (see the commands below).
 
-The regeneration needs xsltproc and lynx installed:
+The regeneration needs xsltproc and pandoc installed:
 
 ```sh
 # from the repository root, with the Makefile build system
 make modules-readme modules=src/modules/<name>
 # from the repository root, with CMake, after configuring a build directory named build
 cmake --build build --target <name>_readme
-# from the repository root: restore the README of an existing module before committing
-git checkout src/modules/<name>/README
+# from the repository root: restore the README.md of an existing module before committing
+git checkout src/modules/<name>/README.md
 ```
 
 The wiki page [Writing Docbook Files for Module Readme](https://www.kamailio.org/wikidocs/devel/module-docbook-readme/) describes the file names and section IDs.
@@ -156,7 +156,7 @@ Follow these rules for the body:
   - without emoticons or personal statements. For example, leave out that John Smith requested the feature, and especially that he owes you a beer now.
 - Credits can be given:
   - as a short statement that names the person or entity
-  - but a commit that introduces a new module carries no credits. The copyright holder appears in the `README` and in the copyright header of each file instead.
+  - but a commit that introduces a new module carries no credits. The copyright holder appears in the `README.md` and in the copyright header of each file instead.
 - Reference bug tracker items or pull requests in the body, never in the first line, as `GH #XYZ` with the issue number.
 - For fixes reported by a static analyzer or another tool, describe what you fixed or changed. You can name a well known tool in the body, after the technical details.
 - Reference only public resources. Leave out private links and the IDs of non-public analyzer reports.
