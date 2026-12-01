@@ -413,8 +413,9 @@ done:
 
 int uac_cseq_register_callbacks(void)
 {
-	if(sr_event_register_cb(SREV_NET_DATA_IN, uac_cseq_msg_received) < 0
-			|| sr_event_register_cb(SREV_NET_DATA_OUT, uac_cseq_msg_sent) < 0) {
+	if(sr_event_register_cb(SREV_NET_DATA_IN, uac_cseq_msg_received, 0) < 0
+			|| sr_event_register_cb(SREV_NET_DATA_OUT, uac_cseq_msg_sent, 0)
+					   < 0) {
 		LM_ERR("failed to register cseq network callbacks\n");
 		return -1;
 	}
