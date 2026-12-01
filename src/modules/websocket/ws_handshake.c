@@ -769,6 +769,9 @@ int ws_handle_handshake(struct sip_msg *msg)
 		con->type = con->rcv.proto = PROTO_WS;
 	msg->rpl_send_flags.f &= ~SND_F_CON_CLOSE;
 	if(ws_send_reply(msg, 101, &str_status_switching_protocols, &headers) < 0) {
+		/* restore the transport of the connection */
+		con->type = con->rcv.proto =
+				(con->type == PROTO_WSS) ? PROTO_TLS : PROTO_TCP;
 		if((wsc = wsconn_get(msg->rcv.proto_reserved1)) != NULL) {
 			wsconn_rm(wsc, WSCONN_EVENTROUTE_NO);
 			wsconn_put(wsc);
