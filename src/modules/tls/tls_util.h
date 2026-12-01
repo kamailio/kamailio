@@ -46,6 +46,7 @@ static inline int tls_err_ret(
 	long err;
 	int ret = 0;
 	const char *sn = NULL;
+	char ebuf[256];
 
 	if((*tls_domains_cfg)->srv_default->ctx
 			&& (*tls_domains_cfg)->srv_default->ctx[0]) {
@@ -54,8 +55,9 @@ static inline int tls_err_ret(
 		}
 		while((err = ERR_get_error())) {
 			ret = 1;
-			ERR("%s%s (sni: %s)\n", s ? s : "", ERR_error_string(err, 0),
-					(sn) ? sn : "unknown");
+			/* own buffer: mode 2 pool threads log here at the same time */
+			ERR_error_string_n(err, ebuf, sizeof(ebuf));
+			ERR("%s%s (sni: %s)\n", s ? s : "", ebuf, (sn) ? sn : "unknown");
 		}
 	}
 	return ret;

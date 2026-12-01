@@ -1191,6 +1191,7 @@ void tls_h_tcpconn_close_f(struct tcp_connection *c, int fd)
 				_tcpconn_write_nb(fd, c, (char *)wr.buf, wr.used);
 			/* we don't bother reading anything (we don't want to wait
                on close) */
+			tls_set_mbufs(c, 0, 0);
 		}
 		lock_release(&c->write_lock);
 	}
@@ -1513,8 +1514,9 @@ bug:
 			"(%p) end error (offs %d, %d encoded) => -1\n", c, offs, wr.used);
 	return -1;
 ssl_eof:
+	tls_set_mbufs(c, 0, 0);
 	c->state = S_CONN_EOF;
-	/* mode 2: c->flags belongs to the io_wait thread; the write job's -1 closes c */
+	/* mode 2: io_wait owns c->flags; the read path closes c on close_notify */
 	if(ksr_tcp_main_threads != 2)
 		c->flags |= F_CONN_FORCE_EOF;
 	*pbuf = (const char *)wr.buf;
@@ -1840,6 +1842,7 @@ continue_ssl_read:
 			} else {
 				/* tls_connect failed/needs more IO */
 				if(unlikely(n < 0 && ssl_error == SSL_ERROR_NONE)) {
+					tls_set_mbufs(c, 0, 0);
 					lock_release(&c->write_lock);
 					goto error;
 				}
@@ -1856,6 +1859,7 @@ continue_ssl_read:
 			} else {
 				/* tls_accept failed/needs more IO */
 				if(unlikely(n < 0 && ssl_error == SSL_ERROR_NONE)) {
+					tls_set_mbufs(c, 0, 0);
 					lock_release(&c->write_lock);
 					goto error;
 				}
