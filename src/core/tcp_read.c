@@ -1880,6 +1880,9 @@ int tcpconn_read_haproxy(struct tcp_connection *c)
 			case 0x01: /* PROXY command */
 				switch(hdr.v2.fam) {
 					case 0x11: /* TCPv4 */
+						/* the header length must cover the address block */
+						if(ntohs(hdr.v2.len) < sizeof(hdr.v2.addr.ip4))
+							return -1;
 						src_ip->af = AF_INET;
 						src_ip->len = 4;
 						src_ip->u.addr32[0] = hdr.v2.addr.ip4.src_addr;
@@ -1893,6 +1896,9 @@ int tcpconn_read_haproxy(struct tcp_connection *c)
 						goto done;
 
 					case 0x21: /* TCPv6 */
+						/* the header length must cover the address block */
+						if(ntohs(hdr.v2.len) < sizeof(hdr.v2.addr.ip6))
+							return -1;
 						src_ip->af = AF_INET6;
 						src_ip->len = 16;
 						memcpy(src_ip->u.addr, hdr.v2.addr.ip6.src_addr, 16);
