@@ -120,13 +120,27 @@ loadmodule "tls_wolfssl.so"
 
 		<section id="tls_wolfssl.compile">
 			<title>Compiling the wolfSSL TLS Module</title>
-			<para> The development package for wolfSSL is required (libwolfssl-dev or equivalent).
-                        The module requires PKCS#11 support so <code>-DHAVE_PKCS11</code> must be used in building
-                        the library (e.g. Debian/Ubuntu).
+			<para>
+	The module builds against the wolfSSL library of the platform, found with
+	pkg-config (<filename>wolfssl.pc</filename>): install its development
+	package, e.g. <emphasis>libwolfssl-dev</emphasis> on Debian/Ubuntu
+	(<emphasis>wolfssl-devel</emphasis> on RPM based distributions). The
+	library must be built with PKCS#11 support (<code>-DHAVE_PKCS11</code>,
+	configure option <code>--enable-pkcs11</code>), as Debian/Ubuntu do.
 			</para>
 			<para>
-	In most case compiling the wolfSSL TLS module is as simple as:
-
+	wolfSSL does not use semantic versioning: a release can change the soname
+	of the library (e.g. wolfSSL 5.8.4 provides
+	<filename>libwolfssl.so.44</filename>, 5.9.4
+	<filename>libwolfssl.so.46</filename>). The module links the soname it
+	was built against, so rebuild it after a wolfSSL upgrade that changes the
+	soname. Otherwise &kamailio; does not start: <quote>could not open module
+	tls_wolfssl.so: libwolfssl.so.46: cannot open shared object file</quote>.
+	Packagers: rebuild the tls_wolfssl package with each such wolfSSL upgrade.
+			</para>
+			<para>
+	With the development package installed, compiling the module is as simple
+	as:
 	<programlisting>
 ...
 make -C modules/tls_wolfssl
@@ -134,8 +148,41 @@ make -C modules/tls_wolfssl
 cd build; make tls_wolfssl
 ...
 	</programlisting>
-
-		        </para>
+			</para>
+			<para>
+	If the platform has no wolfSSL package, or one without PKCS#11 support,
+	build and install wolfSSL 5.9.4 (the version the module is tested with),
+	using the flags from the notes above:
+	<programlisting>
+...
+curl -LO https://github.com/wolfSSL/wolfssl/archive/refs/tags/v5.9.4-stable.tar.gz
+tar xzf v5.9.4-stable.tar.gz
+cd wolfssl-5.9.4-stable
+./autogen.sh
+./configure --prefix=/usr/local --enable-distro --enable-pkcs11 \
+    --enable-cryptocb-rsa-pad --disable-examples
+make -j$(nproc)
+sudo make install
+# add /usr/local/lib to the loader path where it is not there (e.g. RHEL)
+echo /usr/local/lib | sudo tee /etc/ld.so.conf.d/wolfssl.conf
+sudo ldconfig
+...
+	</programlisting>
+			</para>
+			<para>
+	The install provides <filename>/usr/local/lib/pkgconfig/wolfssl.pc</filename>.
+	Point pkg-config at it when building &kamailio; (with cmake, in a new build
+	directory, so the search runs again):
+	<programlisting>
+...
+export PKG_CONFIG_PATH=/usr/local/lib/pkgconfig
+make -C modules/tls_wolfssl
+# cmake
+cmake -S . -B build -DINCLUDE_MODULES="tls_wolfssl"
+cd build; make tls_wolfssl
+...
+	</programlisting>
+			</para>
 		</section>
 		<section id="tls.pkcs11">
 			<sectioninfo></sectioninfo>
