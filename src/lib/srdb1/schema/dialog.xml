@@ -9,7 +9,7 @@
 
 <table id="dialog" xmlns:db="http://docbook.org/ns/docbook">
 	<name>dialog</name>
-	<version>7</version>
+	<version>8</version>
 	<type db="db_mysql">&MYSQL_TABLE_TYPE;</type>
 	<description>
 		<db:para>Persistent dialog information for the dialog module. More
@@ -212,6 +212,26 @@
 		<size>&long_hf_len;</size>
 		<null/>
 		<description>Extra data associated to the dialog (e.g., serialized profiles).</description>
+	</column>
+
+	<column>
+		<name>parent_h_id</name>
+		<type>unsigned int</type>
+		<size>10</size>
+		<default>0</default>
+		<description>Hash id of the parent dialog, for a side call of another
+		dialog. A parent_h_id of 0 means there is no parent.
+		</description>
+	</column>
+
+	<column>
+		<name>parent_h_entry</name>
+		<type>unsigned int</type>
+		<size>10</size>
+		<default>0</default>
+		<description>Hash entry of the parent dialog, for a side call of another
+		dialog. A parent_h_id of 0 means there is no parent.
+		</description>
 	</column>
 
 	<index>
