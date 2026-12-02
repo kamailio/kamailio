@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE book PUBLIC "-//OASIS//DTD DocBook XML V4.4//EN"
+"http://www.oasis-open.org/docbook/xml/4.4/docbookx.dtd" [
+
+<!-- Include general documentation entities -->
+<!ENTITY % docentities SYSTEM "../../../../doc/docbook/entities.xml">
+%docentities;
+
+]>
+<book id="siprec" xmlns:xi="http://www.w3.org/2001/XInclude">
+    <title>SIPREC Module</title>
+    <bookinfo>
+	<authorgroup>
+		<author>
+		<firstname>Torrey</firstname>
+		<surname>Searle</surname>
+		</author>
+	</authorgroup>
+	<copyright>
+	    <year>2026</year>
+	    <holder>Torrey Searle</holder>
+	</copyright>
+    </bookinfo>
+
+
+    <xi:include href="siprec_admin.xml"/>
+
+</book>
