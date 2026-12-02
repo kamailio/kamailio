@@ -1555,14 +1555,22 @@ static int tcp_reactor_connect_do(tcp_reactor_connect_req_t *creq)
 	 * since this worker's lookup missed => reuse it if so; the tls
 	 * match_domain hook takes the worker's attributes from creq->cinfo */
 	tcp_reactor_creq_cinfo = &creq->cinfo;
-	if(tcp_connection_match == TCPCONN_MATCH_STRICT
-			|| (creq->send_flags.f & SND_F_FORCE_PROTO)) {
+	if(creq->send_flags.f & SND_F_WS_HANDSHAKE) {
+		cc = NULL; /* ws_connect(): the handshake gets its own connection */
+	} else if(tcp_connection_match == TCPCONN_MATCH_STRICT
+			  || (creq->send_flags.f & SND_F_FORCE_PROTO)) {
 		cc = tcpconn_lookup(creq->id, &cip, cport, cfrom, creq->try_local_port,
 				con_lifetime, creq->proto);
 	} else {
 		cc = tcpconn_get(creq->id, &cip, cport, cfrom, con_lifetime);
 	}
 	tcp_reactor_creq_cinfo = NULL;
+	/* a close-after-send match is a miss, as in tcp_send() */
+	if(cc != NULL && unlikely(tcpconn_close_after_send(cc))) {
+		if(unlikely(tcpconn_put(cc)))
+			tcpconn_destroy(cc);
+		cc = NULL;
+	}
 	if(cc != NULL) {
 		/* reuse: stage on wsq for a pool write job, as for CONN_WRITE_REQ;
 		 * a pool job may own cc (mid-read) */
