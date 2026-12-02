@@ -2475,6 +2475,57 @@ dlg_child_bye("$dlg_var(child)");
 		</example>
 	</section>
 
+	<section id="dialog.f.dlg_child_get_parent">
+		<title>
+		<function moreinfo="none">dlg_child_get_parent([pvar])</function>
+		</title>
+		<para>
+		Make the parent of the current dialog, a child call, the current dialog
+		for the rest of the script execution. <varname>$dlg(...)</varname> and
+		<varname>$dlg_var(...)</varname> refer to the parent afterwards.
+		</para>
+		<para>
+		If <emphasis>pvar</emphasis> is given, it receives the identifier of
+		the child, as <quote>h_entry:h_id</quote>, to be used with
+		<function>dlg_child_req_within()</function> and
+		<function>dlg_child_bye()</function>. It is written after the change
+		of dialog, so a <varname>$dlg_var(...)</varname> belongs to the parent.
+		</para>
+		<para>
+		A request received within a child call has to be processed with
+		<function>dlg_manage()</function> before calling this function.
+		&kamailio; sent the INVITE of the child, so the request has no
+		<quote>Route</quote> header for it to be matched with, and without
+		<function>dlg_manage()</function> the child dialog does not see it: a
+		BYE does not terminate the child, for instance. Once the parent is the
+		current dialog, <function>dlg_manage()</function> has no effect. The
+		request also has to be replied to from the configuration file.
+		</para>
+		<para>
+		It returns true (1) on success. It returns false (-1) if there is no
+		current dialog, if it is not a child call or if its parent no longer
+		exists, and the current dialog is not changed then.
+		</para>
+		<example>
+		<title><function>dlg_child_get_parent</function> usage</title>
+		<programlisting format="linespecific">
+...
+# a request from the far end of a child call, told apart by its Call-ID
+if(is_method("INFO") &amp;&amp; $ci =~ "^child-") {
+    # let the child dialog process it, then reply
+    dlg_manage();
+    sl_send_reply("200", "OK");
+    if(dlg_child_get_parent("$var(child)")) {
+        # in the context of the parent dialog, end the child call
+        dlg_child_bye("$var(child)");
+    }
+    exit;
+}
+...
+</programlisting>
+		</example>
+	</section>
+
 	<section id="dialog.f.dlg_manage">
 		<title>
 		<function moreinfo="none">dlg_manage()</function>
