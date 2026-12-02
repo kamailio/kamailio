@@ -44,6 +44,38 @@ typedef struct dlg_cell *(*get_dlg_f)(struct sip_msg *msg);
 
 typedef void (*release_dlg_f)(struct dlg_cell *dlg);
 
+/*
+ * Child calls, side calls linked to a parent dialog. The str parameters
+ * must not be NULL, except where noted.
+ */
+
+/* send an INVITE as a child of the dialog in context, the parameters being
+ * those of t_uac_send(); cb, which may be NULL, is registered on the child
+ * before any reply is processed; child is set to the id of the new dialog;
+ * returns 1 on success, -1 on failure */
+typedef int (*dlg_child_new_call_f)(str *ruri, str *nexthop, str *send_socket,
+		str *headers, str *body, dlg_child_cb_t *cb, dlg_iuid_t *child);
+
+/* send a request within an answered child dialog; headers, content_type and
+ * content may be NULL; returns 1 on success, -1 on failure */
+typedef int (*dlg_child_req_within_f)(dlg_iuid_t *child, str *method,
+		str *headers, str *content_type, str *content);
+
+/* end an answered child dialog with a BYE; headers may be NULL;
+ * returns 1 on success, -1 on failure */
+typedef int (*dlg_child_bye_f)(dlg_iuid_t *child, str *headers);
+
+/* get the id of the parent of a child dialog, in any state; the parent may
+ * have ended; returns 1 on success, -1 if child is not a child dialog */
+typedef int (*dlg_child_get_parent_f)(dlg_iuid_t *child, dlg_iuid_t *parent);
+
+/* make the dialog iuid the current one, so that the functions working on the
+ * dialog in context use it outside of the processing of its messages; an h_id
+ * of 0 leaves no current dialog; previous, which may be NULL, is set to the
+ * former one, to be restored with a second call;
+ * returns 1 on success, -1 if there is no such dialog or it has ended */
+typedef int (*dlg_set_ctx_dialog_f)(dlg_iuid_t *iuid, dlg_iuid_t *previous);
+
 struct dlg_binds
 {
 	register_dlgcb_f register_dlgcb;
@@ -55,6 +87,11 @@ struct dlg_binds
 	get_dlg_varstatus_f get_dlg_varstatus;
 	get_dlg_f get_dlg;
 	release_dlg_f release_dlg;
+	dlg_child_new_call_f child_new_call;
+	dlg_child_req_within_f child_req_within;
+	dlg_child_bye_f child_bye;
+	dlg_child_get_parent_f child_get_parent;
+	dlg_set_ctx_dialog_f set_ctx_dialog;
 };
 
 
