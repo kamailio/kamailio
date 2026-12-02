@@ -128,33 +128,62 @@ void sr_event_cb_init(void)
 /**
  *
  */
-int sr_event_register_cb(int type, sr_event_cb_f f, int rank)
+static int sr_event_item_insert_head(
+		sr_event_item_t *items, sr_event_cb_f f, int rank)
 {
 	int i;
+	int k;
+
+	for(i = 0; i < SREV_CB_LIST_SIZE && items[i].cbf; i++)
+		;
+	if(i == SREV_CB_LIST_SIZE)
+		return -1;
+
+	/* Keep higher ranks first and preserve registration order for equal ranks. */
+	for(k = i; k > 0 && rank > items[k - 1].rank; k--)
+		items[k] = items[k - 1];
+	items[k].cbf = f;
+	items[k].rank = rank;
+	return 0;
+}
+
+/**
+ *
+ */
+static int sr_event_item_insert_tail(
+		sr_event_item_t *items, sr_event_cb_f f, int rank)
+{
+	int i;
+	int k;
+
+	for(i = SREV_CB_LIST_SIZE - 1; i >= 0 && items[i].cbf; i--)
+		;
+	if(i < 0)
+		return -1;
+
+	/* Keep higher ranks last and reverse registration order for equal ranks. */
+	for(k = i; k < SREV_CB_LIST_SIZE - 1 && rank > items[k + 1].rank; k++)
+		items[k] = items[k + 1];
+	items[k].cbf = f;
+	items[k].rank = rank;
+	return 0;
+}
+
+/**
+ *
+ */
+int sr_event_register_cb(int type, sr_event_cb_f f, int rank)
+{
 	sr_event_item_t *item = NULL;
 
 	sr_event_cb_init();
 	switch(type) {
 		case SREV_NET_DATA_IN:
-			for(i = 0; i < SREV_CB_LIST_SIZE; i++) {
-				if(_sr_events_list.net_data_in[i].cbf == 0) {
-					item = &_sr_events_list.net_data_in[i];
-					break;
-				}
-			}
-			if(i == SREV_CB_LIST_SIZE)
-				return -1;
-			break;
+			return sr_event_item_insert_head(
+					_sr_events_list.net_data_in, f, rank);
 		case SREV_NET_DATA_OUT:
-			for(i = SREV_CB_LIST_SIZE - 1; i >= 0; i--) {
-				if(_sr_events_list.net_data_out[i].cbf == 0) {
-					item = &_sr_events_list.net_data_out[i];
-					break;
-				}
-			}
-			if(i < 0)
-				return -1;
-			break;
+			return sr_event_item_insert_tail(
+					_sr_events_list.net_data_out, f, rank);
 		case SREV_CORE_STATS:
 			if(_sr_events_list.core_stats.cbf == 0)
 				item = &_sr_events_list.core_stats;
@@ -216,15 +245,8 @@ int sr_event_register_cb(int type, sr_event_cb_f f, int rank)
 				return -1;
 			break;
 		case SREV_TCP_CLOSED:
-			for(i = 0; i < SREV_CB_LIST_SIZE; i++) {
-				if(_sr_events_list.tcp_closed[i].cbf == 0) {
-					item = &_sr_events_list.tcp_closed[i];
-					break;
-				}
-			}
-			if(i == SREV_CB_LIST_SIZE)
-				return -1;
-			break;
+			return sr_event_item_insert_head(
+					_sr_events_list.tcp_closed, f, rank);
 		case SREV_NET_DATA_RECV:
 			if(_sr_events_list.net_data_recv.cbf == 0)
 				item = &_sr_events_list.net_data_recv;
@@ -238,25 +260,11 @@ int sr_event_register_cb(int type, sr_event_cb_f f, int rank)
 				return -1;
 			break;
 		case SREV_SIP_REPLY_OUT:
-			for(i = 0; i < SREV_CB_LIST_SIZE; i++) {
-				if(_sr_events_list.sip_reply_out[i].cbf == 0) {
-					item = &_sr_events_list.sip_reply_out[i];
-					break;
-				}
-			}
-			if(i == SREV_CB_LIST_SIZE)
-				return -1;
-			break;
+			return sr_event_item_insert_head(
+					_sr_events_list.sip_reply_out, f, rank);
 		case SREV_TCP_WS_CLOSE:
-			for(i = 0; i < SREV_CB_LIST_SIZE; i++) {
-				if(_sr_events_list.tcp_ws_close[i].cbf == 0) {
-					item = &_sr_events_list.tcp_ws_close[i];
-					break;
-				}
-			}
-			if(i == SREV_CB_LIST_SIZE)
-				return -1;
-			break;
+			return sr_event_item_insert_head(
+					_sr_events_list.tcp_ws_close, f, rank);
 		case SREV_TCP_WS_HANDSHAKE:
 			if(_sr_events_list.tcp_ws_handshake.cbf == 0)
 				item = &_sr_events_list.tcp_ws_handshake;
