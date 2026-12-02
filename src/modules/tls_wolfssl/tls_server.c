@@ -578,10 +578,12 @@ static int tls_complete_init(struct tcp_connection *c)
 
 	/* ciphertext goes through the mbufs set by tls_set_mbufs() */
 	tls_bio_mbuf_attach(data->ssl, &data->mbd);
-	c->extra_data = data;
 
 	/* link the extra data struct inside ssl connection*/
 	wolfSSL_set_app_data(data->ssl, data);
+	/* publish last: tls_fix_connection() reads extra_data unlocked */
+	membar_write();
+	c->extra_data = data;
 	return 0;
 
 error:
