@@ -349,9 +349,15 @@ static void tls_list(rpc_t *rpc, void *c)
 					dst_ip, "dst_port", con->rcv.dst_port);
 			if(tls_d) {
 				tls_info = tls_info_buf;
-				/* tls data */
+				/* tls data; try the write lock: under TCPCONN_LOCK, a holder
+				 * can wait for TCPCONN_LOCK (mode 0: tls:connection-out) */
+				if(lock_try(&con->write_lock) != 0) {
+					rpc->struct_add(handle, "sddds", "cipher", tls_info,
+							"ct_wq_size", 0, "enc_rd_buf", 0, "flags",
+							tls_d->flags, "state", "busy");
+					continue;
+				}
 				state = "unknown/error";
-				lock_get(&con->write_lock);
 				switch(tls_d->state) {
 					case S_TLS_NONE:
 						state = "none/init";
