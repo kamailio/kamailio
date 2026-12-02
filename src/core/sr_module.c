@@ -1137,6 +1137,11 @@ static int ksr_module_init_index(
 	return -1;
 }
 
+static int ksr_module_init_is_wildcard(const char *name)
+{
+	return name[0] == '*' && name[1] == '\0';
+}
+
 /*
  * Build a stable topological order for mod_init callbacks. The module list is
  * deliberately left untouched because its order is also used by other module
@@ -1198,6 +1203,33 @@ static int ksr_module_init_order(sr_module_t ***ordered, int *ordered_count)
 
 	applicable = 0;
 	for(rule = _ksr_module_init_rules; rule; rule = rule->next) {
+		if(ksr_module_init_is_wildcard(rule->before)) {
+			after = ksr_module_init_index(modules, module_count, rule->after);
+			if(after < 0) {
+				LM_DBG("ignoring module initialization ordering rule: "
+					   "module %s not loaded\n",
+						rule->after);
+				continue;
+			}
+			indegree[after] += module_count - 1;
+			applicable += module_count - 1;
+			continue;
+		}
+		if(ksr_module_init_is_wildcard(rule->after)) {
+			before = ksr_module_init_index(modules, module_count, rule->before);
+			if(before < 0) {
+				LM_DBG("ignoring module initialization ordering rule: "
+					   "module %s not loaded\n",
+						rule->before);
+				continue;
+			}
+			for(j = 0; j < module_count; j++) {
+				if(j != before)
+					indegree[j]++;
+			}
+			applicable += module_count - 1;
+			continue;
+		}
 		before = ksr_module_init_index(modules, module_count, rule->before);
 		after = ksr_module_init_index(modules, module_count, rule->after);
 		if(before < 0 || after < 0) {
@@ -1230,6 +1262,24 @@ static int ksr_module_init_order(sr_module_t ***ordered, int *ordered_count)
 		selected[pick] = 1;
 		result[i] = modules[pick];
 		for(rule = _ksr_module_init_rules; rule; rule = rule->next) {
+			if(ksr_module_init_is_wildcard(rule->before)) {
+				after = ksr_module_init_index(
+						modules, module_count, rule->after);
+				if(after >= 0 && pick != after)
+					indegree[after]--;
+				continue;
+			}
+			if(ksr_module_init_is_wildcard(rule->after)) {
+				before = ksr_module_init_index(
+						modules, module_count, rule->before);
+				if(before == pick) {
+					for(j = 0; j < module_count; j++) {
+						if(j != before)
+							indegree[j]--;
+					}
+				}
+				continue;
+			}
 			before = ksr_module_init_index(modules, module_count, rule->before);
 			after = ksr_module_init_index(modules, module_count, rule->after);
 			if(before == pick && after >= 0)
@@ -1245,6 +1295,24 @@ static int ksr_module_init_order(sr_module_t ***ordered, int *ordered_count)
 						modules[j]->exports.name);
 		}
 		for(rule = _ksr_module_init_rules; rule; rule = rule->next) {
+			if(ksr_module_init_is_wildcard(rule->before)) {
+				after = ksr_module_init_index(
+						modules, module_count, rule->after);
+				if(after >= 0 && !selected[after])
+					LM_ERR("unresolved constraint: %s must initialize after "
+						   "every other module\n",
+							rule->after);
+				continue;
+			}
+			if(ksr_module_init_is_wildcard(rule->after)) {
+				before = ksr_module_init_index(
+						modules, module_count, rule->before);
+				if(before >= 0 && !selected[before])
+					LM_ERR("unresolved constraint: %s must initialize before "
+						   "every other module\n",
+							rule->before);
+				continue;
+			}
 			before = ksr_module_init_index(modules, module_count, rule->before);
 			after = ksr_module_init_index(modules, module_count, rule->after);
 			if(before >= 0 && after >= 0 && !selected[before]

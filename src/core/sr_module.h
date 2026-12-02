@@ -145,7 +145,8 @@ void ksr_module_set_flag(unsigned int flag);
  * intended to be called from a module's mod_register() function. Repeating a
  * constraint is allowed.
  * @param crtmod name of the module declaring the constraint
- * @param posmod name of the module to initialize after/before crtmod
+ * @param posmod name of the module to initialize after/before crtmod; "*"
+ * means every other loaded module
  * @return 0 on success, -1 on error
  */
 int ksr_module_init_before(const char *crtmod, const char *posmod);
