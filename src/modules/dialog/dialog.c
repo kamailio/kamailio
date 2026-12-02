@@ -642,9 +642,8 @@ static int mod_init(void)
 	}
 
 	if(dlg_ka_interval != 0 && dlg_ka_interval < 30) {
-		LM_ERR("ka interval too low (%d), has to be at least 30\n",
+		LM_DBG("ka interval too low (%d), recommended to be at least 30\n",
 				dlg_ka_interval);
-		return -1;
 	}
 
 	dlg_event_rt[DLG_EVENTRT_START] = route_lookup(&event_rt, "dialog:start");
