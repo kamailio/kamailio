@@ -45,6 +45,15 @@ static struct dlg_var *_dlg_var_table = 0;
 /*! ID of the current message */
 static int _dlg_var_msg_id = 0;
 
+void dlg_ctx_restore(void)
+{
+	if(_dlg_ctx.switched == 0)
+		return;
+	_dlg_ctx.iuid = _dlg_ctx.request_iuid;
+	_dlg_ctx.dir = _dlg_ctx.request_dir;
+	_dlg_ctx.switched = 0;
+}
+
 int dlg_cfg_cb(sip_msg_t *msg, unsigned int flags, void *cbp)
 {
 	dlg_cell_t *dlg;
@@ -52,6 +61,8 @@ int dlg_cfg_cb(sip_msg_t *msg, unsigned int flags, void *cbp)
 		return 1;
 	}
 	if(flags & POST_SCRIPT_CB) {
+		/* the references released here belong to the dialog of the request */
+		dlg_ctx_restore();
 		dlg = dlg_get_ctx_dialog();
 		if(dlg != NULL) {
 			if(_dlg_ctx.t == 0

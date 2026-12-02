@@ -207,6 +207,9 @@ static int w_dlg_child_req5(
 static int w_dlg_child_bye1(sip_msg_t *, char *, char *);
 static int w_dlg_child_bye2(sip_msg_t *, char *, char *);
 static int fixup_dlg_child_str(void **param, int param_no);
+static int w_dlg_child_get_parent0(sip_msg_t *, char *, char *);
+static int w_dlg_child_get_parent1(sip_msg_t *, char *, char *);
+static int fixup_dlg_child_get_parent(void **param, int param_no);
 static int w_dlg_bye(struct sip_msg *, char *, char *);
 static int w_dlg_refer(struct sip_msg *, char *, char *);
 static int w_dlg_refer_did(sip_msg_t *, char *, char *, char *, char *);
@@ -262,6 +265,10 @@ static int dlg_sip_reply_out(sr_event_param_t *evp);
 static cmd_export_t cmds[]={
 	{"dlg_manage", (cmd_function)w_dlg_manage,            0,0,
 			0, REQUEST_ROUTE },
+	{"dlg_child_get_parent", (cmd_function)w_dlg_child_get_parent0, 0,
+			0, 0, ANY_ROUTE },
+	{"dlg_child_get_parent", (cmd_function)w_dlg_child_get_parent1, 1,
+			fixup_dlg_child_get_parent, 0, ANY_ROUTE },
 	{"dlg_child_new_call", (cmd_function)w_dlg_child_new_call5, 5,
 			fixup_dlg_child_new_call, 0, ANY_ROUTE },
 	{"dlg_child_new_call", (cmd_function)w_dlg_child_new_call6, 6,
@@ -1295,6 +1302,27 @@ static int w_dlg_manage(struct sip_msg *msg, char *s1, char *s2)
 }
 
 /**
+ * write the identifier of a child call, as "h_entry:h_id"
+ */
+static int dlg_child_set_handle(
+		sip_msg_t *msg, pv_spec_t *pvs, dlg_iuid_t *child)
+{
+	pv_value_t val;
+	char idbuf[2 * INT2STR_MAX_LEN];
+
+	memset(&val, 0, sizeof(pv_value_t));
+	val.flags = PV_VAL_STR;
+	val.rs.s = idbuf;
+	val.rs.len = snprintf(
+			idbuf, sizeof(idbuf), "%u:%u", child->h_entry, child->h_id);
+	if(pvs->setf(msg, &pvs->pvp, (int)EQ_T, &val) < 0) {
+		LM_ERR("failed to set the output variable\n");
+		return -1;
+	}
+	return 0;
+}
+
+/**
  *
  */
 static int fixup_dlg_child_new_call(void **param, int param_no)
@@ -1322,8 +1350,6 @@ static int w_dlg_child_new_call6(sip_msg_t *msg, char *p1, char *p2, char *p3,
 	str vals[5] = {STR_NULL};
 	dlg_iuid_t child = {0};
 	pv_spec_t *pvs = (pv_spec_t *)p6;
-	pv_value_t val;
-	char idbuf[2 * INT2STR_MAX_LEN];
 	int i;
 
 	for(i = 0; i < 5; i++) {
@@ -1338,17 +1364,8 @@ static int w_dlg_child_new_call6(sip_msg_t *msg, char *p1, char *p2, char *p3,
 			< 0)
 		return -1;
 
-	if(pvs != NULL) {
-		memset(&val, 0, sizeof(pv_value_t));
-		val.flags = PV_VAL_STR;
-		val.rs.s = idbuf;
-		val.rs.len = snprintf(
-				idbuf, sizeof(idbuf), "%u:%u", child.h_entry, child.h_id);
-		if(pvs->setf(msg, &pvs->pvp, (int)EQ_T, &val) < 0) {
-			LM_ERR("failed to set the output variable\n");
-			return -1;
-		}
-	}
+	if(pvs != NULL && dlg_child_set_handle(msg, pvs, &child) < 0)
+		return -1;
 	return 1;
 }
 
@@ -1364,6 +1381,49 @@ static int w_dlg_child_new_call5(
 static int fixup_dlg_child_str(void **param, int param_no)
 {
 	return fixup_spve_null(param, 1);
+}
+
+static int fixup_dlg_child_get_parent(void **param, int param_no)
+{
+	if(fixup_pvar_null(param, 1) != 0)
+		return -1;
+	if(((pv_spec_t *)(*param))->setf == NULL) {
+		LM_ERR("the output variable is read only\n");
+		return -1;
+	}
+	return 0;
+}
+
+/**
+ * switch to the parent dialog; the identifier of the child is written after
+ * that, so that a $dlg_var() given for it belongs to the parent
+ */
+static int dlg_child_to_parent(sip_msg_t *msg, pv_spec_t *pvs)
+{
+	dlg_iuid_t child = {0};
+	dlg_ctx_t backup;
+
+	backup = _dlg_ctx;
+	if(dlg_child_get_parent(msg, &child) < 0)
+		return -1;
+	if(pvs != NULL && dlg_child_set_handle(msg, pvs, &child) < 0) {
+		_dlg_ctx = backup;
+		return -1;
+	}
+	return 1;
+}
+
+/**
+ * dlg_child_get_parent([pvar])
+ */
+static int w_dlg_child_get_parent0(sip_msg_t *msg, char *s1, char *s2)
+{
+	return dlg_child_to_parent(msg, NULL);
+}
+
+static int w_dlg_child_get_parent1(sip_msg_t *msg, char *pvar, char *s2)
+{
+	return dlg_child_to_parent(msg, (pv_spec_t *)pvar);
 }
 
 /**
@@ -1461,8 +1521,6 @@ static int ki_dlg_child_new_call(sip_msg_t *msg, str *ruri, str *nexthop,
 {
 	dlg_iuid_t child = {0};
 	pv_spec_t *pvs = NULL;
-	pv_value_t val;
-	char idbuf[2 * INT2STR_MAX_LEN];
 
 	if(pvname != NULL && pvname->len > 0) {
 		pvs = pv_cache_get(pvname);
@@ -1476,18 +1534,26 @@ static int ki_dlg_child_new_call(sip_msg_t *msg, str *ruri, str *nexthop,
 			< 0)
 		return -1;
 
-	if(pvs != NULL) {
-		memset(&val, 0, sizeof(pv_value_t));
-		val.flags = PV_VAL_STR;
-		val.rs.s = idbuf;
-		val.rs.len = snprintf(
-				idbuf, sizeof(idbuf), "%u:%u", child.h_entry, child.h_id);
-		if(pvs->setf(msg, &pvs->pvp, (int)EQ_T, &val) < 0) {
-			LM_ERR("failed to set the output variable\n");
+	if(pvs != NULL && dlg_child_set_handle(msg, pvs, &child) < 0)
+		return -1;
+	return 1;
+}
+
+/**
+ *
+ */
+static int ki_dlg_child_get_parent(sip_msg_t *msg, str *pvname)
+{
+	pv_spec_t *pvs = NULL;
+
+	if(pvname != NULL && pvname->len > 0) {
+		pvs = pv_cache_get(pvname);
+		if(pvs == NULL || pvs->setf == NULL) {
+			LM_ERR("invalid output variable [%.*s]\n", pvname->len, pvname->s);
 			return -1;
 		}
 	}
-	return 1;
+	return dlg_child_to_parent(msg, pvs);
 }
 
 /**
@@ -3154,6 +3220,11 @@ static sr_kemi_t sr_kemi_dialog_exports[] = {
 	{ str_init("dialog"), str_init("dlg_manage"),
 		SR_KEMIP_INT, dlg_manage,
 		{ SR_KEMIP_NONE, SR_KEMIP_NONE, SR_KEMIP_NONE,
+			SR_KEMIP_NONE, SR_KEMIP_NONE, SR_KEMIP_NONE }
+	},
+	{ str_init("dialog"), str_init("dlg_child_get_parent"),
+		SR_KEMIP_INT, ki_dlg_child_get_parent,
+		{ SR_KEMIP_STR, SR_KEMIP_NONE, SR_KEMIP_NONE,
 			SR_KEMIP_NONE, SR_KEMIP_NONE, SR_KEMIP_NONE }
 	},
 	{ str_init("dialog"), str_init("dlg_child_req_within"),
