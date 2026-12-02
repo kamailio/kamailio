@@ -5950,7 +5950,7 @@ int wss_send(dest_info_t *dst, const char *buf, unsigned len)
 		wsev.send_flags = dst->send_flags;
 		evp.data = (void *)&wsev;
 		ret = sr_event_exec(SREV_TCP_WS_FRAME_OUT, &evp);
-		tcpconn_put(con);
+		tcpconn_chld_put(con);
 		goto done;
 	} else {
 		LM_CRIT("used with invalid proto %d\n", dst->proto);
