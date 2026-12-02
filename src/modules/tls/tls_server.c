@@ -423,8 +423,12 @@ static int tls_complete_init(struct tcp_connection *c)
 		srvid = tls_get_connect_server_id(&c->cinfo);
 		dom = tls_lookup_cfg(cfg, TLS_DOMAIN_CLI, &c->rcv.dst_ip,
 				c->rcv.dst_port, sname, srvid);
-		ksr_tls_set_connect_server_id(NULL);
-		ksr_tls_set_connect_server_name(NULL);
+		/* mode 0: clear the values of this worker; modes 1/2: the worker
+		 * clears them at tls_h_connect_info_f() */
+		if(!is_tcp_main()) {
+			ksr_tls_set_connect_server_id(NULL);
+			ksr_tls_set_connect_server_name(NULL);
+		}
 	}
 	if(unlikely(c->state < 0)) {
 		BUG("Invalid connection (state %d)\n", c->state);
@@ -1429,15 +1433,14 @@ redo_wr:
 				send_flags->f &= ~SND_F_CON_CLOSE;
 				break; /* or goto end */
 			case SSL_ERROR_WANT_WRITE:
-				if(unlikely(offs == 0)) {
-					/*  error, no record fits in the buffer or
-                 * no partial write enabled and buffer to small to fit
-                 * all the records */
+				if(unlikely(wr.used == 0)) {
+					/* error, nothing encoded - no record fits in the buffer */
 					BUG("write buffer too small (%d/%d bytes)\n", wr.used,
 							wr.size);
 					goto bug;
 				} else {
-					/* offs != 0 => something was "written"  */
+					/* wr_buf full, maybe with offs == 0 (handshake records of
+					 * this call): flush it and retry the rest */
 					*rest_buf = buf + offs;
 					*rest_len = len - offs;
 					/* this function should be called again => disallow

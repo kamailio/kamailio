@@ -258,6 +258,8 @@ int ksr_tls_keylog_peer_init(void)
  */
 int ksr_tls_keylog_peer_send(const SSL *ssl, const char *line)
 {
+	dest_info_t dst;
+
 	if(ksr_tls_keylog_mode == NULL) {
 		return 0;
 	}
@@ -266,16 +268,17 @@ int ksr_tls_keylog_peer_send(const SSL *ssl, const char *line)
 		return 0;
 	}
 
-	if(ksr_tls_keylog_peer_dst.send_sock == NULL) {
-		ksr_tls_keylog_peer_dst.send_sock =
-				get_send_socket(NULL, &ksr_tls_keylog_peer_dst.to, PROTO_UDP);
-		if(ksr_tls_keylog_peer_dst.send_sock == NULL) {
+	/* a local copy: pool threads send concurrently (modes 1/2) */
+	dst = ksr_tls_keylog_peer_dst;
+	if(dst.send_sock == NULL) {
+		dst.send_sock = get_send_socket(NULL, &dst.to, PROTO_UDP);
+		if(dst.send_sock == NULL) {
 			LM_ERR("no send socket for <%s>\n", ksr_tls_keylog_peer.s);
 			return -2;
 		}
 	}
 
-	if(udp_send(&ksr_tls_keylog_peer_dst, (char *)line, strlen(line)) < 0) {
+	if(udp_send(&dst, (char *)line, strlen(line)) < 0) {
 		LM_ERR("failed to send to <%s>\n", ksr_tls_keylog_peer.s);
 		return -1;
 	}
