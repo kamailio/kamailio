@@ -192,11 +192,12 @@ void dlg_on_local_reqin(struct cell *t, int type, struct tmcb_params *param);
  * \brief Send an INVITE as a side call of the dialog in context
  *
  * The parameters are those of t_uac_send(), without the method.
+ * \param cb callbacks for the new dialog, may be NULL
  * \param child set to the unique id of the new dialog on success
  * \return 1 on success, -1 on failure
  */
 int dlg_child_new_call(str *ruri, str *nexthop, str *send_socket, str *headers,
-		str *body, dlg_iuid_t *child);
+		str *body, dlg_child_cb_t *cb, dlg_iuid_t *child);
 
 
 /*!
@@ -209,6 +210,13 @@ int dlg_child_new_call(str *ruri, str *nexthop, str *send_socket, str *headers,
  * \return 1 on success, -1 on failure
  */
 int dlg_child_req_within(str *handle, str *method, str *headers,
+		str *content_type, str *content);
+
+
+/*!
+ * \brief Same as dlg_child_req_within(), with the dialog given by its id
+ */
+int dlg_child_req_within_iuid(dlg_iuid_t *iuid, str *method, str *headers,
 		str *content_type, str *content);
 
 
@@ -227,6 +235,30 @@ int dlg_child_bye(str *handle, str *headers);
  * \return 1 on success, -1 if there is no parent dialog
  */
 int dlg_child_get_parent(sip_msg_t *msg, dlg_iuid_t *child);
+
+
+/*!
+ * \brief Same as dlg_child_bye(), with the dialog given by its id
+ */
+int dlg_child_bye_iuid(dlg_iuid_t *iuid, str *headers);
+
+
+/*!
+ * \brief Get the unique id of the parent of a child dialog
+ * \param child unique id of the child dialog
+ * \param parent set to the unique id of the parent, which may have ended
+ * \return 1 on success, -1 if there is no such child dialog
+ */
+int dlg_child_get_parent_iuid(dlg_iuid_t *child, dlg_iuid_t *parent);
+
+
+/*!
+ * \brief Set the dialog in context
+ * \param iuid unique id of the dialog, an h_id of 0 for none
+ * \param previous set to the former dialog in context, may be NULL
+ * \return 1 on success, -1 if there is no such dialog or it has ended
+ */
+int dlg_set_ctx_dialog(dlg_iuid_t *iuid, dlg_iuid_t *previous);
 
 
 /*!

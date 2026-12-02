@@ -572,6 +572,11 @@ int load_dlg(struct dlg_binds *dlgb)
 	dlgb->get_dlg_varstatus = get_dlg_varstatus;
 	dlgb->get_dlg = dlg_get_msg_dialog;
 	dlgb->release_dlg = dlg_release;
+	dlgb->child_new_call = dlg_child_new_call;
+	dlgb->child_req_within = dlg_child_req_within_iuid;
+	dlgb->child_bye = dlg_child_bye_iuid;
+	dlgb->child_get_parent = dlg_child_get_parent_iuid;
+	dlgb->set_ctx_dialog = dlg_set_ctx_dialog;
 	return 1;
 }
 
@@ -1359,7 +1364,7 @@ static int w_dlg_child_new_call6(sip_msg_t *msg, char *p1, char *p2, char *p3,
 	}
 
 	if(dlg_child_new_call(
-			   &vals[0], &vals[1], &vals[2], &vals[3], &vals[4], &child)
+			   &vals[0], &vals[1], &vals[2], &vals[3], &vals[4], NULL, &child)
 			< 0)
 		return -1;
 
@@ -1529,7 +1534,8 @@ static int ki_dlg_child_new_call(sip_msg_t *msg, str *ruri, str *nexthop,
 		}
 	}
 
-	if(dlg_child_new_call(ruri, nexthop, send_socket, headers, body, &child)
+	if(dlg_child_new_call(
+			   ruri, nexthop, send_socket, headers, body, NULL, &child)
 			< 0)
 		return -1;
 
