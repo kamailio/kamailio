@@ -37,6 +37,7 @@
 
 #include "pua.h"
 #include "pua_db.h"
+#include "send_publish.h"
 
 /* database columns */
 static str str_id_col = str_init("id");
@@ -226,6 +227,8 @@ int clean_puadb(int update_period, int min_expires)
 			&& (RES_ROWS(res) > 0));
 
 	pua_dbf.free_result(pua_db, res);
+	/* PUBLISHes queued behind a refresh that never went out */
+	pua_publ_flush_detached();
 	return (0);
 }
 
