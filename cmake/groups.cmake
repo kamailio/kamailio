@@ -177,7 +177,7 @@ set(MOD_LIST_UNIXODBC db_unixodbc)
 set(MOD_LIST_CPL cplc)
 
 # * modules depending on xml2 library
-set(MOD_LIST_XMLDEPS xhttp_pi xmlrpc xmlops)
+set(MOD_LIST_XMLDEPS siprec xhttp_pi xmlrpc xmlops)
 
 # * modules depending on net-snmp library
 set(MOD_LIST_SNMPSTATS snmpstats)
