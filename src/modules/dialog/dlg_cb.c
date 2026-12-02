@@ -213,10 +213,12 @@ void run_load_callbacks(void)
 void run_create_callbacks(struct dlg_cell *dlg, struct sip_msg *msg)
 {
 	struct dlg_callback *cb;
+	struct dlg_cb_params backup;
 
 	if(create_cbs == NULL || create_cbs->first == NULL)
 		return;
 
+	backup = params;
 	params.req = msg;
 	params.rpl = NULL;
 	/* initial request goes DOWNSTREAM all the time */
@@ -230,6 +232,7 @@ void run_create_callbacks(struct dlg_cell *dlg, struct sip_msg *msg)
 		params.param = &cb->param;
 		cb->callback(dlg, DLGCB_CREATED, &params);
 	}
+	params = backup;
 	return;
 }
 
@@ -255,14 +258,17 @@ void run_dlg_callbacks(int type, struct dlg_cell *dlg, struct sip_msg *req,
 		struct sip_msg *rpl, unsigned int dir, void *dlg_data)
 {
 	struct dlg_callback *cb;
+	struct dlg_cb_params backup;
 
+	if(dlg->cbs.first == 0 || ((dlg->cbs.types) & type) == 0)
+		return;
+
+	/* a callback may create a dialog, which runs callbacks again */
+	backup = params;
 	params.req = req;
 	params.rpl = rpl;
 	params.direction = dir;
 	params.dlg_data = dlg_data;
-
-	if(dlg->cbs.first == 0 || ((dlg->cbs.types) & type) == 0)
-		return;
 
 	for(cb = dlg->cbs.first; cb; cb = cb->next) {
 		if((cb->types) & type) {
@@ -271,5 +277,6 @@ void run_dlg_callbacks(int type, struct dlg_cell *dlg, struct sip_msg *req,
 			cb->callback(dlg, type, &params);
 		}
 	}
+	params = backup;
 	return;
 }

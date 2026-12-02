@@ -33,6 +33,13 @@
 
 #include "../../core/parser/msg_parser.h"
 
+/*! internal unique ide per dialog */
+typedef struct dlg_iuid
+{
+	unsigned int h_id;	  /*!< id in the hash table entry (seq nr in slot) */
+	unsigned int h_entry; /*!< index of hash table entry (the slot number) */
+} dlg_iuid_t;
+
 struct dlg_cell;
 
 struct dlg_cb_params
@@ -65,6 +72,16 @@ typedef int (*get_dlg_vardup_f)(struct dlg_cell *dlg, str *key, str *val);
 typedef int (*get_dlg_varstatus_f)(struct dlg_cell *dlg, str *key);
 
 #define CONFIRMED_DIALOG_STATE 1
+
+/* callbacks to register on a child dialog when it is created */
+typedef struct dlg_child_cb
+{
+	int types; /* DLGCB_* types */
+	dialog_cb *callback;
+	void *param; /* in shared memory */
+	param_free_cb *callback_param_free;
+	int registered; /* set once the dialog owns param */
+} dlg_child_cb_t;
 
 #define DLGCB_LOADED (1 << 0)
 #define DLGCB_CREATED (1 << 1)

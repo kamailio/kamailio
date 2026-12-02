@@ -47,7 +47,9 @@
 #include "../../core/parser/parse_cseq.h"
 #include "../../core/parser/contact/parse_contact.h"
 #include "../../core/parser/parse_rr.h"
+#include "../../core/socket_info.h"
 #include "../../modules/tm/tm_load.h"
+#include "../../modules/tm/ut.h"
 #include "../rr/api.h"
 #include "dlg_hash.h"
 #include "dlg_timer.h"
@@ -2381,11 +2383,12 @@ static void dlg_onlocal(struct cell *t, int type, struct tmcb_params *param)
  * \param msg locally generated request
  * \param t local transaction of the request
  * \param puid dialog this one is a side call of
+ * \param cb callbacks for the new dialog, may be NULL
  * \param cuid set to the id of the new dialog
  * \return 0 on success, -1 on failure
  */
-static int dlg_new_local_dialog(
-		sip_msg_t *msg, tm_cell_t *t, dlg_iuid_t *puid, dlg_iuid_t *cuid)
+static int dlg_new_local_dialog(sip_msg_t *msg, tm_cell_t *t, dlg_iuid_t *puid,
+		dlg_child_cb_t *cb, dlg_iuid_t *cuid)
 {
 	dlg_cell_t *dlg;
 	dlg_iuid_t *iuid;
@@ -2424,6 +2427,16 @@ static int dlg_new_local_dialog(
 		goto error;
 	}
 	dlg->dflags |= DLG_FLAG_TM;
+	if(cb != NULL) {
+		if(register_dlgcb(dlg, cb->types, cb->callback, cb->param,
+				   cb->callback_param_free)
+				< 0) {
+			LM_ERR("failed to register the callbacks of dialog [%u:%u]\n",
+					dlg->h_entry, dlg->h_id);
+		} else {
+			cb->registered = 1;
+		}
+	}
 	cuid->h_entry = dlg->h_entry;
 	cuid->h_id = dlg->h_id;
 	dlg_release(dlg);
@@ -2442,6 +2455,7 @@ typedef struct dlg_child_req
 {
 	dlg_iuid_t parent;
 	dlg_iuid_t child;
+	dlg_child_cb_t *cb;
 	int done;
 } dlg_child_req_t;
 
@@ -2493,7 +2507,9 @@ void dlg_on_local_reqin(struct cell *t, int type, struct tmcb_params *param)
 	memset(&_dlg_ctx, 0, sizeof(dlg_ctx_t));
 
 	if(parse_headers(&msg, HDR_EOH_F, 0) < 0
-			|| dlg_new_local_dialog(&msg, t, &creq->parent, &creq->child) < 0) {
+			|| dlg_new_local_dialog(
+					   &msg, t, &creq->parent, creq->cb, &creq->child)
+					   < 0) {
 		LM_ERR("failed to create the child dialog\n");
 	}
 
@@ -2507,21 +2523,108 @@ void dlg_on_local_reqin(struct cell *t, int type, struct tmcb_params *param)
 
 
 /*!
+ * \brief Add a Contact header for the socket a child call is going to use
+ *
+ * The socket is selected for the destination the way t_uac_send() does it.
+ * \param ruri request URI of the call
+ * \param nexthop where the request is sent, may be empty or "."
+ * \param route URI of the first Route header, may be empty
+ * \param send_socket socket forced by the caller, may be empty
+ * \param headers headers of the call, without a Contact
+ * \param out set to the headers with the Contact, in private memory
+ * \return 0 on success, -1 on failure
+ */
+static int dlg_child_add_contact(str *ruri, str *nexthop, str *route,
+		str *send_socket, str *headers, str *out)
+{
+	struct dest_info dst;
+	struct socket_info *si;
+	sip_msg_t dmsg; /* only carries the forced socket */
+	str *uri, *host, *port;
+	str proto = STR_NULL;
+	str shost;
+	int sport, sproto;
+	int brackets;
+	int size;
+
+	/* "." stands for an empty value in t_uac_send() */
+	memset(&dmsg, 0, sizeof(sip_msg_t));
+	if(send_socket->len > 0
+			&& !(send_socket->len == 1 && send_socket->s[0] == '.')) {
+		if(parse_phostport(
+				   send_socket->s, &shost.s, &shost.len, &sport, &sproto)
+						!= 0
+				|| shost.len == 0
+				|| (dmsg.force_send_socket =
+								   grep_sock_info(&shost, sport, sproto))
+						   == NULL) {
+			LM_ERR("no local socket [%.*s]\n", STR_FMT(send_socket));
+			return -1;
+		}
+		dmsg.fwd_send_flags.f |= SND_F_FORCE_SOCKET;
+	}
+	if(nexthop->len > 0 && !(nexthop->len == 1 && nexthop->s[0] == '.'))
+		uri = nexthop;
+	else
+		uri = (route->len > 0) ? route : ruri;
+	init_dest_info(&dst);
+#ifdef USE_DNS_FAILOVER
+	if(uri2dst(NULL, &dst, &dmsg, uri, PROTO_NONE) == 0
+#else
+	if(uri2dst(&dst, &dmsg, uri, PROTO_NONE) == 0
+#endif
+			|| dst.send_sock == NULL) {
+		LM_ERR("no socket to reach [%.*s]\n", STR_FMT(uri));
+		return -1;
+	}
+
+	si = dst.send_sock;
+	host = (si->useinfo.name.len > 0) ? &si->useinfo.name : &si->address_str;
+	port = (si->useinfo.port_no_str.len > 0) ? &si->useinfo.port_no_str
+											 : &si->port_no_str;
+	/* an IPv6 address needs brackets in a URI */
+	brackets = (host->s[0] != '[' && memchr(host->s, ':', host->len) != NULL);
+	if(si->proto != PROTO_UDP
+			&& get_valid_proto_string(si->proto, 0, 0, &proto) < 0)
+		proto.len = 0;
+
+	size = headers->len + host->len + port->len + proto.len + 48;
+	out->s = pkg_malloc(size);
+	if(out->s == NULL) {
+		PKG_MEM_ERROR;
+		return -1;
+	}
+	out->len = snprintf(out->s, size, "Contact: <sip:%s%.*s%s:%.*s%s%.*s>\r\n",
+			brackets ? "[" : "", STR_FMT(host), brackets ? "]" : "",
+			STR_FMT(port), (proto.len > 0) ? ";transport=" : "", proto.len,
+			(proto.len > 0) ? proto.s : "");
+	memcpy(out->s + out->len, headers->s, headers->len);
+	out->len += headers->len;
+
+	return 0;
+}
+
+
+/*!
  * \brief Send an INVITE as a side call of the dialog in context
  *
- * The parameters are those of t_uac_send(), without the method.
+ * The parameters are those of t_uac_send(), without the method. A Contact is
+ * added to the headers if they have none.
+ * \param cb callbacks for the new dialog, may be NULL
  * \param child set to the unique id of the new dialog on success
  * \return 1 on success, -1 on failure
  */
 int dlg_child_new_call(str *ruri, str *nexthop, str *send_socket, str *headers,
-		str *body, dlg_iuid_t *child)
+		str *body, dlg_child_cb_t *cb, dlg_iuid_t *child)
 {
 	dlg_child_req_t creq;
 	dlg_child_req_t *creq_backup;
 	dlg_cell_t *parent;
 	sip_msg_t hmsg;
 	str method = str_init("INVITE");
-	str lnexthop, lsocket;
+	str lnexthop, lsocket, lheaders;
+	str cheaders = STR_NULL;
+	str route = STR_NULL;
 	int has_contact;
 	int ret;
 
@@ -2540,17 +2643,28 @@ int dlg_child_new_call(str *ruri, str *nexthop, str *send_socket, str *headers,
 	creq.parent.h_entry = parent->h_entry;
 	creq.parent.h_id = parent->h_id;
 	dlg_release(parent);
+	creq.cb = cb;
 
-	/* without a Contact the dialog could not be tracked: check before sending */
+	/* without a Contact the dialog could not be tracked: add one if needed */
 	memset(&hmsg, 0, sizeof(sip_msg_t));
 	hmsg.len = headers->len;
 	hmsg.buf = hmsg.unparsed = headers->s;
-	has_contact = (parse_headers(&hmsg, HDR_EOH_F, 0) == 0 && hmsg.contact);
+	has_contact = 0;
+	if(parse_headers(&hmsg, HDR_EOH_F, 0) == 0) {
+		has_contact = (hmsg.contact != NULL);
+		/* points into the headers, which stay */
+		if(hmsg.route != NULL && parse_rr(hmsg.route) == 0)
+			route = ((rr_t *)hmsg.route->parsed)->nameaddr.uri;
+	}
 	if(hmsg.headers)
 		free_hdr_field_lst(hmsg.headers);
+	lheaders = *headers;
 	if(!has_contact) {
-		LM_ERR("a Contact header is required\n");
-		return -1;
+		if(dlg_child_add_contact(
+				   ruri, nexthop, &route, send_socket, headers, &cheaders)
+				< 0)
+			return -1;
+		lheaders = cheaders;
 	}
 
 	/* t_uac_send() may change the length of these */
@@ -2559,8 +2673,10 @@ int dlg_child_new_call(str *ruri, str *nexthop, str *send_socket, str *headers,
 
 	creq_backup = _dlg_child_req;
 	_dlg_child_req = &creq;
-	ret = d_tmb.t_uac_send(&method, ruri, &lnexthop, &lsocket, headers, body);
+	ret = d_tmb.t_uac_send(&method, ruri, &lnexthop, &lsocket, &lheaders, body);
 	_dlg_child_req = creq_backup;
+	if(cheaders.s != NULL)
+		pkg_free(cheaders.s);
 
 	if(ret <= 0 || creq.child.h_id == 0)
 		return -1;
@@ -2572,16 +2688,13 @@ int dlg_child_new_call(str *ruri, str *nexthop, str *send_socket, str *headers,
 
 
 /*!
- * \brief Find an answered child dialog by its identifier
- *
- * The caller has to release the returned dialog.
+ * \brief Get the unique id of a child dialog from its script identifier
  * \param handle identifier of the child dialog, as "h_entry:h_id"
- * \return the dialog, or NULL if it cannot receive requests
+ * \param iuid set to the unique id
+ * \return 0 on success, -1 if the identifier is invalid
  */
-static dlg_cell_t *dlg_get_answered_child(str *handle)
+static int dlg_child_parse_handle(str *handle, dlg_iuid_t *iuid)
 {
-	dlg_iuid_t iuid = {0};
-	dlg_cell_t *dlg;
 	str sentry, sid;
 	char *sep;
 
@@ -2592,34 +2705,54 @@ static dlg_cell_t *dlg_get_answered_child(str *handle)
 	sentry.len = sep - handle->s;
 	sid.s = sep + 1;
 	sid.len = handle->len - sentry.len - 1;
-	if(sentry.len <= 0 || sid.len <= 0 || str2int(&sentry, &iuid.h_entry) < 0
-			|| str2int(&sid, &iuid.h_id) < 0 || iuid.h_entry >= d_table->size)
+	if(sentry.len <= 0 || sid.len <= 0 || str2int(&sentry, &iuid->h_entry) < 0
+			|| str2int(&sid, &iuid->h_id) < 0 || iuid->h_entry >= d_table->size)
 		goto invalid;
+	return 0;
 
-	dlg = dlg_get_by_iuid(&iuid);
+invalid:
+	LM_ERR("invalid dialog identifier [%.*s]\n", handle->len, handle->s);
+	return -1;
+}
+
+
+/*!
+ * \brief Find an answered child dialog by its unique id
+ *
+ * The caller has to release the returned dialog.
+ * \param iuid unique id of the child dialog
+ * \return the dialog, or NULL if it cannot receive requests
+ */
+static dlg_cell_t *dlg_get_answered_child(dlg_iuid_t *iuid)
+{
+	dlg_cell_t *dlg;
+
+	if(iuid->h_entry >= d_table->size) {
+		LM_ERR("invalid dialog identifier [%u:%u]\n", iuid->h_entry,
+				iuid->h_id);
+		return NULL;
+	}
+	dlg = dlg_get_by_iuid(iuid);
 	if(dlg == NULL) {
-		LM_DBG("no dialog [%u:%u]\n", iuid.h_entry, iuid.h_id);
+		LM_DBG("no dialog [%u:%u]\n", iuid->h_entry, iuid->h_id);
 		return NULL;
 	}
 	if(!(dlg->iflags & DLG_IFLAG_LOCAL_UAC) || dlg->parent_h_id == 0) {
-		LM_ERR("dialog [%u:%u] is not a child call\n", iuid.h_entry, iuid.h_id);
+		LM_ERR("dialog [%u:%u] is not a child call\n", iuid->h_entry,
+				iuid->h_id);
 		goto unusable;
 	}
 	if((dlg->state != DLG_STATE_CONFIRMED_NA
 			   && dlg->state != DLG_STATE_CONFIRMED)
 			|| (dlg->dflags & DLG_FLAG_CALLEEBYE)) {
 		LM_DBG("child dialog [%u:%u] is not answered or is ending\n",
-				iuid.h_entry, iuid.h_id);
+				iuid->h_entry, iuid->h_id);
 		goto unusable;
 	}
 	return dlg;
 
 unusable:
 	dlg_release(dlg);
-	return NULL;
-
-invalid:
-	LM_ERR("invalid dialog identifier [%.*s]\n", handle->len, handle->s);
 	return NULL;
 }
 
@@ -2635,6 +2768,21 @@ invalid:
  */
 int dlg_child_req_within(
 		str *handle, str *method, str *headers, str *content_type, str *content)
+{
+	dlg_iuid_t iuid = {0};
+
+	if(dlg_child_parse_handle(handle, &iuid) < 0)
+		return -1;
+	return dlg_child_req_within_iuid(
+			&iuid, method, headers, content_type, content);
+}
+
+
+/*!
+ * \brief Same as dlg_child_req_within(), with the dialog given by its id
+ */
+int dlg_child_req_within_iuid(dlg_iuid_t *iuid, str *method, str *headers,
+		str *content_type, str *content)
 {
 	dlg_cell_t *dlg;
 	int has_type, has_content;
@@ -2660,7 +2808,7 @@ int dlg_child_req_within(
 		return -1;
 	}
 
-	dlg = dlg_get_answered_child(handle);
+	dlg = dlg_get_answered_child(iuid);
 	if(dlg == NULL)
 		return -1;
 
@@ -2680,10 +2828,23 @@ int dlg_child_req_within(
  */
 int dlg_child_bye(str *handle, str *headers)
 {
+	dlg_iuid_t iuid = {0};
+
+	if(dlg_child_parse_handle(handle, &iuid) < 0)
+		return -1;
+	return dlg_child_bye_iuid(&iuid, headers);
+}
+
+
+/*!
+ * \brief Same as dlg_child_bye(), with the dialog given by its id
+ */
+int dlg_child_bye_iuid(dlg_iuid_t *iuid, str *headers)
+{
 	dlg_cell_t *dlg;
 	int ret;
 
-	dlg = dlg_get_answered_child(handle);
+	dlg = dlg_get_answered_child(iuid);
 	if(dlg == NULL)
 		return -1;
 
@@ -2744,5 +2905,67 @@ int dlg_child_get_parent(sip_msg_t *msg, dlg_iuid_t *child)
 	_dlg_ctx.iuid = piuid;
 	_dlg_ctx.dir = DLG_DIR_NONE;
 
+	return 1;
+}
+
+
+/*!
+ * \brief Get the unique id of the parent of a child dialog
+ * \param child unique id of the child dialog
+ * \param parent set to the unique id of the parent, which may have ended
+ * \return 1 on success, -1 if there is no such child dialog
+ */
+int dlg_child_get_parent_iuid(dlg_iuid_t *child, dlg_iuid_t *parent)
+{
+	dlg_cell_t *dlg;
+	int ret = -1;
+
+	if(child->h_entry >= d_table->size) {
+		LM_ERR("invalid dialog identifier [%u:%u]\n", child->h_entry,
+				child->h_id);
+		return -1;
+	}
+	dlg = dlg_get_by_iuid(child);
+	if(dlg == NULL) {
+		LM_DBG("no dialog [%u:%u]\n", child->h_entry, child->h_id);
+		return -1;
+	}
+	if(dlg->parent_h_id != 0) {
+		parent->h_entry = dlg->parent_h_entry;
+		parent->h_id = dlg->parent_h_id;
+		ret = 1;
+	}
+	dlg_release(dlg);
+
+	return ret;
+}
+
+
+/*!
+ * \brief Set the dialog in context
+ * \param iuid unique id of the dialog, an h_id of 0 for none
+ * \param previous set to the former dialog in context, may be NULL
+ * \return 1 on success, -1 if there is no such dialog or it has ended
+ */
+int dlg_set_ctx_dialog(dlg_iuid_t *iuid, dlg_iuid_t *previous)
+{
+	dlg_cell_t *dlg;
+	int ended;
+
+	if(previous != NULL)
+		*previous = _dlg_ctx.iuid;
+
+	if(iuid->h_id != 0) {
+		if(iuid->h_entry >= d_table->size)
+			return -1;
+		dlg = dlg_get_by_iuid(iuid);
+		if(dlg == NULL)
+			return -1;
+		ended = (dlg->state == DLG_STATE_DELETED);
+		dlg_release(dlg);
+		if(ended)
+			return -1;
+	}
+	_dlg_ctx.iuid = *iuid;
 	return 1;
 }
