@@ -1029,7 +1029,7 @@ static int tcp_reactor_send_from_worker(struct tcp_connection *c,
 		tcpconn_chld_put(c);
 		return -1;
 	}
-	wreq->buf = shm_malloc(len);
+	wreq->buf = shm_malloc(len ? len : 1);
 	if(unlikely(wreq->buf == NULL)) {
 		SHM_MEM_ERROR;
 		shm_free(wreq);
@@ -1210,7 +1210,7 @@ int tcp_reactor_connect_put(struct dest_info *dst, union sockaddr_union *from,
 		SHM_MEM_ERROR;
 		return -1;
 	}
-	creq->buf = shm_malloc(len);
+	creq->buf = shm_malloc(len ? len : 1);
 	if(unlikely(creq->buf == NULL)) {
 		SHM_MEM_ERROR;
 		tcp_reactor_connect_req_free(creq);
