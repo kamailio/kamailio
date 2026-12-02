@@ -85,6 +85,8 @@ typedef struct ua_pres
 	void *cb_param;
 	struct ua_pres *next;
 	int ua_flag;
+	void *publ_resv;	 /* reservation of the PUBLISH in flight, owned by the
+						reply callback, see pua_reserve.h */
 	str *outbound_proxy; /* croc-not sored in db_only mode */
 
 	/* publish */

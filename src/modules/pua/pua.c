@@ -45,6 +45,7 @@
 #include "../../modules/tm/tm_load.h"
 #include "pua.h"
 #include "send_publish.h"
+#include "pua_reserve.h"
 #include "send_subscribe.h"
 #include "pua_bind.h"
 #include "pua_callback.h"
@@ -234,6 +235,10 @@ static int mod_init(void)
 		LM_ERR("callbacks initialization failed\n");
 		return -1;
 	}
+	if(pua_resv_init() < 0) {
+		LM_ERR("reservations initialization failed\n");
+		return -1;
+	}
 	pua_evlist = init_pua_evlist();
 	if(pua_evlist == 0) {
 		LM_ERR("when initializing pua_evlist\n");
@@ -304,6 +309,7 @@ static int child_init(int rank)
 
 static void destroy(void)
 {
+	pua_resv_destroy();
 	/* if dbmode is PUA_DB_ONLY, then HashT will be NULL
 	 * so db_update and destroy_htable won't get called */
 	if(pua_db && HashT)
@@ -633,6 +639,7 @@ static void hashT_clean(unsigned int ticks, void *param)
 					if(update_pua(p) < 0) {
 						LM_ERR("while updating record\n");
 						lock_release(&HashT->p_records[i].lock);
+						pua_publ_flush_detached();
 						return;
 					}
 					p = p->next;
@@ -650,6 +657,8 @@ static void hashT_clean(unsigned int ticks, void *param)
 				p = p->next;
 		}
 		lock_release(&HashT->p_records[i].lock);
+		/* PUBLISHes queued behind a refresh that never went out */
+		pua_publ_flush_detached();
 	}
 }
 
@@ -670,11 +679,32 @@ int update_pua(ua_pres_t *p)
 	if(p->watcher_uri == NULL || p->watcher_uri->len == 0) {
 		str met = {"PUBLISH", 7};
 		ua_pres_t *cb_param;
+		pua_resv_key_t resv_key;
+		pua_resv_t *resv = NULL;
+
+		/* skip a publication with a PUBLISH in flight: the reply refreshes
+		 * it, the sweeper tries again on its next run */
+		memset(&resv_key, 0, sizeof(resv_key));
+		resv_key.kind = PUA_RESV_PUBLISH;
+		resv_key.s[0] = *p->pres_uri;
+		resv_key.s[1] = p->id;
+		resv_key.i[0] = p->event;
+		resv_key.i[1] = p->flag;
+		result = pua_resv_acquire(&resv_key, &resv);
+		if(result < 0) {
+			ret_code = -1;
+			goto done;
+		}
+		if(result == 0) {
+			LM_DBG("PUBLISH in flight, skipping the refresh\n");
+			goto done;
+		}
 
 		str_hdr = publ_build_hdr(expires, get_event(p->event), NULL, &p->etag,
 				p->extra_headers, 0);
 		if(str_hdr == NULL) {
 			LM_ERR("while building extra_headers\n");
+			pua_publ_detach(resv);
 			ret_code = -1;
 			goto done;
 		}
@@ -683,9 +713,11 @@ int update_pua(ua_pres_t *p)
 		cb_param = build_uppubl_cbparam(p);
 		if(cb_param == NULL) {
 			LM_ERR("while constructing publ callback param\n");
+			pua_publ_detach(resv);
 			ret_code = -1;
 			goto done;
 		}
+		cb_param->publ_resv = resv;
 
 		set_uac_req(&uac_r, &met, str_hdr, 0, 0, TMCB_LOCAL_COMPLETED,
 				publ_cback_func, (void *)cb_param);
@@ -697,11 +729,13 @@ int update_pua(ua_pres_t *p)
 		if(result < 0) {
 			LM_ERR("in t_request function\n");
 			shm_free(cb_param);
+			pua_publ_detach(resv);
 			ret_code = -1;
 			goto done;
 		}
 		if(uac_r.cb_flags & TMCB_LOCAL_REQUEST_DROP) {
 			shm_free(cb_param);
+			pua_publ_detach(resv);
 			ret_code = 0;
 			goto done;
 		}

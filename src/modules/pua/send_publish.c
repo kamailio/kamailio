@@ -44,6 +44,7 @@
 #include "pua_callback.h"
 #include "event_list.h"
 #include "pua_db.h"
+#include "pua_reserve.h"
 
 extern db_locking_t db_table_lock;
 
@@ -174,6 +175,206 @@ static int find_and_update_record(
 	}
 }
 
+/* A PUBLISH queued on the reservation of its publication while the previous
+ * request for it waits for its reply. The latest one wins; it is sent when
+ * the reply callback releases the reservation. */
+typedef struct publ_queued
+{
+	struct publ_queued *next; /* list of the detached ones, see below */
+	str pres_uri;
+	str id;
+	str etag;
+	str content_type;
+	str extra_headers;
+	str outbound_proxy;
+	str body; /* allocated on its own: a newer one can take it over */
+	int expires;
+	int event;
+	int flag;
+	int source_flag;
+	void *cb_param;
+} publ_queued_t;
+
+/* queued PUBLISHes detached where the hash slot lock is held and so cannot
+ * be sent (update_pua); sent by pua_publ_flush_detached() */
+static publ_queued_t *publ_detached = NULL;
+
+static void publ_queued_free(publ_queued_t *q)
+{
+	if(q->body.s)
+		shm_free(q->body.s);
+	shm_free(q);
+}
+
+static void publ_key(
+		pua_resv_key_t *key, str *pres_uri, str *id, int event, int source_flag)
+{
+	memset(key, 0, sizeof(*key));
+	key->kind = PUA_RESV_PUBLISH;
+	key->s[0] = *pres_uri;
+	if(id)
+		key->s[1] = *id;
+	key->i[0] = event;
+	key->i[1] = source_flag;
+}
+
+static publ_queued_t *publ_queued_build(publ_info_t *publ)
+{
+	publ_queued_t *q;
+	char *p;
+	int size = sizeof(*q) + publ->pres_uri->len + publ->id.len
+			   + (publ->etag ? publ->etag->len : 0) + publ->content_type.len
+			   + (publ->extra_headers ? publ->extra_headers->len : 0)
+			   + (publ->outbound_proxy ? publ->outbound_proxy->len : 0);
+
+	q = shm_malloc(size);
+	if(q == NULL) {
+		SHM_MEM_ERROR;
+		return NULL;
+	}
+	memset(q, 0, sizeof(*q));
+	p = (char *)(q + 1);
+#define PUBL_QCOPY(dst, src)             \
+	do {                                 \
+		(dst).s = p;                     \
+		(dst).len = (src)->len;          \
+		memcpy(p, (src)->s, (src)->len); \
+		p += (src)->len;                 \
+	} while(0)
+	PUBL_QCOPY(q->pres_uri, publ->pres_uri);
+	PUBL_QCOPY(q->id, &publ->id);
+	PUBL_QCOPY(q->content_type, &publ->content_type);
+	if(publ->etag)
+		PUBL_QCOPY(q->etag, publ->etag);
+	if(publ->extra_headers)
+		PUBL_QCOPY(q->extra_headers, publ->extra_headers);
+	if(publ->outbound_proxy)
+		PUBL_QCOPY(q->outbound_proxy, publ->outbound_proxy);
+#undef PUBL_QCOPY
+	if(publ->body && publ->body->s && publ->body->len) {
+		q->body.s = shm_malloc(publ->body->len);
+		if(q->body.s == NULL) {
+			SHM_MEM_ERROR;
+			shm_free(q);
+			return NULL;
+		}
+		memcpy(q->body.s, publ->body->s, publ->body->len);
+		q->body.len = publ->body->len;
+	}
+	q->expires = publ->expires;
+	q->event = publ->event;
+	q->flag = publ->flag;
+	q->source_flag = publ->source_flag;
+	q->cb_param = publ->cb_param;
+	return q;
+}
+
+/* called with the reservation registry lock held: a newer PUBLISH without a
+ * body (a refresh) must not drop the state the replaced one carries */
+static void publ_queued_merge(void *item, void *previous)
+{
+	publ_queued_t *n = (publ_queued_t *)item, *o = (publ_queued_t *)previous;
+
+	if(n->body.s == NULL && n->expires != 0 && o->body.s != NULL) {
+		n->body = o->body;
+		o->body.s = NULL;
+		o->body.len = 0;
+		if(n->content_type.len == 0)
+			n->content_type = o->content_type;
+	}
+}
+
+/* a queued PUBLISH that will never be sent: the registered callbacks (the
+ * async RPC) are told as for a request that got no reply */
+static void publ_queued_fail(publ_queued_t *q)
+{
+	ua_pres_t stub;
+
+	if(q->cb_param) {
+		memset(&stub, 0, sizeof(stub));
+		stub.pres_uri = &q->pres_uri;
+		stub.flag = q->source_flag;
+		stub.cb_param = q->cb_param;
+		run_pua_callbacks(&stub, FAKED_REPLY);
+	}
+	publ_queued_free(q);
+}
+
+/* send a queued PUBLISH once the reservation is released: the record exists
+ * by now, so an UPDATE goes out as a refresh with the etag the 2xx stored,
+ * and a PUBLISH aimed at a given etag keeps it */
+static void publ_queued_send(publ_queued_t *q)
+{
+	publ_info_t publ;
+	str etag;
+
+	if(q == NULL)
+		return;
+	etag = q->etag;
+	memset(&publ, 0, sizeof(publ));
+	publ.pres_uri = &q->pres_uri;
+	publ.id = q->id;
+	publ.content_type = q->content_type;
+	if(q->body.len)
+		publ.body = &q->body;
+	if(q->extra_headers.len)
+		publ.extra_headers = &q->extra_headers;
+	if(q->outbound_proxy.len)
+		publ.outbound_proxy = &q->outbound_proxy;
+	if(q->etag.len)
+		publ.etag = &etag;
+	publ.expires = q->expires;
+	publ.event = q->event;
+	publ.flag = q->flag;
+	publ.source_flag = q->source_flag;
+	publ.cb_param = q->cb_param;
+
+	if(send_publish(&publ) < 0) {
+		LM_ERR("failed to send the queued PUBLISH\n");
+		publ_queued_fail(q);
+		return;
+	}
+	publ_queued_free(q);
+}
+
+/* the request in flight for this callback parameter is over: release its
+ * reservation and return the PUBLISH queued on it */
+static publ_queued_t *publ_resv_take(ua_pres_t *hentity)
+{
+	publ_queued_t *q;
+
+	if(hentity == NULL || hentity->publ_resv == NULL)
+		return NULL;
+	q = (publ_queued_t *)pua_resv_release((pua_resv_t *)hentity->publ_resv);
+	hentity->publ_resv = NULL;
+	return q;
+}
+
+/* update_pua() runs under a hash slot lock and cannot send: park the
+ * PUBLISH queued on a reservation whose request never went out */
+void pua_publ_detach(void *resv)
+{
+	publ_queued_t *q = (publ_queued_t *)pua_resv_release((pua_resv_t *)resv);
+
+	if(q) {
+		q->next = publ_detached;
+		publ_detached = q;
+	}
+}
+
+/* to be called with no lock held */
+void pua_publ_flush_detached(void)
+{
+	publ_queued_t *q;
+
+	while(publ_detached) {
+		q = publ_detached;
+		publ_detached = q->next;
+		q->next = NULL;
+		publ_queued_send(q);
+	}
+}
+
 void publ_cback_func(struct cell *t, int type, struct tmcb_params *ps)
 {
 	struct hdr_field *hdr = NULL;
@@ -190,6 +391,7 @@ void publ_cback_func(struct cell *t, int type, struct tmcb_params *ps)
 	ua_pres_t dbpres;
 	str pres_uri = {0, 0}, watcher_uri = {0, 0}, extra_headers = {0, 0};
 	int end_transaction = 1;
+	publ_queued_t *queued = NULL;
 
 	memset(&dbpres, 0, sizeof(dbpres));
 	dbpres.pres_uri = &pres_uri;
@@ -259,6 +461,11 @@ void publ_cback_func(struct cell *t, int type, struct tmcb_params *ps)
 			}
 
 			end_transaction = 0;
+
+			/* the retry is a new request for the same publication: this
+			 * one is over, so give up its reservation first; what was
+			 * queued meanwhile goes out after the retry */
+			queued = publ_resv_take(hentity);
 
 			if(send_publish(&publ) < 0) {
 				LM_ERR("when trying to send PUBLISH\n");
@@ -389,6 +596,10 @@ done:
 	if(hentity->ua_flag == REQ_OTHER) {
 		run_pua_callbacks(hentity, msg);
 	}
+	/* the reply is processed: release the reservation, the PUBLISH queued on
+	 * it is sent below, once the transaction is closed */
+	if(queued == NULL)
+		queued = publ_resv_take(hentity);
 	if(*ps->param) {
 		shm_free(*ps->param);
 		*ps->param = NULL;
@@ -408,9 +619,13 @@ done:
 		}
 	}
 
+	if(queued)
+		publ_queued_send(queued);
 	return;
 
 error:
+	if(queued == NULL && ps->param && *ps->param)
+		queued = publ_resv_take((ua_pres_t *)*ps->param);
 	if(ps->param && *ps->param) {
 		shm_free(*ps->param);
 		*ps->param = NULL;
@@ -426,6 +641,8 @@ error:
 			LM_ERR("in abort_transaction\n");
 	}
 
+	if(queued)
+		publ_queued_send(queued);
 	return;
 }
 
@@ -448,8 +665,39 @@ int send_publish(publ_info_t *publ)
 	ua_pres_t dbpres;
 	str pres_uri = {0, 0}, watcher_uri = {0, 0}, extra_headers = {0, 0};
 	int ret = -1;
+	pua_resv_key_t resv_key;
+	pua_resv_t *resv = NULL;
+	publ_queued_t *queued = NULL, *replaced = NULL, *detached = NULL;
 
 	LM_DBG("pres_uri=%.*s\n", publ->pres_uri->len, publ->pres_uri->s);
+
+	/* one PUBLISH in flight per publication: the reservation is owned by the
+	 * reply callback, which releases it and sends the PUBLISH queued meanwhile
+	 * (the latest one wins) */
+	publ_key(&resv_key, publ->pres_uri, &publ->id, publ->event,
+			publ->source_flag);
+	for(;;) {
+		result = pua_resv_acquire(&resv_key, &resv);
+		if(result < 0)
+			return -1;
+		if(result > 0)
+			break;
+		if(queued == NULL && (queued = publ_queued_build(publ)) == NULL)
+			return -1;
+		result = pua_resv_queue(
+				&resv_key, queued, publ_queued_merge, (void **)&replaced);
+		if(result > 0) {
+			LM_DBG("PUBLISH queued behind the one in flight\n");
+			if(replaced)
+				publ_queued_fail(replaced);
+			return 0;
+		}
+		/* released meanwhile: take the reservation */
+	}
+	if(queued) {
+		publ_queued_free(queued);
+		queued = NULL;
+	}
 
 	if(dbmode == PUA_DB_ONLY && pua_dbf.start_transaction) {
 		if(pua_dbf.start_transaction(pua_db, db_table_lock) < 0) {
@@ -614,6 +862,7 @@ send_publish:
 	if(body && body->len && body->s)
 		LM_DBG("body:\n%.*s\n ", body->len, body->s);
 
+	cb_param->publ_resv = resv;
 	set_uac_req(&uac_r, &met, str_hdr, body, 0, TMCB_LOCAL_COMPLETED,
 			publ_cback_func, (void *)cb_param);
 	result = tmb.t_request(&uac_r, publ->pres_uri, /*! Request-URI */
@@ -628,7 +877,12 @@ send_publish:
 		goto error;
 	}
 	if(uac_r.cb_flags & TMCB_LOCAL_REQUEST_DROP) {
+		/* no reply callback will run: the reservation stays with us */
 		shm_free(cb_param);
+		cb_param = NULL;
+	} else {
+		/* the reply callback owns the reservation from here on */
+		resv = NULL;
 	}
 
 done:
@@ -668,6 +922,14 @@ finish:
 		pkg_free(tuple_id);
 	}
 	free_results_puadb(res);
+
+	/* nothing went out: give the reservation back, and send what was queued
+	 * on it, once the transaction is closed */
+	if(resv) {
+		detached = (publ_queued_t *)pua_resv_release(resv);
+		if(detached)
+			publ_queued_send(detached);
+	}
 
 	return ret;
 }
