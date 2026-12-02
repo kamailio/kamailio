@@ -140,6 +140,17 @@ typedef int (*param_func_t)(modparam_t type, void *val);
 #define KSRMOD_FLAG_POSTCHILDINIT (1 << 1)
 void ksr_module_set_flag(unsigned int flag);
 
+/**
+ * Declare module initialization ordering constraints. These functions are
+ * intended to be called from a module's mod_register() function. Repeating a
+ * constraint is allowed.
+ * @param crtmod name of the module declaring the constraint
+ * @param posmod name of the module to initialize after/before crtmod
+ * @return 0 on success, -1 on error
+ */
+int ksr_module_init_before(const char *crtmod, const char *posmod);
+int ksr_module_init_after(const char *crtmod, const char *posmod);
+
 /* Macros - used as rank in child_init function */
 #define PROC_MAIN 0		   /**< Main process */
 #define PROC_TIMER -1	   /**< Timer attendant process */
