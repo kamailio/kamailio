@@ -431,7 +431,7 @@ static int ht_rm_re_helper(sip_msg_t *msg, ht_t *ht, str *rexp, int rmode)
 {
 	int_str isval;
 
-	if(ht->dmqreplicate > 0) {
+	if(ht->dmqreplicate > 0 && ht_enable_dmq == 1) {
 		isval.s = *rexp;
 		if(ht_dmq_replicate_action(HT_DMQ_RM_CELL_RE, &ht->name, NULL,
 				   AVP_VAL_STR, &isval, rmode, 0)
@@ -538,7 +538,7 @@ static int ht_rm_items(sip_msg_t *msg, str *hname, str *op, str *val, int mkey)
 		case 2:
 			if(strncmp(op->s, "re", 2) == 0) {
 				isval.s = *val;
-				if((ht->dmqreplicate > 0)
+				if((ht->dmqreplicate > 0 && ht_enable_dmq == 1)
 						&& ht_dmq_replicate_action(HT_DMQ_RM_CELL_RE, &ht->name,
 								   NULL, AVP_VAL_STR, &isval, mkey, 0)
 								   != 0) {
@@ -550,7 +550,7 @@ static int ht_rm_items(sip_msg_t *msg, str *hname, str *op, str *val, int mkey)
 				return 1;
 			} else if(strncmp(op->s, "sw", 2) == 0) {
 				isval.s = *val;
-				if((ht->dmqreplicate > 0)
+				if((ht->dmqreplicate > 0 && ht_enable_dmq == 1)
 						&& ht_dmq_replicate_action(HT_DMQ_RM_CELL_SW, &ht->name,
 								   NULL, AVP_VAL_STR, &isval, mkey, 0)
 								   != 0) {
@@ -562,7 +562,7 @@ static int ht_rm_items(sip_msg_t *msg, str *hname, str *op, str *val, int mkey)
 				return 1;
 			} else if(strncmp(op->s, "ew", 2) == 0) {
 				isval.s = *val;
-				if((ht->dmqreplicate > 0)
+				if((ht->dmqreplicate > 0 && ht_enable_dmq == 1)
 						&& ht_dmq_replicate_action(HT_DMQ_RM_CELL_EW, &ht->name,
 								   NULL, AVP_VAL_STR, &isval, mkey, 0)
 								   != 0) {
@@ -574,7 +574,7 @@ static int ht_rm_items(sip_msg_t *msg, str *hname, str *op, str *val, int mkey)
 				return 1;
 			} else if(strncmp(op->s, "in", 2) == 0) {
 				isval.s = *val;
-				if((ht->dmqreplicate > 0)
+				if((ht->dmqreplicate > 0 && ht_enable_dmq == 1)
 						&& ht_dmq_replicate_action(HT_DMQ_RM_CELL_IN, &ht->name,
 								   NULL, AVP_VAL_STR, &isval, mkey, 0)
 								   != 0) {
@@ -647,7 +647,7 @@ static int ki_ht_rm(sip_msg_t *msg, str *hname, str *iname)
 	}
 
 	/* delete it */
-	if(ht->dmqreplicate > 0
+	if(ht->dmqreplicate > 0 && ht_enable_dmq == 1
 			&& ht_dmq_replicate_action(
 					   HT_DMQ_DEL_CELL, hname, iname, 0, NULL, 0, 0)
 					   != 0) {
@@ -1315,7 +1315,7 @@ static int ki_ht_setex(sip_msg_t *msg, str *htname, str *itname, int itval)
 			htname->s, itname->len, itname->s, itval);
 
 	isval.n = itval;
-	if(ht->dmqreplicate > 0
+	if(ht->dmqreplicate > 0 && ht_enable_dmq == 1
 			&& ht_dmq_replicate_action(
 					   HT_DMQ_SET_CELL_EXPIRE, htname, itname, 0, &isval, 0, 0)
 					   != 0) {
@@ -1359,7 +1359,7 @@ static int ki_ht_setxs(
 				htname->s, itname->len, itname->s);
 		return -1;
 	}
-	if(ht->dmqreplicate > 0) {
+	if(ht->dmqreplicate > 0 && ht_enable_dmq == 1) {
 		isval.n = exval;
 		if(ht_dmq_replicate_action(
 				   HT_DMQ_SET_CELL_EXPIRE, &ht->name, itname, 0, &isval, 0, 0)
@@ -1431,7 +1431,7 @@ static int ki_ht_setxi(
 				htname->len, htname->s, itname->len, itname->s);
 		return -1;
 	}
-	if(ht->dmqreplicate > 0) {
+	if(ht->dmqreplicate > 0 && ht_enable_dmq == 1) {
 		isval.n = exval;
 		if(ht_dmq_replicate_action(
 				   HT_DMQ_SET_CELL_EXPIRE, &ht->name, itname, 0, &isval, 0, 0)
@@ -1517,7 +1517,7 @@ static int w_ht_add_opp(sip_msg_t *msg, char *htname, char *itname, int ival)
 		return -1;
 	}
 
-	if(ht->dmqreplicate > 0) {
+	if(ht->dmqreplicate > 0 && ht_enable_dmq == 1) {
 		if(ht_dmq_replicate_action(HT_DMQ_SET_CELL, &shtname, &sitname, 0,
 				   &htc->value, 1, htc->last_modified)
 				!= 0) {
@@ -1561,7 +1561,7 @@ static int ki_ht_add_op(sip_msg_t *msg, str *htname, str *itname, int itval)
 	}
 
 	/* integer */
-	if(ht->dmqreplicate > 0) {
+	if(ht->dmqreplicate > 0 && ht_enable_dmq == 1) {
 		if(ht_dmq_replicate_action(HT_DMQ_SET_CELL, htname, itname, 0,
 				   &htc->value, 1, htc->last_modified)
 				!= 0) {
@@ -1707,7 +1707,7 @@ static void htable_rpc_delete(rpc_t *rpc, void *c)
 		return;
 	}
 
-	if(ht->dmqreplicate > 0
+	if(ht->dmqreplicate > 0 && ht_enable_dmq == 1
 			&& ht_dmq_replicate_action(
 					   HT_DMQ_DEL_CELL, &ht->name, &keyname, 0, NULL, 0, 0)
 					   != 0) {
