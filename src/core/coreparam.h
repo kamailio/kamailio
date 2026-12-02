@@ -56,6 +56,7 @@ int ksr_coreparam_set_sval(char *name, char *sval);
 int ksr_coreparam_set_xval(char *name, ksr_cpval_t *xval);
 
 extern long *ksr_dns_resolver_log;
+extern long ksr_coreparam_modinit;
 
 int ksr_iuid_set(char *viuid, int mode);
 

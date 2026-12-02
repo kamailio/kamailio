@@ -35,6 +35,7 @@ int ksr_coreparam_store_sval_pkg(str *pname, ksr_cpval_t *pval, void *eparam);
 int ksr_iuid_cp(str *pname, ksr_cpval_t *pval, void *eparam);
 
 long ksr_timer_sanity_check = 0;
+long ksr_coreparam_modinit = 0;
 long *ksr_dns_resolver_log = NULL;
 str _ksr_iuid = STR_NULL;
 
@@ -49,6 +50,9 @@ static ksr_cpexport_t _ksr_cpexports[] = {
 		{ KSR_CPTYPE_NUM, { .nval = 3 } } },
 	{ str_init("timer_sanity_check"), KSR_CPTYPE_NUM,
 		ksr_coreparam_store_nval, &ksr_timer_sanity_check,
+		{ KSR_CPTYPE_NONE, { 0 } } },
+	{ str_init("modinit"), KSR_CPTYPE_NUM,
+		ksr_coreparam_store_nval, &ksr_coreparam_modinit,
 		{ KSR_CPTYPE_NONE, { 0 } } },
 	{ {0, 0}, 0, NULL, NULL, { KSR_CPTYPE_NONE, { 0 } } }
 };

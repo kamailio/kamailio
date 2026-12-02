@@ -49,6 +49,7 @@
 #include "shm_init.h"
 #include "str_list.h"
 #include "daemonize.h"
+#include "coreparam.h"
 
 #include <sys/stat.h>
 #include <regex.h>
@@ -1278,7 +1279,13 @@ int init_modules(void)
 	int i;
 	int order_ret;
 
-	order_ret = ksr_module_init_order(&ordered, &ordered_count);
+	if(ksr_coreparam_modinit != 0) {
+		order_ret = ksr_module_init_order(&ordered, &ordered_count);
+	} else {
+		ordered = NULL;
+		ordered_count = 0;
+		order_ret = 0;
+	}
 	if(order_ret < 0)
 		return -1;
 
