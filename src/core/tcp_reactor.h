@@ -103,9 +103,14 @@ typedef struct tcp_reactor_connect_req
  *  - copy buf, rcv and flags into a shm tcp_reactor_task_t
  *  - send the pointer on the dispatch socket
  *  - flags selects the worker entry point (e.g. F_TCP_REQ_HEP3)
- * Returns 0 when sent, -1 on error. */
+ * Returns 0 when sent or parked, -1 on error.
+ * Read job on a full socket: park the task (tcp_reactor_dispatch_parked()). */
 int tcp_reactor_dispatch_msg(char *buf, unsigned int len, unsigned int flags,
 		struct receive_info *rcv);
+
+/* mode 2 [pool]: 1 when this read job parked a message on a full dispatch
+ * socket: stop parsing c, keep the rest in c->req (0 in modes 0/1) */
+int tcp_reactor_dispatch_parked(void);
 
 /* mode 2 [pool]: run the tls:connection-out route for c in a worker:
  *  - take a transient ref on c, carried by an F_TCP_REQ_TLS_EVENT task
@@ -156,6 +161,7 @@ void tcp_reactor_handle_script_close(int scid);
 void tcp_reactor_mark_bad_put(struct tcp_connection *c);
 void tcp_reactor_handle_tcpx_task_req(tcpx_task_t *task, int pidx);
 void tcp_reactor_handle_notify(void);
+void tcp_reactor_handle_dsock(int fd_i);
 int tcp_reactor_notify_fd(void);
 int tcp_reactor_pool_init(void);
 void tcp_reactor_pool_destroy(void);

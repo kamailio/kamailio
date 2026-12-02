@@ -30,6 +30,8 @@ counter_handle_t ksr_cnt_busy_rthreads;
 counter_handle_t ksr_cnt_rthreads;
 counter_handle_t ksr_cnt_rdispatch_drops;
 counter_handle_t ksr_cnt_rdispatch_waits;
+counter_handle_t ksr_cnt_rparked_conns;
+counter_handle_t ksr_cnt_rparked_ms;
 counter_handle_t ksr_cnt_rwrites_behind_read;
 counter_handle_t ksr_cnt_rrw_overlap;
 
@@ -57,7 +59,13 @@ static counter_def_t ksr_worker_cnt_defs[] = {
 		{&ksr_cnt_rdispatch_waits, "reactor_dispatch_waits", CNT_F_NO_RESET, 0,
 				0,
 				"messages that found the reactor dispatch socket full and"
-				" waited for the workers"},
+				" were parked on their connection (its reads stop meanwhile)"},
+		{&ksr_cnt_rparked_conns, "reactor_parked_conns", CNT_F_NO_RESET, 0, 0,
+				"connections whose reads are stopped now: a message waits for"
+				" room on the reactor dispatch socket"},
+		{&ksr_cnt_rparked_ms, "reactor_parked_ms", CNT_F_NO_RESET, 0, 0,
+				"milliseconds connections spent parked, summed (resolution: a"
+				" timer tick)"},
 		{&ksr_cnt_rwrites_behind_read, "reactor_writes_behind_read",
 				CNT_F_NO_RESET, 0, 0,
 				"worker writes staged while a read job owned the connection and"

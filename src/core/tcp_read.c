@@ -2304,9 +2304,18 @@ again:
 #ifdef EXTRA_DEBUG
 			LM_DBG("preparing for new request, kept %ld bytes\n", size);
 #endif
+			/* mode 2: a message parked on a full dispatch socket: stop here;
+			 * the read job after its resume parses the rest. The read
+			 * deadline stops meanwhile (the resume restarts it) */
+			if(unlikely(tcp_reactor_dispatch_parked())) {
+				req->tvrstart.tv_sec = 0;
+				req->tvrstart.tv_usec = 0;
+				goto end_req;
+			}
 			/*if we still have some unparsed bytes, try to parse them too*/
 			goto again;
-		} else if(unlikely(con->state == S_CONN_EOF)) {
+		} else if(unlikely(con->state == S_CONN_EOF)
+				  && !tcp_reactor_dispatch_parked()) {
 			LM_DBG("EOF after reading complete request ([%s]:%u -> [%s]:%u)\n",
 					ip_addr2a(&con->rcv.src_ip), con->rcv.src_port,
 					ip_addr2a(&con->rcv.dst_ip), con->rcv.dst_port);

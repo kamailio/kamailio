@@ -240,6 +240,12 @@ int ksr_tcp_reactor_threads = 8;
 /* per-pool-thread index (0..N-1); -1 in the io_wait thread and elsewhere.
  * Tells a pool thread from the io_wait thread (both satisfy is_tcp_main()) */
 static _Thread_local int tcp_reactor_thread_idx = -1;
+/* mode 2 [pool]: the message the current read job parked on a full dispatch
+ * socket; tcp_reactor_run_read() moves it to c->rd_parked */
+static _Thread_local void *tcp_reactor_parked_task = NULL;
+/* mode 2: connections parked (written by io_wait); while > 0 a read job
+ * parks its message behind them, in order */
+static atomic_t tcp_reactor_parked_n;
 
 /* mode 2 [any]: this pool thread's index, -1 on other threads */
 int tcp_reactor_pool_thread_idx(void)
@@ -280,6 +286,24 @@ _Static_assert(sizeof(uintptr_t) <= PIPE_BUF,
  * Returns 0 when sent, -1 on failure (the caller frees the task). */
 #define TCP_REACTOR_DISPATCH_POLL_MS 100
 #define TCP_REACTOR_DISPATCH_POLL_TRIES 5
+/* mode 2 [any]: one non-blocking send of a task pointer on the dispatch
+ * socket. Returns 0 sent, 1 full (EAGAIN), -1 error. */
+static int tcp_reactor_dispatch_try(uintptr_t ptr)
+{
+	ssize_t sent;
+
+	do {
+		sent = send(ksr_tcp_reactor_get_dispatch_wfd(), &ptr, sizeof(ptr), 0);
+	} while(sent < 0 && errno == EINTR);
+	if(sent == (ssize_t)sizeof(ptr))
+		return 0;
+	if(sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+		return 1;
+	LM_ERR("dispatch send failed (%s)\n",
+			(sent < 0) ? strerror(errno) : "short write");
+	return -1;
+}
+
 static int tcp_reactor_dispatch_send(uintptr_t ptr)
 {
 	int wfd = ksr_tcp_reactor_get_dispatch_wfd();
@@ -344,11 +368,37 @@ int tcp_reactor_dispatch_msg(char *buf, unsigned int len, unsigned int flags,
 	task->msg_buf[len] = '\0';
 
 	ptr = (uintptr_t)task;
+	/* a read job (pool thread): on a full socket park the task on c; the
+	 * reads of c stop until io_wait sends it - backpressure via TCP, as a
+	 * mode 0 reader that stops reading */
+	if(tcp_reactor_thread_idx >= 0 && tcp_reactor_parked_task == NULL) {
+		if(atomic_get(&tcp_reactor_parked_n) > 0) {
+			counter_inc(ksr_cnt_rdispatch_waits);
+			tcp_reactor_parked_task = task;
+			return 0;
+		}
+		switch(tcp_reactor_dispatch_try(ptr)) {
+			case 0:
+				return 0;
+			case 1:
+				counter_inc(ksr_cnt_rdispatch_waits);
+				tcp_reactor_parked_task = task;
+				return 0;
+			default:
+				shm_free(task);
+				return -1;
+		}
+	}
 	if(tcp_reactor_dispatch_send(ptr) < 0) {
 		shm_free(task);
 		return -1;
 	}
 	return 0;
+}
+
+int tcp_reactor_dispatch_parked(void)
+{
+	return tcp_reactor_parked_task != NULL;
 }
 
 /* mode 2 [pool]: send a tls:connection-out event for c to a worker.
@@ -834,7 +884,7 @@ static int tcp_reactor_read_beside_write(struct tcp_connection *c)
 	if(!(c->flags & F_CONN_POOL_WR)
 			|| (c->flags & (F_CONN_POOL_RD | F_CONN_POOL_CLOSE))
 			|| c->state == S_CONN_BAD || !(c->flags & F_CONN_HASHED)
-			|| !tcp_reactor_sock_readable(c->s))
+			|| c->rd_parked != NULL || !tcp_reactor_sock_readable(c->s))
 		return 0;
 	if(unlikely(tcp_reactor_enqueue_job(c, TCP_R_READ) < 0))
 		return 0; /* the write completion re-arms POLLIN */
@@ -935,16 +985,21 @@ static int tcp_reactor_wsq_add(struct tcp_connection *c, const char *buf,
  * Returns 0, -1 on io_watch error (the caller closes c). */
 static int tcp_reactor_unshield(struct tcp_connection *c)
 {
-	short events = POLLIN;
+	short events = 0;
 	ticks_t t;
 
 	c->flags &= ~F_CONN_POOL_BUSY;
-	c->flags |= F_CONN_READ_W | F_CONN_WANTS_RD;
+	/* parked: POLLIN after the dispatch socket takes the message */
+	if(c->rd_parked == NULL) {
+		events = POLLIN;
+		c->flags |= F_CONN_READ_W | F_CONN_WANTS_RD;
+	}
 	if(_wbufq_non_empty(c)) {
 		events |= POLLOUT;
 		c->flags |= F_CONN_WRITE_W | F_CONN_WANTS_WR;
 	}
-	if(unlikely(tcpmain_io_watch_add_conn(c->s, events, c) < 0)) {
+	if(events != 0
+			&& unlikely(tcpmain_io_watch_add_conn(c->s, events, c) < 0)) {
 		LM_ERR("reactor: failed to re-arm read watch for %p fd %d\n", c, c->s);
 		c->flags &= ~(F_CONN_READ_W | F_CONN_WRITE_W);
 		return -1;
@@ -957,7 +1012,8 @@ static int tcp_reactor_unshield(struct tcp_connection *c)
 		tcpmain_local_timer_add(&c->timer, c->timeout - t, t);
 		c->flags |= F_CONN_MAIN_TIMER;
 	}
-	tcp_reactor_arm_read_timeout(c, t);
+	if(c->rd_parked == NULL)
+		tcp_reactor_arm_read_timeout(c, t);
 	return 0;
 }
 
@@ -1675,6 +1731,9 @@ int tcp_reactor_handle_tcpconn_ev(
 	}
 
 	if(ev & (POLLIN | POLLERR | POLLHUP)) {
+		/* parked: read after the dispatch socket takes the message */
+		if(unlikely(tcpconn->rd_parked != NULL))
+			return 0;
 		/* read on a pool thread, all four transports:
 		 *  - the shield gives the job c, its SSL object and WS codec
 		 *  - tls_encode()'s trampoline scratch buffer is per thread
@@ -1708,6 +1767,114 @@ reactor_close:
 /* ========================================================================
  * mode 2: reactor thread pool inside PROC_TCP_MAIN (job model: file header)
  * ======================================================================== */
+
+/* mode 2 [io_wait]: connections whose read job parked a message on a full
+ * dispatch socket, oldest first; each entry holds a ref on c. The dispatch
+ * socket is watched for POLLOUT while the list holds an entry. */
+static struct tcp_connection *tcp_reactor_parked_head = NULL;
+static struct tcp_connection *tcp_reactor_parked_tail = NULL;
+static int tcp_reactor_dsock_watched = 0;
+
+/* mode 2 [io_wait]: queue c (c->rd_parked set by its read job) */
+static void tcp_reactor_park(struct tcp_connection *c)
+{
+	tcpconn_ref(c); /* list ref: released at resume */
+	c->rd_parked_next = NULL;
+	if(tcp_reactor_parked_tail != NULL)
+		tcp_reactor_parked_tail->rd_parked_next = c;
+	else
+		tcp_reactor_parked_head = c;
+	tcp_reactor_parked_tail = c;
+	atomic_inc(&tcp_reactor_parked_n);
+	c->rd_parked_t = get_ticks_raw();
+	counter_inc(ksr_cnt_rparked_conns);
+	if(!tcp_reactor_dsock_watched) {
+		if(unlikely(tcpmain_io_watch_add_dsock(
+							ksr_tcp_reactor_get_dispatch_wfd())
+					< 0))
+			LM_CRIT("reactor: failed to watch the dispatch socket; parked"
+					" messages go at the next job completion\n");
+		else
+			tcp_reactor_dsock_watched = 1;
+	}
+}
+
+/* mode 2 [io_wait]: c's parked message went out: read c again; a read job
+ * parses the messages c->req holds, then the socket */
+static void tcp_reactor_unpark_read(struct tcp_connection *c)
+{
+	if(c->state == S_CONN_BAD || !(c->flags & F_CONN_HASHED))
+		return; /* closed while parked */
+	/* restart the read deadline stopped at park for the bytes c->req holds:
+	 * the parked time is ours (no read job owns c->req now) */
+	if(c->req.pos > c->req.parsed)
+		gettimeofday(&c->req.tvrstart, NULL);
+	if(tcpconn_pool_busy(c)) {
+		/* a write job runs: read beside it; on OOM its completion re-arms
+		 * POLLIN */
+		if(!(c->flags & (F_CONN_POOL_RD | F_CONN_POOL_CLOSE)))
+			tcp_reactor_enqueue_job(c, TCP_R_READ);
+		return;
+	}
+	if(unlikely(tcp_reactor_shield(c, -1) < 0)) {
+		tcp_reactor_mark_bad(c); /* the timer reaps c */
+		return;
+	}
+	if(unlikely(tcp_reactor_enqueue_job(c, TCP_R_READ) < 0)) {
+		tcp_reactor_mark_bad(c);
+		tcp_reactor_unshield_or_chain(c);
+	}
+}
+
+/* mode 2 [io_wait]: send the parked messages in order while the dispatch
+ * socket takes them; stop at the first full send. fd_i: the io_h index of the
+ * dispatch socket, -1 when unknown */
+static void tcp_reactor_resume_parked(int fd_i)
+{
+	struct tcp_connection *c;
+	int r;
+
+	while((c = tcp_reactor_parked_head) != NULL) {
+		if(c->rd_parked != NULL) {
+			if(c->state == S_CONN_BAD || !(c->flags & F_CONN_HASHED)) {
+				shm_free(c->rd_parked); /* closed while parked */
+			} else {
+				r = tcp_reactor_dispatch_try((uintptr_t)c->rd_parked);
+				if(r == 1)
+					break; /* full again: the next POLLOUT */
+				if(r < 0) {
+					shm_free(c->rd_parked);
+					tcp_reactor_mark_bad(c);
+				}
+			}
+			c->rd_parked = NULL;
+		}
+		tcp_reactor_parked_head = c->rd_parked_next;
+		if(tcp_reactor_parked_head == NULL)
+			tcp_reactor_parked_tail = NULL;
+		c->rd_parked_next = NULL;
+		atomic_dec(&tcp_reactor_parked_n);
+		counter_add(ksr_cnt_rparked_conns, -1);
+		counter_add(ksr_cnt_rparked_ms,
+				TICKS_TO_MS(get_ticks_raw() - c->rd_parked_t));
+		tcp_reactor_unpark_read(c);
+		if(unlikely(tcpconn_put(c)))
+			tcpconn_destroy(c); /* closed while parked: the last ref */
+	}
+	if(tcp_reactor_parked_head == NULL && tcp_reactor_dsock_watched) {
+		if(unlikely(tcpmain_io_watch_del(
+							ksr_tcp_reactor_get_dispatch_wfd(), fd_i, 0)
+					< 0))
+			LM_ERR("reactor: failed to unwatch the dispatch socket\n");
+		tcp_reactor_dsock_watched = 0;
+	}
+}
+
+/* mode 2 [io_wait]: POLLOUT on the dispatch socket: room for parked messages */
+void tcp_reactor_handle_dsock(int fd_i)
+{
+	tcp_reactor_resume_parked(fd_i);
+}
 
 /* mode 2 [io_wait]: complete every job on done_head (one notify byte or many).
  *  - clear the job's owner bit; resp < 0 sets F_CONN_POOL_CLOSE
@@ -1747,6 +1914,11 @@ static void tcp_reactor_handle_done(void)
 				 * job is out */
 				if(unlikely(resp < 0))
 					conn->flags |= F_CONN_POOL_CLOSE;
+				/* the read job parked a message: wait for room on the
+				 * dispatch socket; a closing c frees it (_tcpconn_free()) */
+				if(op == TCP_R_READ && conn->rd_parked != NULL
+						&& !(conn->flags & F_CONN_POOL_CLOSE))
+					tcp_reactor_park(conn);
 				if(tcpconn_pool_busy(conn)) {
 					/* the other direction's job still runs: start a new
 					 * job for this direction (wsq data / pending input) */
@@ -1837,9 +2009,13 @@ static void tcp_reactor_run_read(struct tcp_reactor_job *job)
 	tcp_reactor_stamp(conn, TCP_R_READ, 1);
 	do {
 		resp = tcp_read_req(conn, &n, &read_flags);
-	} while(resp >= 0 && (read_flags & RD_CONN_REPEAT_READ));
+	} while(resp >= 0 && (read_flags & RD_CONN_REPEAT_READ)
+			&& tcp_reactor_parked_task == NULL);
 	if(resp < 0 && resp != CONN_EOF)
 		conn->state = S_CONN_BAD;
+	/* a parked message travels with c to the completion (io_wait) */
+	conn->rd_parked = tcp_reactor_parked_task;
+	tcp_reactor_parked_task = NULL;
 	tcp_reactor_stamp(conn, TCP_R_READ, 0);
 	job->resp = resp;
 }
@@ -2023,6 +2199,9 @@ void tcp_reactor_handle_notify(void)
 	while(read(tcp_rpool.notify_pipe[0], nbuf, sizeof(nbuf)) > 0) {
 	}
 	tcp_reactor_handle_done();
+	/* parked messages without the POLLOUT watch (io_watch_add() failed) */
+	if(tcp_reactor_parked_head != NULL && !tcp_reactor_dsock_watched)
+		tcp_reactor_resume_parked(-1);
 }
 
 /* mode 2 [init]: create the shared mode 2 objects, in the main process before

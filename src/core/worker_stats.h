@@ -39,6 +39,8 @@ extern counter_handle_t ksr_cnt_rthreads;
 
 extern counter_handle_t ksr_cnt_rdispatch_drops;
 extern counter_handle_t ksr_cnt_rdispatch_waits;
+extern counter_handle_t ksr_cnt_rparked_conns;
+extern counter_handle_t ksr_cnt_rparked_ms;
 extern counter_handle_t ksr_cnt_rwrites_behind_read;
 extern counter_handle_t ksr_cnt_rrw_overlap;
 

@@ -396,6 +396,11 @@ typedef struct tcp_connection
 	 * written by that thread only, checked to catch a second owner */
 	int rd_owner;
 	int wr_owner;
+	/* mode 2: a framed message waiting for room on the dispatch socket
+	 * (a tcp_reactor_task_t); the reads of c stop until io_wait sends it */
+	void *rd_parked;
+	struct tcp_connection *rd_parked_next; /* io_wait's parked list */
+	ticks_t rd_parked_t;				   /* when parked (reactor_parked_ms) */
 #endif
 } tcp_connection_t;
 
@@ -607,6 +612,8 @@ int tcpmain_io_watch_del(int fd, int idx, int is_closing);
 /* no tcpmain_io_watch_add_notify(): the notify-pipe io_watch_add() is a single
  * call site in tcp_main_loop() itself, right after tcp_reactor_pool_init(). */
 int tcpmain_io_watch_chg(int fd, short events, int idx);
+/* mode 2: watch the dispatch socket for room (POLLOUT) while messages wait */
+int tcpmain_io_watch_add_dsock(int fd);
 void tcpmain_local_timer_add(
 		struct timer_ln *tl, ticks_t delta, ticks_t crt_ticks);
 void tcpmain_local_timer_del(struct timer_ln *tl);
