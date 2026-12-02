@@ -229,6 +229,43 @@ static inline enum dialog_direction get_dialog_direction(char *direction)
 }
 
 /**
+ * Forwards the request to the AS of the first trigger that matches from skip
+ * on. An AS that cannot be reached, with default handling session continued,
+ * is passed over like one that lets the request through: the next matching
+ * trigger is tried, in the same transaction.
+ * @param msg - the SIP message
+ * @param s - the served user
+ * @param direction - the session case to match the triggers for
+ * @param skip - the index of the first trigger to try
+ * @param regstate - the registration state of the served user
+ * @param d - the usrloc domain
+ * @param new_mark - the mark to send the request with, its direction set
+ * @param status - the state of the isc_mark
+ * @returns as isc_forward(), #ISC_RETURN_FALSE if no trigger (is left that)
+ * matches
+ */
+static int isc_forward_first(struct sip_msg *msg, str *s, char direction,
+		int skip, int regstate, udomain_t *d, isc_mark *new_mark,
+		enum isc_mark_status status)
+{
+	isc_match *m;
+	int ret;
+
+	while((m = isc_checker_find(*s, direction, skip, msg, regstate, d, NULL))
+			!= NULL) {
+		new_mark->skip = m->index + 1;
+		new_mark->handling = m->default_handling;
+		new_mark->aor = *s;
+		ret = isc_forward(msg, m, new_mark, status);
+		isc_free_match(m);
+		if(ret != ISC_RETURN_SKIPPED)
+			return ret;
+		skip = new_mark->skip;
+	}
+	return ISC_RETURN_FALSE;
+}
+
+/**
  * Checks if there is a match.
  * Inserts route headers and set the dst_uri
  * @param msg - the message to check
@@ -239,7 +276,6 @@ static inline enum dialog_direction get_dialog_direction(char *direction)
 int isc_match_filter(struct sip_msg *msg, char *str1, udomain_t *d)
 {
 	int k = 0, regstate = 0;
-	isc_match *m = NULL;
 	str s = {0, 0};
 
 	//sometimes s is populated by an ims_getter method cscf_get_terminating_user that alloc memory that must be free-ed at the end
@@ -247,7 +283,8 @@ int isc_match_filter(struct sip_msg *msg, char *str1, udomain_t *d)
 	enum isc_mark_status status = 0;
 
 	int ret = ISC_RETURN_FALSE;
-	isc_mark new_mark, old_mark, dummy_mark;
+	isc_mark new_mark, old_mark, dummy_mark, failed_mark;
+	int skip;
 
 	enum dialog_direction dir = get_dialog_direction(str1);
 
@@ -263,6 +300,7 @@ int isc_match_filter(struct sip_msg *msg, char *str1, udomain_t *d)
 	memset(&old_mark, 0, sizeof(isc_mark));
 	memset(&new_mark, 0, sizeof(isc_mark));
 	memset(&dummy_mark, 0, sizeof(isc_mark));
+	memset(&failed_mark, 0, sizeof(isc_mark));
 
 	if(is_route_type(FAILURE_ROUTE)) {
 		status |= ISCMARK_FAILURE;
@@ -283,62 +321,17 @@ int isc_match_filter(struct sip_msg *msg, char *str1, udomain_t *d)
 	}
 
 	if(status == ISCMARK_FOUND_LUMPS) {
-		/* need to find the handling for the failed trigger */
-		if(dir == DLG_MOBILE_ORIGINATING) {
-			k = cscf_get_originating_user(msg, &s);
-			if(k) {
-				regstate = isc_is_registered(&s, d);
-				if(regstate == IMPU_NOT_REGISTERED) {
-					ret = ISC_RETURN_FALSE;
-					goto done;
-				}
-				new_mark.direction = IFC_ORIGINATING_SESSION;
-				LM_DBG("Orig User <%.*s> [%s]\n", s.len, s.s,
-						get_impu_regstate_as_string(regstate));
-			} else
-				goto done;
+		/* the AS that failed: the one of the mark in the request sent last */
+		if(!isc_mark_get_from_last_branch(isc_tmb.t_gett(), &failed_mark)) {
+			/* the request went on past the ASes and failed there: no AS
+			 * failure, the reply goes back */
+			LM_DBG("Last branch not to an AS\n");
+			ret = ISC_RETURN_BREAK;
+			goto done;
 		}
-		if(dir == DLG_MOBILE_TERMINATING) {
-			k = cscf_get_terminating_user(msg, &s);
-			//sometimes s is populated by an ims_getter method cscf_get_terminating_user that alloc memory that must be free-ed at the end
-			free_s = 1;
-
-			if(k) {
-				regstate = isc_is_registered(&s, d);
-				//LOG(L_DBG,"after isc_is_registered in ISC_match_filter\n");
-				if(regstate == IMPU_REGISTERED) {
-					new_mark.direction = IFC_TERMINATING_SESSION;
-				} else {
-					new_mark.direction = IFC_TERMINATING_UNREGISTERED;
-				}
-				LM_DBG("Term User <%.*s> [%s]\n", s.len, s.s,
-						get_impu_regstate_as_string(regstate));
-			} else {
-				goto done;
-			}
-		}
-		struct cell *t = isc_tmb.t_gett();
-		LM_CRIT("SKIP after AS failure: %d\n", old_mark.skip);
-		int index = old_mark.skip;
-		for(k = 0; k < t->nr_of_outgoings; k++) {
-			m = isc_checker_find(
-					s, new_mark.direction, index, msg, regstate, d, NULL);
-			if(m) {
-				/* resume after this trigger: isc_checker_find() returns the
-				 * first matching trigger at or after index, so keeping
-				 * index = m->index found the same trigger again for every
-				 * failed branch */
-				index = m->index + 1;
-				if(k < t->nr_of_outgoings - 1)
-					isc_free_match(m);
-			} else {
-				LM_ERR("On failure, previously matched trigger no longer "
-					   "matches?!\n");
-				ret = ISC_RETURN_BREAK;
-				goto done;
-			}
-		}
-		if(m->default_handling == IFC_SESSION_TERMINATED) {
+		LM_DBG("AS failure s=%d;h=%d;d=%d\n", failed_mark.skip,
+				failed_mark.handling, failed_mark.direction);
+		if(failed_mark.handling == IFC_SESSION_TERMINATED) {
 			/* Terminate the session */
 			LM_DBG("Terminating session.\n");
 			isc_tmb.t_reply(msg, IFC_AS_UNAVAILABLE_STATUS_CODE,
@@ -347,14 +340,12 @@ int isc_match_filter(struct sip_msg *msg, char *str1, udomain_t *d)
 					IFC_AS_UNAVAILABLE_STATUS_CODE,
 					msg->first_line.u.request.uri.len,
 					msg->first_line.u.request.uri.s);
-			isc_free_match(m);
 			ret = ISC_RETURN_BREAK;
 			goto done;
 		}
-		/* skip the failed triggers (IFC_SESSION_CONTINUED) */
-		old_mark.skip = index;
+		/* skip the failed trigger (IFC_SESSION_CONTINUED) */
+		old_mark.skip = failed_mark.skip;
 
-		isc_free_match(m);
 		isc_mark_drop_route(msg);
 	}
 
@@ -368,7 +359,8 @@ int isc_match_filter(struct sip_msg *msg, char *str1, udomain_t *d)
 			regstate = isc_is_registered(&s, d);
 			if(regstate == IMPU_NOT_REGISTERED) {
 				LM_DBG("User is not registered\n");
-				return ISC_RETURN_FALSE;
+				ret = ISC_RETURN_FALSE;
+				goto done;
 			}
 
 			LM_DBG("Orig User <%.*s> [%s]\n", s.len, s.s,
@@ -381,21 +373,13 @@ int isc_match_filter(struct sip_msg *msg, char *str1, udomain_t *d)
 			if((old_mark.aor.len == s.len)
 					&& memcmp(old_mark.aor.s, s.s, s.len) != 0) {
 				LM_DBG("This is a new call....... trigger accordingly\n");
-				m = isc_checker_find(
-						s, old_mark.direction, 0, msg, regstate, d, NULL);
+				skip = 0;
 			} else {
-				m = isc_checker_find(s, old_mark.direction, old_mark.skip, msg,
-						regstate, d, NULL);
+				skip = old_mark.skip;
 			}
-			if(m) {
-				new_mark.direction = IFC_ORIGINATING_SESSION;
-				new_mark.skip = m->index + 1;
-				new_mark.handling = m->default_handling;
-				new_mark.aor = s;
-				ret = isc_forward(msg, m, &new_mark, status);
-				isc_free_match(m);
-				goto done;
-			}
+			new_mark.direction = IFC_ORIGINATING_SESSION;
+			ret = isc_forward_first(msg, &s, old_mark.direction, skip, regstate,
+					d, &new_mark, status);
 		}
 		goto done;
 	}
@@ -423,21 +407,13 @@ int isc_match_filter(struct sip_msg *msg, char *str1, udomain_t *d)
 			if((old_mark.aor.len == s.len)
 					&& memcmp(old_mark.aor.s, s.s, s.len) != 0) {
 				LM_DBG("This is a new call....... trigger accordingly\n");
-				m = isc_checker_find(
-						s, new_mark.direction, 0, msg, regstate, d, NULL);
+				skip = 0;
 			} else {
 				LM_DBG("Resuming triggering\n");
-				m = isc_checker_find(s, new_mark.direction, old_mark.skip, msg,
-						regstate, d, NULL);
+				skip = old_mark.skip;
 			}
-			if(m) {
-				new_mark.skip = m->index + 1;
-				new_mark.handling = m->default_handling;
-				new_mark.aor = s;
-				ret = isc_forward(msg, m, &new_mark, status);
-				isc_free_match(m);
-				goto done;
-			}
+			ret = isc_forward_first(msg, &s, new_mark.direction, skip, regstate,
+					d, &new_mark, status);
 		}
 		goto done;
 	}
@@ -452,6 +428,9 @@ done:
 
 	if(dummy_mark.aor.s)
 		pkg_free(dummy_mark.aor.s);
+
+	if(failed_mark.aor.s)
+		pkg_free(failed_mark.aor.s);
 
 	return ret;
 }

@@ -49,6 +49,9 @@
 #include "../../core/str.h"
 #include "../../core/data_lump.h"
 
+#define PSU_HDR_NAME "P-Served-User:"
+#define PSU_HDR_NAME_LEN ((int)sizeof(PSU_HDR_NAME) - 1)
+
 const str psu_hdr_s =
 		str_init("P-Served-User: <%.*s>;sescase=%.*s;regstate=%.*s\r\n");
 const str sescase_orig = str_init("orig");
@@ -259,29 +262,50 @@ int base16_to_bin(char *from, int len, char *to)
  */
 int isc_mark_drop_route(struct sip_msg *msg)
 {
-	struct lump *lmp, *tmp;
-
 	parse_headers(msg, HDR_EOH_F, 0);
 
 	anchor_lump(msg, msg->headers->name.s - msg->buf, 0, 0);
 
+	isc_mark_drop_lumps(msg->add_rm);
+
+	return 1;
+}
+
+/**
+ *	Deletes the previous marking attempts from a list of lumps - also the
+ *	saved ones of a transaction's request: only empties them, adds none.
+ *
+ *	@param list - the lumps
+ */
+void isc_mark_drop_lumps(struct lump *list)
+{
+	struct lump *lmp, *tmp;
+	str value;
+
 	LM_DBG("Start --------- \n");
-	lmp = msg->add_rm;
-	while(lmp) {
+	for(lmp = list; lmp; lmp = lmp->next) {
 		tmp = lmp->before;
-		if(tmp && tmp->op == LUMP_ADD && tmp->u.value
-				&& strstr(tmp->u.value, ISC_MARK_USERNAME)) {
-			LM_DBG("Found lump %s ... dropping\n", tmp->u.value);
+		if(!tmp || tmp->op != LUMP_ADD || !tmp->u.value)
+			continue;
+		/* by length: saved lumps are not 0-terminated */
+		value.s = tmp->u.value;
+		value.len = tmp->len;
+		if(str_search_strz(&value, ISC_MARK_USERNAME)) {
+			LM_DBG("Found lump %.*s ... dropping\n", value.len, value.s);
 			//tmp->op=LUMP_NOP;
 			tmp->len = 0;
 			/*lmp->before = tmp->before;
 			 free_lump(tmp);	*/
+		} else if(add_p_served_user && value.len >= PSU_HDR_NAME_LEN
+				  && strncasecmp(value.s, PSU_HDR_NAME, PSU_HDR_NAME_LEN)
+							 == 0) {
+			/* the P-Served-User isc_mark_write_psu() added with the mark:
+			 * one served user, the one of the next mark */
+			LM_DBG("Found lump %.*s ... dropping\n", value.len, value.s);
+			tmp->len = 0;
 		}
-		lmp = lmp->next;
 	}
 	LM_DBG("---------- End \n");
-
-	return 1;
 }
 
 /**
