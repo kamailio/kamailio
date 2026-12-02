@@ -209,6 +209,9 @@ dmq_node_data_t *get_dmq_node_data(void)
  */
 void release_dmq_node_data(dmq_node_data_t *data)
 {
+	if(!global_dmq_node_data_lock || !data)
+		return;
+
 	lock_get(global_dmq_node_data_lock);
 	--data->proc_cnt;
 	lock_release(global_dmq_node_data_lock);
@@ -265,15 +268,16 @@ int dmq_replace_node_data(dmq_node_list_t *newlist)
 int cmp_dmq_node(dmq_node_t *node, dmq_node_t *cmpnode)
 {
 	if(!node || !cmpnode) {
-		LM_ERR("cmp_dmq_node - null node received\n");
+		LM_ERR("null node received\n");
 		return -1;
 	}
-	LM_DBG("compare host %.*s:%.*s, port %.*s:%.*s and proto %d:%d\n",
+	/* LM_DBG("compare host %.*s:%.*s, port %.*s:%.*s and proto %d:%d\n",
 			node->uri.host.len, node->uri.host.s,
 			cmpnode->uri.host.len, cmpnode->uri.host.s,
 			node->uri.port.len, node->uri.port.s,
 			cmpnode->uri.port.len, cmpnode->uri.port.s,
 			node->uri.proto, cmpnode->uri.proto);
+	*/
 	return STR_EQ(node->uri.host, cmpnode->uri.host)
 		   && STR_EQ(node->uri.port, cmpnode->uri.port)
 		   && (node->uri.proto == cmpnode->uri.proto);
@@ -285,7 +289,7 @@ int cmp_dmq_node(dmq_node_t *node, dmq_node_t *cmpnode)
 int cmp_dmq_node_ip(dmq_node_t *node, dmq_node_t *cmpnode)
 {
 	if(!node || !cmpnode) {
-		LM_ERR("cmp_dmq_node_ip - null node received\n");
+		LM_ERR("null node received\n");
 		return -1;
 	}
 	return ip_addr_cmp(&node->ip_address, &cmpnode->ip_address);
