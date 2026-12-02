@@ -64,6 +64,7 @@
 
 int tls_run_event_routes(struct tcp_connection *c);
 static void tls_free_ssl_cache(struct tls_extra_data *data);
+static void tls_init_ssl_cache(struct tls_extra_data *tls_c);
 
 /* debugging */
 #ifdef NO_TLS_RD_DEBUG
@@ -445,6 +446,7 @@ static int tls_complete_init(struct tcp_connection *c)
 		goto error;
 	}
 	memset(data, '\0', sizeof(struct tls_extra_data));
+	tls_init_ssl_cache(data);
 	if(lock_init(&data->cache_lock) == NULL) {
 		LM_ERR("failed to init ssl cache lock\n");
 		goto error;
@@ -503,8 +505,10 @@ static int tls_complete_init(struct tcp_connection *c)
 	}
 	/* SSL_set_bio does not allocate memory and has no return value */
 	SSL_set_bio(data->ssl, data->rwbio, data->rwbio);
-	c->extra_data = data;
 	data->tcp_conn = c; /* keylog tuple: the memory bio has no fd */
+	/* publish last: tls_fix_connection() reads extra_data unlocked */
+	membar_write();
+	c->extra_data = data;
 	return 0;
 
 error:
@@ -815,7 +819,6 @@ int tls_accept(struct tcp_connection *c, int *error)
 
 	tls_openssl_clear_errors();
 	ret = SSL_accept(ssl);
-	tls_init_ssl_cache(tls_c);
 	if(unlikely(ret == 1)) {
 		DBG("TLS accept successful\n");
 		tls_c->state = S_TLS_ESTABLISHED;
@@ -828,7 +831,8 @@ int tls_accept(struct tcp_connection *c, int *error)
 				ip_addr2a(&c->rcv.dst_ip), c->rcv.dst_port);
 
 		cert = SSL_get_peer_certificate(ssl);
-		tls_build_ssl_cache(tls_c, cert);
+		/* build aside, swap in under cache_lock: tls.list reads it */
+		tls_refresh_ssl_cache(tls_c);
 		if(cert != 0) {
 			tls_dump_cert_info("tls_accept: client certificate", cert);
 			if(SSL_get_verify_result(ssl) != X509_V_OK) {
@@ -883,7 +887,6 @@ int tls_connect(struct tcp_connection *c, int *error)
 
 	tls_openssl_clear_errors();
 	ret = SSL_connect(ssl);
-	tls_init_ssl_cache(tls_c);
 
 	if(unlikely(ret == 1)) {
 		DBG("TLS connect successful\n");
@@ -896,7 +899,8 @@ int tls_connect(struct tcp_connection *c, int *error)
 		LOG(tls_log, "tls_connect: sending socket: %s:%d \n",
 				ip_addr2a(&c->rcv.dst_ip), c->rcv.dst_port);
 		cert = SSL_get_peer_certificate(ssl);
-		tls_build_ssl_cache(tls_c, cert);
+		/* build aside, swap in under cache_lock: tls.list reads it */
+		tls_refresh_ssl_cache(tls_c);
 		if(cert != 0) {
 			tls_dump_cert_info("tls_connect: server certificate", cert);
 			if(SSL_get_verify_result(ssl) != X509_V_OK) {
