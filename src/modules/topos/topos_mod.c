@@ -374,8 +374,8 @@ static int mod_init(void)
 		}
 	}
 
-	sr_event_register_cb(SREV_NET_DATA_IN, tps_msg_received, 0);
-	sr_event_register_cb(SREV_NET_DATA_OUT, tps_msg_sent, 0);
+	sr_event_register_cb(SREV_NET_DATA_IN, tps_msg_received, 90);
+	sr_event_register_cb(SREV_NET_DATA_OUT, tps_msg_sent, 90);
 
 #ifdef USE_TCP
 	tcp_set_clone_rcvbuf(1);
