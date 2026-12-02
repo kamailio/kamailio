@@ -1082,7 +1082,9 @@ static int tcp_reactor_send_from_iowait(struct tcp_connection *c,
 			   tcp_reactor_wbuf_enqueue(c, (char *)buf, len, send_flags) < 0)) {
 		return -1;
 	}
-	tcp_reactor_watch_write(c);
+	/* c is torn down on failure */
+	if(unlikely(tcp_reactor_watch_write(c) < 0))
+		return -1;
 	return (int)len;
 }
 

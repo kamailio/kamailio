@@ -5804,6 +5804,9 @@ int tcp_init_children(int *woneinit)
 	}
 #endif
 	tcp_sockets_gworkers = (i != tcp_children_no - 1) ? (1 + i + 1) : 0;
+	if(tcp_sockets_gworkers != 0 && ksr_tcp_main_threads == 2)
+		LM_WARN("tcp_main_threads=2: any tcp worker handles any socket;"
+				" the per-socket tcp workers apply in modes 0/1\n");
 
 	/* create the tcp sock_info structures */
 	/* copy the sockets --moved to main_loop*/
