@@ -670,7 +670,6 @@ int dlg_request_within(struct sip_msg *msg, struct dlg_cell *dlg, int side,
 	uac_req_t uac_r;
 	dlg_t *dialog_info;
 	int result;
-	dlg_iuid_t *iuid = NULL;
 	char rr_set_s[MAX_URI_SIZE];
 	str rr_set = {rr_set_s, 0};
 	str allheaders = {0, 0};
@@ -711,12 +710,6 @@ int dlg_request_within(struct sip_msg *msg, struct dlg_cell *dlg, int side,
 
 	LM_DBG("sending %.*s to %s\n", method->len, method->s,
 			(side == DLG_CALLER_LEG) ? "caller" : "callee");
-
-	iuid = dlg_get_iuid_shm_clone(dlg);
-	if(iuid == NULL) {
-		LM_ERR("failed to create dialog unique id clone\n");
-		goto err;
-	}
 
 	if(hdrs && hdrs->len > 0) {
 		LM_DBG("Extra headers: %.*s\n", STR_FMT(hdrs));
