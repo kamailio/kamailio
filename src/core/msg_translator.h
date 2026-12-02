@@ -186,8 +186,8 @@ int get_boundary(struct sip_msg *msg, str *boundary);
  * flags =  => add also the existing header to new_buf
  * flags =  => add only the lumps (unapplied info) to new_buf
  **/
-void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
-		unsigned int *new_buf_offs, unsigned int *orig_offs,
+int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
+		unsigned int *new_buf_offs, size_t max_len, unsigned int *orig_offs,
 		struct dest_info *send_info, int flag);
 
 /**
