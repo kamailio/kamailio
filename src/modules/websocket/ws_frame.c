@@ -46,6 +46,18 @@
 #include "../../core/counters.h"
 #include "../../core/mem/mem.h"
 #include "../../core/rand/kam_rand.h"
+
+/* getentropy() in <sys/random.h>: glibc >= 2.25, musl, FreeBSD, macOS */
+#if defined(__linux__) && defined(__GLIBC__)
+#if __GLIBC_PREREQ(2, 25)
+#define WS_HAVE_GETENTROPY 1
+#endif
+#elif defined(__linux__) || defined(__FreeBSD__) || defined(__APPLE__)
+#define WS_HAVE_GETENTROPY 1
+#endif
+#ifdef WS_HAVE_GETENTROPY
+#include <sys/random.h>
+#endif
 #include "ws_conn.h"
 #include "ws_frame.h"
 #include "websocket.h"
@@ -143,6 +155,20 @@ static str str_status_error_sending = str_init("Error sending frame");
 
 static int ws_send_crlf(ws_connection_t *wsc, int opcode);
 
+/* client masking key: unpredictable (RFC 6455 5.3) and thread safe with
+ * getentropy(); kam_rand() elsewhere */
+static void ws_masking_key(unsigned char *key)
+{
+	int i;
+
+#ifdef WS_HAVE_GETENTROPY
+	if(getentropy(key, 4) == 0)
+		return;
+#endif
+	for(i = 0; i < 4; i++)
+		key[i] = (unsigned char)(kam_rand() & 0xff);
+}
+
 static int encode_and_send_ws_frame(ws_frame_t *frame, conn_close_t conn_close)
 {
 	int pos = 0, extended_length;
@@ -236,10 +262,9 @@ static int encode_and_send_ws_frame(ws_frame_t *frame, conn_close_t conn_close)
 		send_buf[pos++] = (frame->payload_len & 0x000000ff) >> 0;
 	}
 	if(use_mask) {
-		for(i = 0; i < 4; i++) {
-			frame->masking_key[i] = (unsigned char)(kam_rand() & 0xff);
+		ws_masking_key(frame->masking_key);
+		for(i = 0; i < 4; i++)
 			send_buf[pos++] = frame->masking_key[i];
-		}
 	}
 	memcpy(&send_buf[pos], frame->payload_data, frame->payload_len);
 	if(use_mask) {
