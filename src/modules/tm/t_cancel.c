@@ -258,6 +258,9 @@ int cancel_branch(struct cell *t, int branch, sip_msg_t *cancel_msg,
 	int rt, backup_rt;
 	struct run_act_ctx ctx;
 	sip_msg_t msg;
+	char *msg_buf = NULL;
+	char *updated_cancel = NULL;
+	unsigned int updated_len = 0;
 	sr_kemi_eng_t *keng = NULL;
 	str evname = str_init("tm:local-request");
 
@@ -363,30 +366,11 @@ int cancel_branch(struct cell *t, int branch, sip_msg_t *cancel_msg,
 		atomic_set_long(pcbuf, 0);
 		return -1;
 	}
-	/* install cancel now */
 	crb->dst = irb->dst;
 	crb->branch = branch;
 	/* label it as cancel so that FR timer can better know how to
 	   deal with it */
 	crb->rbtype = TYPE_LOCAL_CANCEL;
-	/* be extra carefully and check for bugs (the below if could be replaced
-	 *  by an atomic_set((void*)&crb->buffer, cancel) */
-	if(unlikely(atomic_cmpxchg_long(
-						(void *)&crb->buffer, (long)BUSY_BUFFER, (long)cancel)
-				!= (long)BUSY_BUFFER)) {
-		LM_BUG("local_cancel buffer=%p != BUSY_BUFFER"
-			   " (trying to continue)\n",
-				crb->buffer);
-		shm_free(cancel);
-		return -1;
-	}
-	membar_write_atomic_op(); /* cancel retr. can be called from
-								 reply_received w/o the reply lock held =>
-								 they check for buffer_len to
-								 see if a valid reply exists */
-	crb->buffer_len = len;
-
-	LM_DBG("sending cancel...\n");
 
 	if((flags & F_CANCEL_LOCAL) || (_tm_evlreq_mode & TM_EVLREQ_CANCEL_HBH)) {
 		/* Call event */
@@ -403,10 +387,31 @@ int cancel_branch(struct cell *t, int branch, sip_msg_t *cancel_msg,
 						tm_event_callback.s);
 			}
 		}
+		if(rt < 0 && keng == NULL)
+			goto event_done;
 
-		/* Check if msg is null */
-		if(build_sip_msg_from_buf(&msg, crb->buffer, crb->buffer_len, 0) < 0) {
+		/*
+		 * use local buffer for re-/building the local cancel request
+		 */
+		if(unlikely(len >= BUF_SIZE)) {
+			LM_ERR("CANCEL buffer is too large for local-request event (%u)\n",
+					len);
+			goto event_done;
+		}
+		msg_buf = pkg_malloc(BUF_SIZE);
+		if(unlikely(msg_buf == NULL)) {
+			PKG_MEM_ERROR;
+			goto event_done;
+		}
+		memcpy(msg_buf, cancel, len);
+		msg_buf[len] = '\0';
+
+		if(build_sip_msg_from_buf(&msg, msg_buf, len, 0) < 0) {
 			LM_ERR("fail to parse msg\n");
+			free_sip_msg(&msg);
+			pkg_free(msg_buf);
+			msg_buf = NULL;
+			goto event_done;
 		}
 
 		/* Call event */
@@ -427,8 +432,45 @@ int cancel_branch(struct cell *t, int branch, sip_msg_t *cancel_msg,
 			}
 		}
 		set_route_type(backup_rt);
+
+		updated_cancel =
+				build_req_buf_from_sip_req(&msg, &updated_len, &crb->dst,
+						BUILD_NO_PATH | BUILD_NO_LOCAL_VIA
+								| BUILD_NO_VIA1_UPDATE | BUILD_IN_SHM,
+						NULL);
+		if(likely(updated_cancel != NULL && updated_len > 0)) {
+			shm_free(cancel);
+			cancel = updated_cancel;
+			len = updated_len;
+		} else {
+			LM_ERR("failed to rebuild CANCEL after local-request event; "
+				   "sending the original buffer\n");
+			if(updated_cancel != NULL)
+				shm_free(updated_cancel);
+		}
 		free_sip_msg(&msg);
+		pkg_free(msg_buf);
+		msg_buf = NULL;
 	}
+
+event_done:
+	/* Publish the final buffer, then make its matching length visible. */
+	if(unlikely(atomic_cmpxchg_long(
+						(void *)&crb->buffer, (long)BUSY_BUFFER, (long)cancel)
+				!= (long)BUSY_BUFFER)) {
+		LM_BUG("local_cancel buffer=%p != BUSY_BUFFER"
+			   " (trying to continue)\n",
+				crb->buffer);
+		shm_free(cancel);
+		return -1;
+	}
+	membar_write_atomic_op(); /* cancel retr. can be called from
+								 reply_received w/o the reply lock held =>
+								 they check for buffer_len to
+								 see if a valid reply exists */
+	crb->buffer_len = len;
+
+	LM_DBG("sending cancel...\n");
 
 	if(SEND_BUFFER(crb) >= 0) {
 		if(unlikely(has_tran_tmcbs(t, TMCB_REQUEST_OUT)))
