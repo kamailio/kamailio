@@ -129,13 +129,13 @@ function(docs_add_module group_name module_name)
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${module_name}/doc
     COMMENT "Generating html documentation for ${module_name}"
   )
-  # endif()
+endfunction()
 
+function(docs_install_module module_name group_name)
   install(
     FILES ${CMAKE_CURRENT_SOURCE_DIR}/${module_name}/README
     RENAME README.${module_name}
     DESTINATION ${CMAKE_INSTALL_DOCDIR}/modules
     COMPONENT ${group_name}
   )
-  # endif()
 endfunction()
