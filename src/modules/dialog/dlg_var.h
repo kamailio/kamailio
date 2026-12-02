@@ -50,7 +50,14 @@ typedef struct _dlg_ctx
 	unsigned int dir;
 	int t;		  /* set to 1 if tm req in callback executed */
 	int expect_t; /* set to 1 if expects that t is set after config */
+	/* dialog to go back to after the script, if another one was made current */
+	int switched;
+	dlg_iuid_t request_iuid;
+	unsigned int request_dir;
 } dlg_ctx_t;
+
+/* go back to the dialog of the request, before the script cleanup */
+void dlg_ctx_restore(void);
 
 /* A dialog-variable */
 typedef struct dlg_var

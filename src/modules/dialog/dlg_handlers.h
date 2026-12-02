@@ -222,6 +222,14 @@ int dlg_child_bye(str *handle, str *headers);
 
 
 /*!
+ * \brief Make the parent of the current dialog the current dialog
+ * \param child set to the unique id of the dialog that was current
+ * \return 1 on success, -1 if there is no parent dialog
+ */
+int dlg_child_get_parent(sip_msg_t *msg, dlg_iuid_t *child);
+
+
+/*!
  * \brief End a child dialog if its parent is gone or terminated
  * \param iuid unique id of the child dialog
  */
