@@ -38,6 +38,7 @@
 #include <sys/types.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/ioctl.h> /* FIONREAD: a PROXY v2 header past the peek buffer */
 
 #include <unistd.h>
 #include <stdlib.h> /* for abort() */
@@ -1805,9 +1806,40 @@ int receive_tcp_msg(char *tcpbuf, unsigned int len,
  *    2 when the data does not start with a PROXY header
  *    3 when no data is available yet (the caller retries on the next POLLIN)
  */
+/* PROXY v2: the largest header accepted (16 bytes + address block + TLVs) */
+#define KSR_PROXY_V2_MAX 2048
+
+/* consume a PROXY header of size bytes from fd: the first bsize bytes into
+ * buf, the rest (v2 TLVs) dropped. Returns 0, -1 on error */
+static int tcpconn_haproxy_consume(
+		int fd, void *buf, unsigned int bsize, unsigned int size)
+{
+	char tlvs[256];
+	unsigned int n;
+	int bytes;
+
+	n = (size < bsize) ? size : bsize;
+	bytes = recv(fd, buf, n, 0);
+	if(bytes != (int)n) {
+		LM_ERR("short read consuming the PROXY header (%d of %u bytes): %s\n",
+				bytes, size, (bytes < 0) ? strerror(errno) : "");
+		return -1;
+	}
+	for(size -= n; size > 0; size -= bytes) {
+		n = (size < sizeof(tlvs)) ? size : sizeof(tlvs);
+		bytes = recv(fd, tlvs, n, 0);
+		if(bytes <= 0) {
+			LM_ERR("short read consuming the PROXY v2 TLVs (%u bytes left)\n",
+					size);
+			return -1;
+		}
+	}
+	return 0;
+}
+
 int tcpconn_read_haproxy(struct tcp_connection *c)
 {
-	int bytes, fd, retval = 0;
+	int bytes, fd, avail, retval = 0;
 	uint32_t size, port;
 	char *p, *end;
 	struct ip_addr src, dst, *src_ip, *dst_ip;
@@ -1895,8 +1927,16 @@ int tcpconn_read_haproxy(struct tcp_connection *c)
 		LM_DBG("received PROXY protocol v2 header\n");
 		size = 16 + ntohs(hdr.v2.len);
 
-		if(bytes < size) {
-			return -1; /* truncated or too large header */
+		if(size > KSR_PROXY_V2_MAX) {
+			LM_ERR("PROXY v2 header too long (%u bytes)\n", size);
+			return -1;
+		}
+		/* TLVs past the peek buffer: the address block is in hdr; the
+		 * whole header must be in the socket buffer (one balancer send) */
+		if(bytes < size
+				&& (size <= sizeof(hdr) || ioctl(fd, FIONREAD, &avail) < 0
+						|| avail < (int)size)) {
+			return -1; /* truncated header */
 		}
 
 		switch(hdr.v2.ver_cmd & 0xF) {
@@ -1932,6 +1972,10 @@ int tcpconn_read_haproxy(struct tcp_connection *c)
 						memcpy(dst_ip->u.addr, hdr.v2.addr.ip6.dst_addr, 16);
 						dst_port = htons(hdr.v2.addr.ip6.dst_port);
 
+						goto done;
+
+					case 0x00: /* AF_UNSPEC: keep the connection addresses */
+						retval = 1;
 						goto done;
 
 					default: /* unsupported protocol */
@@ -2035,16 +2079,8 @@ int tcpconn_read_haproxy(struct tcp_connection *c)
 	}
 
 done:
-	bytes = recv(fd, &hdr, size, 0);
-	if(bytes == -1) {
-		LM_ERR("failed to consume PROXY header: %s\n", strerror(errno));
+	if(tcpconn_haproxy_consume(fd, &hdr, sizeof(hdr), size) < 0)
 		return -1;
-	}
-	if(bytes != (int)size) {
-		LM_ERR("short read consuming the PROXY header (%d of %u bytes)\n",
-				bytes, size);
-		return -1;
-	}
 	if(retval == 0)
 		tcpconn_set_proxied_addr(c, &src, src_port, &dst, dst_port);
 	return retval;
