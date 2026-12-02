@@ -39,14 +39,15 @@ Richard Good
               3.12. support_wildcardPSI (int)
               3.13. scscf_name (string)
               3.14. store_profile_dereg (int)
-              3.15. cxdx_dest_realm (string)
-              3.16. cxdx_forced_peer (string)
-              3.17. append_branches (integer)
-              3.18. method_filtering (integer)
-              3.19. user_data_always (integer)
-              3.20. error_reply_code (int)
-              3.21. skip_multiple_bindings_on_reg_resp (int)
-              3.22. scscf_restoration_info_enabled (int)
+              3.15. sar_on_unreg_expiry (int)
+              3.16. cxdx_dest_realm (string)
+              3.17. cxdx_forced_peer (string)
+              3.18. append_branches (integer)
+              3.19. method_filtering (integer)
+              3.20. user_data_always (integer)
+              3.21. error_reply_code (int)
+              3.22. skip_multiple_bindings_on_reg_resp (int)
+              3.23. scscf_restoration_info_enabled (int)
 
         4. Functions
 
@@ -98,29 +99,30 @@ Richard Good
    1.12. Set support_wildcardPSIparameter
    1.13. Set scscf_nameparameter
    1.14. Set store_profile_deregparameter
-   1.15. Set cxdx_dest_realmparameter
-   1.16. Set cxdx_forced_peerparameter
+   1.15. Set sar_on_unreg_expiryparameter
+   1.16. Set cxdx_dest_realmparameter
    1.17. Set cxdx_forced_peerparameter
    1.18. Set cxdx_forced_peerparameter
-   1.19. Set user_data_alwaysparameter
-   1.20. Set error_reply_code parameter
-   1.21. Set skip_multiple_bindings_on_reg_resp parameter
-   1.22. Set scscf_restoration_info_enabled parameter
-   1.23. save usage
-   1.24. lookup usage
+   1.19. Set cxdx_forced_peerparameter
+   1.20. Set user_data_alwaysparameter
+   1.21. Set error_reply_code parameter
+   1.22. Set skip_multiple_bindings_on_reg_resp parameter
+   1.23. Set scscf_restoration_info_enabled parameter
+   1.24. save usage
    1.25. lookup usage
-   1.26. unregister usage
-   1.27. assign_server usage
-   1.28. Originating admission after trusted-peer validation
-   1.29. KEMI Lua admission after trusted-peer validation
-   1.30. impu_registered usage
-   1.31. term_impu_registered usage
-   1.32. reg_fetch_contacts usage
-   1.33. reg_free_contacts usage
-   1.34. can_subscribe_to_reg usage
-   1.35. subscribe_to_reg usage
-   1.36. can_publish_reg usage
-   1.37. publish_reg usage
+   1.26. lookup usage
+   1.27. unregister usage
+   1.28. assign_server usage
+   1.29. Originating admission after trusted-peer validation
+   1.30. KEMI Lua admission after trusted-peer validation
+   1.31. impu_registered usage
+   1.32. term_impu_registered usage
+   1.33. reg_fetch_contacts usage
+   1.34. reg_free_contacts usage
+   1.35. can_subscribe_to_reg usage
+   1.36. subscribe_to_reg usage
+   1.37. can_publish_reg usage
+   1.38. publish_reg usage
 
 Chapter 1. Admin Guide
 
@@ -148,14 +150,15 @@ Chapter 1. Admin Guide
         3.12. support_wildcardPSI (int)
         3.13. scscf_name (string)
         3.14. store_profile_dereg (int)
-        3.15. cxdx_dest_realm (string)
-        3.16. cxdx_forced_peer (string)
-        3.17. append_branches (integer)
-        3.18. method_filtering (integer)
-        3.19. user_data_always (integer)
-        3.20. error_reply_code (int)
-        3.21. skip_multiple_bindings_on_reg_resp (int)
-        3.22. scscf_restoration_info_enabled (int)
+        3.15. sar_on_unreg_expiry (int)
+        3.16. cxdx_dest_realm (string)
+        3.17. cxdx_forced_peer (string)
+        3.18. append_branches (integer)
+        3.19. method_filtering (integer)
+        3.20. user_data_always (integer)
+        3.21. error_reply_code (int)
+        3.22. skip_multiple_bindings_on_reg_resp (int)
+        3.23. scscf_restoration_info_enabled (int)
 
    4. Functions
 
@@ -255,14 +258,15 @@ modparam("pua", "check_remote_contact", 0)
    3.12. support_wildcardPSI (int)
    3.13. scscf_name (string)
    3.14. store_profile_dereg (int)
-   3.15. cxdx_dest_realm (string)
-   3.16. cxdx_forced_peer (string)
-   3.17. append_branches (integer)
-   3.18. method_filtering (integer)
-   3.19. user_data_always (integer)
-   3.20. error_reply_code (int)
-   3.21. skip_multiple_bindings_on_reg_resp (int)
-   3.22. scscf_restoration_info_enabled (int)
+   3.15. sar_on_unreg_expiry (int)
+   3.16. cxdx_dest_realm (string)
+   3.17. cxdx_forced_peer (string)
+   3.18. append_branches (integer)
+   3.19. method_filtering (integer)
+   3.20. user_data_always (integer)
+   3.21. error_reply_code (int)
+   3.22. skip_multiple_bindings_on_reg_resp (int)
+   3.23. scscf_restoration_info_enabled (int)
 
 3.1. default_expires (int)
 
@@ -462,18 +466,35 @@ com:6060")
         modparam("ims_registrar_scscf", "store_profile_dereg", 1)
 ...
 
-3.15. cxdx_dest_realm (string)
+3.15. sar_on_unreg_expiry (int)
+
+   When the S-CSCF drops the profile it stored for an unregistered
+   identity (after an UNREGISTERED_USER server assignment, see
+   unreg_validity of ims_usrloc_scscf), send a SAR with
+   Server-Assignment-Type ADMINISTRATIVE_DEREGISTRATION, so that the HSS
+   moves the identity to Not Registered and clears the S-CSCF name (3GPP
+   TS 29.228 6.1.2.1). With 0 the profile is dropped without a SAR and the
+   HSS keeps the S-CSCF name assigned to the unregistered identity.
+
+   Default value 0.
+
+   Example 1.15. Set sar_on_unreg_expiryparameter
+...
+        modparam("ims_registrar_scscf", "sar_on_unreg_expiry", 1)
+...
+
+3.16. cxdx_dest_realm (string)
 
    Destination realm to be used in Diameter messages
 
    Default value "ims.smilecoms.com"
 
-   Example 1.15. Set cxdx_dest_realmparameter
+   Example 1.16. Set cxdx_dest_realmparameter
 ...
         modparam("ims_registrar_scscf", "cxdx_dest_realm", "my.domain,org")
 ...
 
-3.16. cxdx_forced_peer (string)
+3.17. cxdx_forced_peer (string)
 
    FQDN of Diameter Peer (HSS) to use for communication (SAR). If you use
    this, the routing defined in your diameter xml configuration file (CDP)
@@ -482,13 +503,13 @@ com:6060")
 
    Default value NULL (none)
 
-   Example 1.16. Set cxdx_forced_peerparameter
+   Example 1.17. Set cxdx_forced_peerparameter
 ...
         modparam("ims_registrar_scscf", "cxdx_forced_peer", "hss.ims.smilecoms.c
 om")
 ...
 
-3.17. append_branches (integer)
+3.18. append_branches (integer)
 
    The parameter controls how lookup function processes multiple contacts.
    If there are multiple contacts for the given username in usrloc and
@@ -501,36 +522,36 @@ om")
 
    Default value is 0 (disabled)
 
-   Example 1.17. Set cxdx_forced_peerparameter
+   Example 1.18. Set cxdx_forced_peerparameter
 ...
         modparam("ims_registrar_scscf", "append_branches", 1)
 ...
 
-3.18. method_filtering (integer)
+3.19. method_filtering (integer)
 
    Tells if the contact filtering based on supported methods should be
    performed during lookup. It's enabled only if it has a non zero value.
 
    Default value is 0 (disabled)
 
-   Example 1.18. Set cxdx_forced_peerparameter
+   Example 1.19. Set cxdx_forced_peerparameter
 ...
         modparam("ims_registrar_scscf", "method_filtering", 1)
 ...
 
-3.19. user_data_always (integer)
+3.20. user_data_always (integer)
 
    If specified this will make the S-CSCF always request user data from
    HSS.
 
    Default value is 0 (disabled)
 
-   Example 1.19. Set user_data_alwaysparameter
+   Example 1.20. Set user_data_alwaysparameter
 ...
         modparam("ims_registrar_scscf", "user_data_always", 1)
 ...
 
-3.20. error_reply_code (int)
+3.21. error_reply_code (int)
 
    In certain error conditions, the S-CSCF may not be able to process the
    request (e.g. in case of database failures). Per default and according
@@ -543,12 +564,12 @@ om")
 
    Default value is 500.
 
-   Example 1.20. Set error_reply_code parameter
+   Example 1.21. Set error_reply_code parameter
 ...
         modparam("ims_registrar_scscf", "error_reply_code", 503)
 ...
 
-3.21. skip_multiple_bindings_on_reg_resp (int)
+3.22. skip_multiple_bindings_on_reg_resp (int)
 
    If set to 1 - on Re-Registration registrar sends in 200 OK reply only
    current contact in case of multiple bindings. If set to 0 - on
@@ -557,12 +578,12 @@ om")
 
    Default value is 0.
 
-   Example 1.21. Set skip_multiple_bindings_on_reg_resp parameter
+   Example 1.22. Set skip_multiple_bindings_on_reg_resp parameter
 ...
         modparam("ims_registrar_scscf", "skip_multiple_bindings_on_reg_resp", 1)
 ...
 
-3.22. scscf_restoration_info_enabled (int)
+3.23. scscf_restoration_info_enabled (int)
 
    If set to 1, the S-CSCF takes part in the S-CSCF restoration procedures
    of 3GPP TS 23.380 using the HSS rather than a database: every Cx
@@ -588,7 +609,7 @@ om")
 
    Default value is 0 (disabled).
 
-   Example 1.22. Set scscf_restoration_info_enabled parameter
+   Example 1.23. Set scscf_restoration_info_enabled parameter
 ...
 modparam("ims_registrar_scscf", "scscf_restoration_info_enabled", 1)
 ...
@@ -635,7 +656,7 @@ modparam("ims_registrar_scscf", "scscf_restoration_info_enabled", 1)
 
    This function can be used from REQUEST_ROUTE, ONREPLY_ROUTE
 
-   Example 1.23. save usage
+   Example 1.24. save usage
 ...
 if (!impu_registered("location")) {
    save("PRE_REG_SAR_REPLY","location");
@@ -666,7 +687,7 @@ if (!impu_registered("location")) {
 
    This function can be used from REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.24. lookup usage
+   Example 1.25. lookup usage
 ...
 lookup("location");
 switch ($retcode) {
@@ -695,7 +716,7 @@ switch ($retcode) {
 
    This function can be used from REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.25. lookup usage
+   Example 1.26. lookup usage
 ...
 lookup_path_to_contact($ruri);
 ...
@@ -710,7 +731,7 @@ lookup_path_to_contact($ruri);
 
    This function can be used in REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.26. unregister usage
+   Example 1.27. unregister usage
 ...
 unregister("location");
 ...
@@ -758,7 +779,7 @@ unregister("location");
 
    This function can be used in REQUEST_ROUTE.
 
-   Example 1.27. assign_server usage
+   Example 1.28. assign_server usage
 ...
 assign_server("ORIG_SAA", "location", "orig", 0);
 ...
@@ -785,13 +806,13 @@ route[ORIG_SAA] {
    it during configuration fixup. The KEMI export returns the same integer
    result as the native function.
 
-   Example 1.28. Originating admission after trusted-peer validation
+   Example 1.29. Originating admission after trusted-peer validation
 if (!orig_impu_has_contact("location")) {
     send_reply("403", "Originating registration required");
     exit;
 }
 
-   Example 1.29. KEMI Lua admission after trusted-peer validation
+   Example 1.30. KEMI Lua admission after trusted-peer validation
 if KSR.ims_registrar_scscf.orig_impu_has_contact("location") < 0 then
     KSR.sl.send_reply(403, "Originating registration required")
     KSR.x.exit()
@@ -811,7 +832,7 @@ end
 
    This function can be used in REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.30. impu_registered usage
+   Example 1.31. impu_registered usage
 ...
 impu_registered("location");
 switch ($retcode) {
@@ -837,7 +858,7 @@ switch ($retcode) {
 
    This function can be used in REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.31. term_impu_registered usage
+   Example 1.32. term_impu_registered usage
 ...
 term_impu_registered("location");
 switch ($retcode) {
@@ -865,7 +886,7 @@ switch ($retcode) {
 
    This function can be used in REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.32. reg_fetch_contacts usage
+   Example 1.33. reg_fetch_contacts usage
 ...
 reg_fetch_contacts("location", "$ru", "callee");
 reg_fetch_contacts("location", "sip:user@kamailio.org", "caller");
@@ -884,7 +905,7 @@ reg_fetch_contacts("location", "sip:user@kamailio.org", "caller");
 
    This function can be used in REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.33. reg_free_contacts usage
+   Example 1.34. reg_free_contacts usage
 ...
 reg_free_contacts("callee");
 ...
@@ -902,7 +923,7 @@ reg_free_contacts("callee");
 
    This function can be used in REQUEST_ROUTE
 
-   Example 1.34. can_subscribe_to_reg usage
+   Example 1.35. can_subscribe_to_reg usage
 ...
 if (can_subscribe_to_reg("location")){
      $var(ret)= subscribe_to_reg("location");
@@ -930,7 +951,7 @@ if (can_subscribe_to_reg("location")){
    can_subscribe_to_reg first: it returns false for a dialog without
    subscription, so the 481 would not be sent.
 
-   Example 1.35. subscribe_to_reg usage
+   Example 1.36. subscribe_to_reg usage
 ...
 if (has_totag() || can_subscribe_to_reg("location")){
      $var(ret)= subscribe_to_reg("location");
@@ -950,7 +971,7 @@ if (has_totag() || can_subscribe_to_reg("location")){
 
    This function can be used in REQUEST_ROUTE
 
-   Example 1.36. can_publish_reg usage
+   Example 1.37. can_publish_reg usage
 ...
 if (can_publish_reg("location")){
     $var(ret)= publish_reg("location");
@@ -967,7 +988,7 @@ if (can_publish_reg("location")){
 
    This function can be used in REQUEST_ROUTE
 
-   Example 1.37. publish_reg usage
+   Example 1.38. publish_reg usage
 ...
 if (can_publish_reg("location")){
     $var(ret)= publish_reg("location");
