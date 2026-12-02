@@ -1943,6 +1943,7 @@ static void *tcp_reactor_thread_routine(void *arg)
 int tcp_reactor_pool_init(void)
 {
 	int i;
+	pthread_attr_t attr;
 
 	LM_INFO("reactor: using %d threads\n", ksr_tcp_reactor_threads);
 
@@ -1975,16 +1976,20 @@ int tcp_reactor_pool_init(void)
 	/* serialize this process's pkg heap before any pool thread runs: from here
 	 * on the io_wait thread and the pool threads share pkg concurrently */
 	tcp_reactor_pkg_lock_install();
+	if(ksr_tcpx_thread_attr_init(&attr) < 0)
+		return -1;
 	for(i = 0; i < ksr_tcp_reactor_threads; i++) {
-		if(pthread_create(&tcp_rpool.threads[i], NULL,
+		if(pthread_create(&tcp_rpool.threads[i], &attr,
 				   tcp_reactor_thread_routine, (void *)(long)i)
 				!= 0) {
 			LM_ERR("failed to create reactor pool thread %d/%d\n", i,
 					ksr_tcp_reactor_threads);
+			pthread_attr_destroy(&attr);
 			return -1; /* threads_no counts started threads for destroy/join */
 		}
 		tcp_rpool.threads_no++;
 	}
+	pthread_attr_destroy(&attr);
 	LM_INFO("reactor: started %d pool threads\n", tcp_rpool.threads_no);
 	return 0;
 }

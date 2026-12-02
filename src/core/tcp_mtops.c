@@ -300,25 +300,50 @@ error:
 	return -1;
 }
 
+/* init attr for a thread running TLS reads and writes: raise a default
+ * stack below KSR_TCPX_THREAD_STACK_SZ (musl: 128 KiB); keep a larger one */
+int ksr_tcpx_thread_attr_init(pthread_attr_t *attr)
+{
+	size_t sz = 0;
+
+	if(pthread_attr_init(attr) != 0)
+		return -1;
+	if(pthread_attr_getstacksize(attr, &sz) == 0
+			&& sz >= KSR_TCPX_THREAD_STACK_SZ)
+		return 0;
+	if(pthread_attr_setstacksize(attr, KSR_TCPX_THREAD_STACK_SZ) != 0) {
+		LM_ERR("failed to set a %d bytes thread stack\n",
+				KSR_TCPX_THREAD_STACK_SZ);
+		pthread_attr_destroy(attr);
+		return -1;
+	}
+	return 0;
+}
+
 /**
  *
  */
 int ksr_tcpx_proc_list_prepare(void)
 {
 	int i;
+	pthread_attr_t attr;
 
 	if(ksr_tcp_main_threads == 2) {
 		/* mode 2: direct-call path replaces per-process threads */
 		return 0;
 	}
 
+	if(ksr_tcpx_thread_attr_init(&attr) < 0)
+		goto error;
 	for(i = 0; i < _ksr_tcpx_proc_list_size; i++) {
-		if(pthread_create(&_ksr_tcpx_proc_list[i].ethread, NULL,
+		if(pthread_create(&_ksr_tcpx_proc_list[i].ethread, &attr,
 				   ksr_tcpx_thread_etask, (void *)(long)i)) {
 			LM_ERR("failed to start all worker threads\n");
+			pthread_attr_destroy(&attr);
 			goto error;
 		}
 	}
+	pthread_attr_destroy(&attr);
 
 	return 0;
 
