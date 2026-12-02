@@ -2205,8 +2205,10 @@ again:
 		LM_DBG("receiving msg(%p, %d)\n", req->start,
 				(int)(req->parsed - req->start));
 #endif
-		/* rcv.bind_address should always be !=0 */
-		bind_address = con->rcv.bind_address;
+		/* rcv.bind_address should always be !=0
+		 * mode 2: set in the worker; this is a pool thread */
+		if(ksr_tcp_main_threads != 2)
+			bind_address = con->rcv.bind_address;
 
 		con->rcv.proto_reserved1 = con->id; /* copy the id */
 		c = *req->parsed; /* ugly hack: zero term the msg & save the
@@ -2266,8 +2268,10 @@ again:
 			} else
 #endif
 					if(ksr_tcp_main_threads == 2)
+				/* mode 2: keep the MSRP flag of a frame with Content-Length */
 				ret = tcp_reactor_dispatch_msg(req->start,
-						req->parsed - req->start, req->flags & F_TCP_REQ_HEP3,
+						req->parsed - req->start,
+						req->flags & (F_TCP_REQ_HEP3 | F_TCP_REQ_MSRP_FRAME),
 						&con->rcv);
 			else
 				ret = receive_tcp_msg(
@@ -2593,6 +2597,7 @@ inline static int handle_io(struct fd_map *fm, short events, int idx)
 			{
 				int rmret;
 				char *rbuf = tcp_reactor_rcv_copy(task);
+				bind_address = task->rcv.bind_address; /* as a mode 0 reader */
 				if(unlikely(rbuf == NULL))
 					rmret = -1;
 				else if(unlikely(task->flags & F_TCP_REQ_HEP3))
