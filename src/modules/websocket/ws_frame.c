@@ -367,8 +367,10 @@ static int close_connection(ws_connection_t **p_wsc, ws_close_type_t type,
 
 		pkg_free(data);
 
-		if(type == LOCAL_CLOSE) {
+		/* remote close: c is closed after the send; keep a REMOVING state */
+		if(frame.wsc->state == WS_S_OPEN)
 			frame.wsc->state = WS_S_CLOSING;
+		if(type == LOCAL_CLOSE) {
 			update_stat(ws_local_closed_connections, 1);
 			if(frame.wsc->sub_protocol == SUB_PROTOCOL_SIP)
 				update_stat(ws_sip_local_closed_connections, 1);
@@ -657,6 +659,16 @@ int ws_frame_receive(sr_event_param_t *evp)
 		return -1;
 	}
 
+	/* drop data frames after a close (RFC 6455 5.5.1) */
+	if(unlikely(frame.wsc->state != WS_S_OPEN
+				&& (opcode == OPCODE_CONTINUATION || opcode == OPCODE_TEXT_FRAME
+						|| opcode == OPCODE_BINARY_FRAME))) {
+		LM_DBG("dropping a data frame after close on conn %d\n",
+				tcpinfo->con->id);
+		wsconn_put(frame.wsc);
+		return 0;
+	}
+
 	switch(opcode) {
 		case OPCODE_CONTINUATION:
 			if(likely(frame.wsc->sub_protocol == SUB_PROTOCOL_SIP)) {
@@ -667,6 +679,7 @@ int ws_frame_receive(sr_event_param_t *evp)
 							   str_status_protocol_error)
 							< 0)
 						LM_ERR("closing connection\n");
+					wsconn_put(frame.wsc);
 					return -1;
 				}
 				if(frame.wsc->frag_buf.len + frame.payload_len >= BUF_SIZE) {
@@ -707,6 +720,7 @@ int ws_frame_receive(sr_event_param_t *evp)
 							   str_status_protocol_error)
 							< 0)
 						LM_ERR("closing connection\n");
+					wsconn_put(frame.wsc);
 					return -1;
 				}
 				LM_DBG("Rx SIP (or text) message:\n%.*s\n", frame.payload_len,
@@ -776,6 +790,7 @@ int ws_frame_receive(sr_event_param_t *evp)
 			} else {
 				LM_ERR("Unrecognized WebSocket subprotocol: %u\n",
 						frame.wsc->sub_protocol);
+				wsconn_put(frame.wsc);
 				return -1;
 			}
 
