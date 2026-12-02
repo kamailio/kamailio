@@ -239,7 +239,7 @@ GitHub Actions run these jobs on each pull request to `master`. When a job fails
 | `check-commit` | the first-line prefix and AI trailer lines | edit the messages with `git rebase -i` or `git commit --amend` |
 | `build` | the build with gcc and clang on Debian trixie | fix the compile errors |
 
-The `build` job runs [test/travis/build_travis.sh](../test/travis/build_travis.sh), which builds the Debian package from [pkg/kamailio/deb/](../pkg/kamailio/deb/). Other workflows in [workflows/](workflows/), such as [cmake_build.yml](workflows/cmake_build.yml) and cifuzz, also run on pull requests. They are not part of the checks table above.
+The `build` job runs [.github/scripts/deb_build.sh](../.github/scripts/deb_build.sh), which builds the Debian package from [pkg/kamailio/deb/](../pkg/kamailio/deb/). Other workflows in [workflows/](workflows/), such as [cmake_build.yml](workflows/cmake_build.yml) and cifuzz, also run on pull requests. They are not part of the checks table above.
 
 ### Keep the pull request active
 
