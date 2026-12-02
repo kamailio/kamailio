@@ -1187,15 +1187,47 @@ static void tcp_reactor_connect_req_free(tcp_reactor_connect_req_t *creq)
 	shm_free(creq);
 }
 
+#define TCP_REACTOR_CONNECT_WAIT_MS 2000
+/* mode 2: CONN_CONNECT_DONE's resp[0] = the request token (bits 1..31) | the
+ * error bit (bit 0) | the connection id << 32; a 32-bit long carries no id
+ * (dst->ephemeral stays unset there for a new connection) */
+#define TCP_REACTOR_CDONE_TOKEN(w) ((long)((unsigned long)(w) & 0xfffffffeUL))
+#if LONG_MAX > 0x7fffffffL
+#define TCP_REACTOR_CDONE_ID(cid) \
+	((long)((unsigned long)(unsigned int)(cid) << 32))
+#define TCP_REACTOR_CDONE_CID(w) ((int)((w) >> 32))
+#else
+#define TCP_REACTOR_CDONE_ID(cid) 0L
+#define TCP_REACTOR_CDONE_CID(w) 0
+#endif
+
+/* mode 2 [worker]: dst->ephemeral = the local address of connection cid, as
+ * tcp_dst_ephemeral_set() in modes 0/1; cid 0 or a closed connection: unset */
+static void tcp_reactor_set_ephemeral(struct dest_info *dst, int cid)
+{
+	struct tcp_connection *c;
+
+	if(cid <= 0)
+		return;
+	c = tcpconn_get(cid, 0, 0, 0, 0);
+	if(c == NULL)
+		return;
+	dst->ephemeral.ip = c->rcv.dst_ip;
+	dst->ephemeral.port = c->rcv.dst_port;
+	dst->ephemeral.proto = c->rcv.proto;
+	dst->ephemeral.vset = 1;
+	tcpconn_chld_put(c);
+}
+
 /* mode 2 [worker]: wait for PROC_TCP_MAIN's CONN_CONNECT_DONE with token.
  *  - a reply left over from an earlier timed out wait carries an older token
  *    and is skipped
  *  - one deadline covers the whole wait: skipped replies and EINTR poll for
  *    the time left
  * Returns -1 when the connect failed at once, else 0 (also when no reply
- * arrives within TCP_REACTOR_CONNECT_WAIT_MS: the request stays queued) */
-#define TCP_REACTOR_CONNECT_WAIT_MS 2000
-static int tcp_reactor_connect_wait(long token)
+ * arrives within TCP_REACTOR_CONNECT_WAIT_MS: the request stays queued).
+ * cid: the connection id of the reply (TCP_REACTOR_CDONE_*), 0 when unknown */
+static int tcp_reactor_connect_wait(long token, int *cid)
 {
 	struct pollfd pfd;
 	ticks_t end, now;
@@ -1226,8 +1258,13 @@ static int tcp_reactor_connect_wait(long token)
 			LM_ERR("failed to read the connect result from tcp main (%d)\n", n);
 			return 0;
 		}
-		if(resp[1] == CONN_CONNECT_DONE && (resp[0] & ~1L) == token)
-			return (resp[0] & 1L) ? -1 : 0;
+		if(resp[1] == CONN_CONNECT_DONE
+				&& TCP_REACTOR_CDONE_TOKEN(resp[0]) == token) {
+			if(resp[0] & 1L)
+				return -1;
+			*cid = TCP_REACTOR_CDONE_CID(resp[0]);
+			return 0;
+		}
 		LM_DBG("skipping a stale reply (cmd %ld)\n", resp[1]);
 	}
 }
@@ -1249,6 +1286,7 @@ int tcp_reactor_connect_put(struct dest_info *dst, union sockaddr_union *from,
 	tcp_reactor_connect_req_t *creq;
 	long response[2];
 	long token;
+	int cid = 0;
 
 	if(unlikely(is_tcp_main())) {
 		/* a connect from inside PROC_TCP_MAIN: refuse with a clear error.
@@ -1291,7 +1329,7 @@ int tcp_reactor_connect_put(struct dest_info *dst, union sockaddr_union *from,
 		tls_hook.connect_info(&creq->cinfo);
 	/* a sequence, unlike the creq address, stays unique after PROC_TCP_MAIN frees
 	 * creq: a late reply for an earlier request matches no later wait */
-	token = (long)(++connect_seq << 1);
+	token = TCP_REACTOR_CDONE_TOKEN(++connect_seq << 1);
 	creq->token = token;
 
 	response[0] = (long)(uintptr_t)creq;
@@ -1303,8 +1341,9 @@ int tcp_reactor_connect_put(struct dest_info *dst, union sockaddr_union *from,
 		tcp_reactor_connect_req_free(creq);
 		return -1;
 	}
-	if(tcp_reactor_connect_wait(token) < 0)
+	if(tcp_reactor_connect_wait(token, &cid) < 0)
 		return -1;
+	tcp_reactor_set_ephemeral(dst, cid);
 	return (int)len;
 }
 
@@ -1418,7 +1457,7 @@ void tcp_reactor_handle_write_req(tcp_reactor_write_req_t *wreq)
  *    POLLOUT in tcp_reactor_handle_tcpconn_ev() completes it
  * Returns 0 when the connect is under way, -1 when it failed at once */
 static int tcp_reactor_connect_new(tcp_reactor_connect_req_t *creq,
-		union sockaddr_union *cfrom, ticks_t con_lifetime)
+		union sockaddr_union *cfrom, ticks_t con_lifetime, int *cid)
 {
 	struct tcp_connection *cc;
 	ticks_t t;
@@ -1499,12 +1538,14 @@ static int tcp_reactor_connect_new(tcp_reactor_connect_req_t *creq,
 		tcpconn_put_destroy(cc);
 		return -1;
 	}
+	*cid = cc->id;
 	return 0;
 }
 
 /* mode 2 [io_wait]: answer the worker waiting in tcp_reactor_connect_put():
- * response[0] = its request token, bit 0 set when ret < 0 */
-static void tcp_reactor_connect_done(int pidx, long token, int ret)
+ * response[0] = its request token, bit 0 set when ret < 0, else the
+ * connection id in bits 32+ (TCP_REACTOR_CDONE_*) */
+static void tcp_reactor_connect_done(int pidx, long token, int ret, int cid)
 {
 	long resp[2];
 
@@ -1513,13 +1554,13 @@ static void tcp_reactor_connect_done(int pidx, long token, int ret)
 		LM_ERR("invalid pidx %d for the connect result\n", pidx);
 		return;
 	}
-	resp[0] = token | ((ret < 0) ? 1L : 0L);
+	resp[0] = token | ((ret < 0) ? 1L : TCP_REACTOR_CDONE_ID(cid));
 	resp[1] = CONN_CONNECT_DONE;
 	if(unlikely(send_all(pt[pidx].unix_sock, resp, sizeof(resp)) <= 0))
 		LM_ERR("failed to send the connect result to pidx %d\n", pidx);
 }
 
-static int tcp_reactor_connect_do(tcp_reactor_connect_req_t *creq);
+static int tcp_reactor_connect_do(tcp_reactor_connect_req_t *creq, int *cid);
 
 /* mode 2 [io_wait]: CONN_CONNECT_REQ arm of handle_ser_child(); creq comes from
  * tcp_reactor_connect_put() in a worker.
@@ -1532,14 +1573,17 @@ void tcp_reactor_handle_connect_req(tcp_reactor_connect_req_t *creq, int pidx)
 {
 	/* read the token before tcp_reactor_connect_do() frees creq */
 	long token = creq->token;
+	int cid = 0;
+	int ret;
 
-	tcp_reactor_connect_done(pidx, token, tcp_reactor_connect_do(creq));
+	ret = tcp_reactor_connect_do(creq, &cid);
+	tcp_reactor_connect_done(pidx, token, ret, cid);
 }
 
 /* mode 2 [io_wait]: the body of tcp_reactor_handle_connect_req(); every exit
  * returns its status there for the single CONN_CONNECT_DONE reply.
  * Returns 0 when the payload is queued, -1 when it was dropped */
-static int tcp_reactor_connect_do(tcp_reactor_connect_req_t *creq)
+static int tcp_reactor_connect_do(tcp_reactor_connect_req_t *creq, int *cid)
 {
 	struct tcp_connection *cc;
 	union sockaddr_union *cfrom;
@@ -1586,11 +1630,12 @@ static int tcp_reactor_connect_do(tcp_reactor_connect_req_t *creq)
 			tcp_reactor_connect_req_free(creq);
 			return -1;
 		}
+		*cid = cc->id; /* mode 0 also reports the found connection */
 		tcp_reactor_stage_write(cc, creq->buf, creq->len, creq->send_flags);
 		tcp_reactor_connect_req_free(creq);
 		return 0;
 	}
-	return tcp_reactor_connect_new(creq, cfrom, con_lifetime);
+	return tcp_reactor_connect_new(creq, cfrom, con_lifetime, cid);
 }
 
 /* mode 2 [io_wait]: an event on a pool-busy conn (a job owns it): drop its
