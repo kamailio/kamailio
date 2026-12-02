@@ -1442,6 +1442,7 @@ static int tcp_read_ws(struct tcp_connection *c, rd_conn_flags_t *read_flags)
 		if((p[pos] & 0xff) != 0 || (p[pos + 1] & 0xff) != 0
 				|| (p[pos + 2] & 0xff) != 0 || (p[pos + 3] & 0xff) != 0) {
 			LM_WARN("advertised length is too large (more than 2^32)\n");
+			r->error = TCP_REQ_BAD_LEN;
 			goto skip;
 		}
 		len = ((p[pos + 4] & 0xff) << 24) | ((p[pos + 5] & 0xff) << 16)
@@ -1460,6 +1461,7 @@ static int tcp_read_ws(struct tcp_connection *c, rd_conn_flags_t *read_flags)
 	if(len >= r->b_size) {
 		LM_WARN("advertised length (%u) greater than buffer size (%u)\n", len,
 				r->b_size);
+		r->error = TCP_REQ_BAD_LEN;
 		goto skip;
 	}
 	/* Now check the whole message has been received */
