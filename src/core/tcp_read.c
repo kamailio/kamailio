@@ -268,6 +268,8 @@ int tcp_http11_continue(struct tcp_connection *c, char *headers_end)
 	/* check for Expect header */
 	if(str_casesearch_strz(&msg, "Expect: 100-continue") != NULL) {
 		init_dst_from_rcv(&dst, &c->rcv);
+		/* send on c: rcv.proto_reserved1 is 0 until the first request is in */
+		dst.id = c->id;
 		if(tcp_send(&dst, 0, HTTP11CONTINUE, HTTP11CONTINUE_LEN) < 0) {
 			LM_ERR("HTTP/1.1 continue failed\n");
 		}
@@ -1140,6 +1142,27 @@ int tcp_read_headers(
 				p++;
 				break;
 
+			case H_HTTP11_CHUNK_TRAILER:
+				/* chunk_size: 0 at the start of a line, 1 inside a line */
+				switch(*p) {
+					case '\r':
+						break;
+					case '\n':
+						if(r->chunk_size == 0) {
+							/* empty line: end of the request */
+							r->state = H_HTTP11_CHUNK_FINISH;
+							r->flags |= F_TCP_REQ_COMPLETE;
+							p++;
+							goto skip;
+						}
+						r->chunk_size = 0;
+						break;
+					default:
+						r->chunk_size = 1;
+				}
+				p++;
+				break;
+
 			case H_HTTP11_CHUNK_SIZE:
 				switch(*p) {
 					case '0':
@@ -1188,10 +1211,8 @@ int tcp_read_headers(
 						r->state = H_HTTP11_CHUNK_BODY;
 						r->bytes_to_go = r->chunk_size;
 						if(r->bytes_to_go == 0) {
-							r->state = H_HTTP11_CHUNK_FINISH;
-							r->flags |= F_TCP_REQ_COMPLETE;
-							p++;
-							goto skip;
+							/* last chunk: read the trailers up to an empty line */
+							r->state = H_HTTP11_CHUNK_TRAILER;
 						}
 						break;
 					default:
