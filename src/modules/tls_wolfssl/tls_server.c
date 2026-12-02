@@ -519,8 +519,11 @@ static int tls_complete_init(struct tcp_connection *c)
 		srvid = tls_get_connect_server_id(&c->cinfo);
 		dom = tls_lookup_cfg(cfg, TLS_DOMAIN_CLI, &c->rcv.dst_ip,
 				c->rcv.dst_port, sname, srvid);
-		ksr_tls_set_connect_server_id(NULL);
-		ksr_tls_set_connect_server_name(NULL);
+		/* the worker clears the values at tls_h_connect_info_f() */
+		if(!is_tcp_main()) {
+			ksr_tls_set_connect_server_id(NULL);
+			ksr_tls_set_connect_server_name(NULL);
+		}
 	}
 	if(unlikely(c->state < 0)) {
 		BUG("Invalid connection (state %d)\n", c->state);
