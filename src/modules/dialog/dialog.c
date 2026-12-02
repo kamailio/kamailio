@@ -642,7 +642,7 @@ static int mod_init(void)
 	}
 
 	if(dlg_ka_interval != 0 && dlg_ka_interval < 30) {
-		LM_DBG("ka interval too low (%d), recommended to be at least 30\n",
+		LM_INFO("ka interval too low (%d), recommended to be at least 30\n",
 				dlg_ka_interval);
 	}
 
