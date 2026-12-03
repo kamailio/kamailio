@@ -392,8 +392,6 @@ int fork_tcp_process(int child_id, char *desc, int r, int *reader_fd_1)
 	int reader_fd[2]; /* for comm. with the tcp children read  */
 	int ret;
 	int i;
-	unsigned int new_seed1;
-	unsigned int new_seed2;
 
 	/* init */
 	sockfd[0] = sockfd[1] = -1;
@@ -431,8 +429,6 @@ int fork_tcp_process(int child_id, char *desc, int r, int *reader_fd_1)
 	}
 
 	child_process_no = *process_count;
-	new_seed1 = kam_rand();
-	new_seed2 = random();
 	pid = fork();
 	if(pid < 0) {
 		lock_release(process_lock);
@@ -454,9 +450,17 @@ int fork_tcp_process(int child_id, char *desc, int r, int *reader_fd_1)
 			}
 		}
 		daemon_status_on_fork_cleanup();
-		kam_srand(new_seed1);
-		fastrand_seed(kam_rand());
-		srandom(new_seed2 + time(0));
+		if(cryptorand_init() != 0) {
+			LM_ERR("Could not initalized cryptographic random number "
+				   "generator\n");
+			return -1;
+		}
+		kam_srand(cryptorand());
+		fastrand_seed(cryptorand());
+		srandom(cryptorand());
+		LM_DBG("test random number generators - kam_rand: %u, random: %lu, "
+			   "fastrand %u, cryptorand %u\n",
+				kam_rand(), random(), fastrand(), cryptorand());
 		shm_malloc_on_fork();
 #ifdef PROFILING
 		monstartup((u_long)&_start, (u_long)&etext);
