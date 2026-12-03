@@ -80,7 +80,7 @@
 MODULE_VERSION
 
 #define S_TABLE_VERSION 3
-#define P_TABLE_VERSION 5
+#define P_TABLE_VERSION 6
 #define ACTWATCH_TABLE_VERSION 12
 
 static int pres_clean_period = 100;

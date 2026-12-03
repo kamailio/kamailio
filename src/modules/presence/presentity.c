@@ -345,8 +345,12 @@ done:
 	return rmatch;
 }
 
-int ps_db_delete_presentity_if_dialog_id_exists(
-		presentity_t *presentity, char *dialog_id)
+/**
+ * Delete the presentity rows of a dialog event whose body carries the given
+ * dialog id, among the rows whose dialog_id column holds column_dialog_id.
+ */
+static int ps_db_delete_presentity_dialog_rows(
+		presentity_t *presentity, char *dialog_id, char *column_dialog_id)
 {
 	db_key_t query_cols[13], result_cols[6];
 	db_op_t query_ops[13];
@@ -388,6 +392,13 @@ int ps_db_delete_presentity_if_dialog_id_exists(
 	query_vals[n_query_cols].val.str_val = presentity->event->name;
 	n_query_cols++;
 
+	query_cols[n_query_cols] = &str_dialog_id_col;
+	query_ops[n_query_cols] = OP_EQ;
+	query_vals[n_query_cols].type = DB1_STRING;
+	query_vals[n_query_cols].nul = 0;
+	query_vals[n_query_cols].val.string_val = column_dialog_id;
+	n_query_cols++;
+
 	result_cols[rez_body_col = n_result_cols++] = &str_body_col;
 	result_cols[rez_etag_col = n_result_cols++] = &str_etag_col;
 
@@ -422,6 +433,7 @@ int ps_db_delete_presentity_if_dialog_id_exists(
 		tmp_db_etag.s = (char *)row_vals[rez_etag_col].val.string_val;
 		tmp_db_etag.len = strlen(tmp_db_etag.s);
 
+		/* the body is checked as well, the dialog_id column is only a filter */
 		if(check_if_dialog(tmp_db_body, &db_is_dialog, &db_dialog_id) == 0) {
 			// If ID from DB matches the one we supplied
 			if(db_dialog_id && !strcmp(db_dialog_id, dialog_id)) {
@@ -446,6 +458,26 @@ int ps_db_delete_presentity_if_dialog_id_exists(
 
 	pa_dbf.free_result(pa_db, result);
 	result = NULL;
+	return found;
+}
+
+/**
+ * Delete the presentity rows of a dialog event that carry the given dialog id.
+ * Rows are looked up by the indexed dialog_id column first; only when none is
+ * found, rows with an empty column (stored before the column was added) are
+ * checked.
+ */
+int ps_db_delete_presentity_if_dialog_id_exists(
+		presentity_t *presentity, char *dialog_id)
+{
+	int found;
+
+	found = ps_db_delete_presentity_dialog_rows(
+			presentity, dialog_id, dialog_id);
+	if(found == 0) {
+		found = ps_db_delete_presentity_dialog_rows(presentity, dialog_id, "");
+	}
+
 	return found;
 }
 
@@ -658,9 +690,9 @@ static int ps_db_update_presentity(sip_msg_t *msg, presentity_t *presentity,
 		str *body, int new_t, int *sent_reply, char *sphere, str *etag_override,
 		str *ruid, int replace, int skip_notify)
 {
-	db_key_t query_cols[14], rquery_cols[2], update_keys[9], result_cols[7];
-	db_op_t query_ops[14], rquery_ops[2];
-	db_val_t query_vals[14], rquery_vals[2], update_vals[9];
+	db_key_t query_cols[15], rquery_cols[2], update_keys[10], result_cols[7];
+	db_op_t query_ops[15], rquery_ops[2];
+	db_val_t query_vals[15], rquery_vals[2], update_vals[10];
 	db1_res_t *result = NULL;
 	int n_query_cols = 0;
 	int n_rquery_cols = 0;
@@ -680,6 +712,7 @@ static int ps_db_update_presentity(sip_msg_t *msg, presentity_t *presentity,
 	int db_record_exists = 0;
 	int num_watchers = 0;
 	char *old_dialog_id = NULL, *dialog_id = NULL;
+	char upd_dialog_id_buf[256];
 	str cur_ruid = {0, 0};
 	str p_ruid = {0, 0};
 
@@ -831,16 +864,29 @@ static int ps_db_update_presentity(sip_msg_t *msg, presentity_t *presentity,
 						goto error;
 					}
 
-					free(dialog_id);
-					dialog_id = NULL;
+					/* the column is 255 chars; a longer id is not stored
+					 * and the row is found by the empty column fallback */
+					if(strlen(dialog_id) < 256) {
+						query_cols[n_query_cols] = &str_dialog_id_col;
+						query_vals[n_query_cols].type = DB1_STRING;
+						query_vals[n_query_cols].nul = 0;
+						query_vals[n_query_cols].val.string_val = dialog_id;
+						n_query_cols++;
+					} else {
+						LM_WARN("dialog id too long for the dialog_id column,"
+								" not stored\n");
+					}
 				}
 			}
 			LM_DBG("inserting %d cols into table\n", n_query_cols);
 
 			if(pa_dbf.insert(pa_db, query_cols, query_vals, n_query_cols) < 0) {
 				LM_ERR("inserting new record in database\n");
+				free(dialog_id);
 				goto error;
 			}
+			free(dialog_id);
+			dialog_id = NULL;
 		} else {
 			/* A hard-state PUBLISH */
 			query_cols[n_query_cols] = &str_expires_col;
@@ -1213,6 +1259,29 @@ static int ps_db_update_presentity(sip_msg_t *msg, presentity_t *presentity,
 			update_vals[n_update_cols].nul = 0;
 			update_vals[n_update_cols].val.str_val = *body;
 			n_update_cols++;
+
+			/* a refresh with another dialog id updates the dialog_id column */
+			if(presentity->event->evp->type == EVENT_DIALOG) {
+				char *upd_dialog_id = NULL;
+				int upd_is_dialog = 0;
+
+				check_if_dialog(*body, &upd_is_dialog, &upd_dialog_id);
+				if(upd_dialog_id) {
+					if(strlen(upd_dialog_id) < sizeof(upd_dialog_id_buf)) {
+						strcpy(upd_dialog_id_buf, upd_dialog_id);
+						update_keys[n_update_cols] = &str_dialog_id_col;
+						update_vals[n_update_cols].type = DB1_STRING;
+						update_vals[n_update_cols].nul = 0;
+						update_vals[n_update_cols].val.string_val =
+								upd_dialog_id_buf;
+						n_update_cols++;
+					} else {
+						LM_WARN("dialog id too long for the dialog_id column,"
+								" not stored\n");
+					}
+					free(upd_dialog_id);
+				}
+			}
 
 			/* updated stored sphere */
 			if(pres_sphere_enable
