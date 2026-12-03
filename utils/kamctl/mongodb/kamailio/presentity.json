@@ -1,6 +1,6 @@
 {
   "name": "presentity",
-  "version": 5,
+  "version": 6,
   "columns": [
     "id": {
       "type": "int",
@@ -56,6 +56,11 @@
       "type": "string",
       "default": null,
       "null": true
+    },
+    "dialog_id": {
+      "type": "string",
+      "default": "",
+      "null": false
     }
   ]
 }
