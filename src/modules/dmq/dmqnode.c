@@ -615,7 +615,6 @@ void pkg_free_node(dmq_node_t *node)
 
 /**
  * @brief delete dmq node with filter rules
- * - list - the list of nodes
  * - node - the structure with characteristics of the node to be deleted
  * - filter - if 0: delete node always; if 1: delete node if not local
  */
@@ -765,7 +764,7 @@ int update_dmq_node_status(dmq_node_t *node, int status)
 	cur = newlist->nodes;
 	while(cur) {
 		if(cmp_dmq_node(cur, node)) {
-			LM_DBG("doing uptdate on %p\n", cur);
+			LM_DBG("doing update on %p\n", cur);
 			oldst = cur->status;
 			cur->status = status;
 			if(!cur->local) {
@@ -819,7 +818,7 @@ int update_dmq_node_status_on_timeout(
 	cur = newlist->nodes;
 	while(cur) {
 		if(cmp_dmq_node(cur, node)) {
-			LM_DBG("doing uptdate on %p\n", cur);
+			LM_DBG("doing update on %p\n", cur);
 			/* if node has specific status */
 			if(cur->status & fail_count_status) {
 				/* update fail_count*/
