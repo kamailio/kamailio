@@ -654,7 +654,6 @@ int dmq_node_del_filter(dmq_node_t *node, int filter)
 					dmq_peer_run_event_route(cur);
 				destroy_dmq_node(cur, 1);
 				newlist->count--;
-				release_dmq_node_data(ndata);
 
 				if(dmq_replace_node_data(newlist) != 0) {
 					LM_ERR("Could not replace dmq node list\n");
