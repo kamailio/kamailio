@@ -36,4 +36,39 @@ get a core dump in case Kamailio crashes. The debug symbols for Kamailio are
 provided by the kamailio-dbg package.
 
 
+* AppArmor profile
+------------------
+
+The package installs an AppArmor profile for /usr/sbin/kamailio in
+/etc/apparmor.d/usr.sbin.kamailio. It covers the modules used by the default
+kamailio.cfg (including the WITH_MYSQL, WITH_AUTH, WITH_USRLOCDB,
+WITH_PRESENCE, WITH_NAT, WITH_TLS, WITH_JSONRPC, WITH_ANTIFLOOD and WITH_ACCDB
+defines), kamcmd/kamctl management, and both the systemd units and the init
+script.
+
+The profile is shipped in complain mode: nothing is blocked, but accesses
+that the profile does not allow are logged by the kernel as
+apparmor="ALLOWED" (see journalctl -k or dmesg). To enforce it:
+
+  aa-enforce /etc/apparmor.d/usr.sbin.kamailio
+
+(aa-enforce is in the apparmor-utils package) and restart Kamailio. To switch
+back, use aa-complain.
+
+If your configuration uses other modules or files (log files, scripts run
+by the exec module, certificates outside /etc/kamailio, ...), add rules to
+/etc/apparmor.d/local/usr.sbin.kamailio, for example:
+
+  /var/log/kamailio/** rw,
+  /usr/local/bin/my-script.sh rix,
+
+and reload the profile:
+
+  apparmor_parser -r /etc/apparmor.d/usr.sbin.kamailio
+
+To disable the profile:
+
+  ln -s /etc/apparmor.d/usr.sbin.kamailio /etc/apparmor.d/disable/
+  apparmor_parser -R /etc/apparmor.d/usr.sbin.kamailio
+
  -- Victor Seva <linuxmaniac@torreviejawireless.org>  Wed, 11 Dec 2013 16:07:11 +0100
