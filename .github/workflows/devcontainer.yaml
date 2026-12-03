@@ -5,6 +5,9 @@ name: build devcontainer image
   push:
     branches:
       - master
+    paths:
+      - .devcontainer/**
+      - pkg/kamailio/deb/trixie
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
     inputs:
