@@ -747,6 +747,10 @@ static sr_kemi_t sl_kemi_exports[] = {
 
 int mod_register(char *path, int *dlflags, void *p1, void *p2)
 {
+	if(ksr_module_init_after("sl", "tm") < 0) {
+		return -1;
+	}
+
 	sr_kemi_modules_add(sl_kemi_exports);
 	return 0;
 }
