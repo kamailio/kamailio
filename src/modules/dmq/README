@@ -346,7 +346,7 @@ modparam("dmq", "worker_usleep", 1000)
    The number of seconds between node pings (for checking status of other
    nodes).
 
-   Minimum value is “60” (default).
+   Minimum value is “5”. Default is 60.
 
    Example 1.9. Set ping_interval parameter
 ...
