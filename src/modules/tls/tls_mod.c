@@ -951,6 +951,10 @@ int mod_register(char *path, int *dlflags, void *p1, void *p2)
 	if(!shm_initialized() && init_shm() < 0)
 		return -1;
 
+	if(ksr_module_init_before(MOD_NAME, "*") < 0) {
+		return -1;
+	}
+
 	if(tls_pre_init() < 0)
 		return -1;
 
