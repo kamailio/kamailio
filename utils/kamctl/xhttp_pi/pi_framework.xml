@@ -723,6 +723,7 @@
 		<column><field>sender</field><type>DB1_STR</type></column>
 		<column><field>priority</field><type>DB1_INT</type></column>
 		<column><field>ruid</field><type>DB1_STR</type></column>
+		<column><field>dialog_id</field><type>DB1_STR</type></column>
 	</db_table>
 	<!-- Declaration of active_watchers table-->
 	<db_table id="active_watchers">
@@ -4046,6 +4047,7 @@
 				<col><field>sender</field></col>
 				<col><field>priority</field></col>
 				<col><field>ruid</field></col>
+				<col><field>dialog_id</field></col>
 			</query_cols>
 		</cmd>
 		<cmd><cmd_name>add</cmd_name>
@@ -4062,6 +4064,7 @@
 				<col><field>sender</field></col>
 				<col><field>priority</field></col>
 				<col><field>ruid</field></col>
+				<col><field>dialog_id</field></col>
 			</query_cols>
 		</cmd>
 		<cmd><cmd_name>update</cmd_name>
@@ -4081,6 +4084,7 @@
 				<col><field>sender</field></col>
 				<col><field>priority</field></col>
 				<col><field>ruid</field></col>
+				<col><field>dialog_id</field></col>
 			</query_cols>
 		</cmd>
 		<cmd><cmd_name>delete</cmd_name>

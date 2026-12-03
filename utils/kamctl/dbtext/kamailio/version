@@ -49,7 +49,7 @@ id(int,auto) table_name(string) table_version(int)
 0:pcscf_location:10
 0:pdt:1
 0:pl_pipes:1
-0:presentity:5
+0:presentity:6
 0:pua:7
 0:purplemap:1
 0:re_grp:1

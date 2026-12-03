@@ -9,7 +9,7 @@
 
 <table id="presentity" xmlns:db="http://docbook.org/ns/docbook">
     <name>presentity</name>
-    <version>5</version>
+    <version>6</version>
     <type db="db_mysql">&MYSQL_TABLE_TYPE;</type>
     <description>
 		<db:para>
@@ -106,6 +106,14 @@
         <description>Record internal unique id</description>
     </column>
 
+    <column id="dialog_id">
+        <name>dialog_id</name>
+        <type>string</type>
+        <size>&callid_len;</size>
+        <default/>
+        <description>Dialog id of a dialog event presentity, empty for other events</description>
+    </column>
+
     <index>
         <name>presentity_idx</name>
         <colref linkend="username"/>
@@ -124,6 +132,14 @@
     <index>
         <name>presentity_expires</name>
         <colref linkend="expires"/>
+    </index>
+
+    <index>
+        <name>dialog_id_idx</name>
+        <colref linkend="username"/>
+        <colref linkend="domain"/>
+        <colref linkend="event"/>
+        <colref linkend="dialog_id"/>
     </index>
 
     <index>
