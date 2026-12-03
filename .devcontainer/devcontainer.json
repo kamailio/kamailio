@@ -3,12 +3,7 @@
    * README at: https://github.com/devcontainers/templates/tree/main/src/debian
    */
   "name": "Debian",
-  "build": {
-    "cacheFrom": "ghcr.io/kamailio/kamailio-master-devcontainer",
-    "context": "../pkg/kamailio/deb",
-    "dockerfile": "Dockerfile"
-  },
-
+  "image": "ghcr.io/kamailio/pkg-kamailio-docker:master-trixie",
   // Features to add to the dev container. More info: https://containers.dev/features.
   "features": {
     "ghcr.io/wxw-matt/devcontainer-features/command_runner:0": {},
