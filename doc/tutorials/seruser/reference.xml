@@ -716,7 +716,7 @@ if (len_gt(1024)) {
 	    <title>Modules</title>
 	    <para>
 		Module description is currently located in READMEs of
-		respective module directories. <filename>README-MODULES</filename>
+		respective module directories. <filename>doc/misc/README-MODULES.md</filename>
 		lists all available modules, including their maturity status.
 		In the current <application>ser</application>
 		distribution, there are the following modules:
