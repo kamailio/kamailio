@@ -487,7 +487,9 @@ static int update_contact_ipsec_params(
 	// Reuse only if both CK and IK match.
 	if(s_old && s_old->ck.s != NULL && s_old->ik.s != NULL
 			&& STR_EQ(s_old->ck, s->ck) && STR_EQ(s_old->ik, s->ik)) {
-		if(s_old->spi_pc && s_old->spi_ps && s_old->port_pc && s_old->port_ps) {
+		if(s_old->spi_pc && s_old->spi_ps && s_old->port_pc && s_old->port_ps
+				&& s_old->spi_pc != s->spi_uc && s_old->spi_pc != s->spi_us
+				&& s_old->spi_ps != s->spi_uc && s_old->spi_ps != s->spi_us) {
 			LM_INFO("Reusing IPSEC tunnel\n");
 			s->spi_pc = s_old->spi_pc;
 			s->spi_ps = s_old->spi_ps;
@@ -498,7 +500,8 @@ static int update_contact_ipsec_params(
 	}
 
 	if(acquire_spi(&s->spi_pc, &s->spi_ps, &s->port_pc, &s->port_ps,
-			   s_est ? s_est->port_pc : 0, s_est ? s_est->port_ps : 0)
+			   s_est ? s_est->port_pc : 0, s_est ? s_est->port_ps : 0,
+			   s->spi_uc, s->spi_us)
 			== 0) {
 		LM_ERR("Error generating client SPI for IPSEC tunnel creation\n");
 		shm_free(s->ck.s);
