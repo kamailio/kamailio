@@ -37,6 +37,7 @@
  * \ingroup registrar
  */
 
+#include <strings.h>
 #include "../../core/ut.h"
 #include "../../core/parser/msg_parser.h"
 #include "../../core/parser/contact/contact.h"
@@ -48,6 +49,7 @@
 #include "ims_registrar_scscf_mod.h"
 #include "regtime.h"
 #include "reply.h"
+#include "gruu.h"
 #include "config.h"
 
 #define MAX_CONTACT_BUFFER 1024
@@ -66,6 +68,12 @@
 
 #define CONTACT_SEP ", "
 #define CONTACT_SEP_LEN (sizeof(CONTACT_SEP) - 1)
+
+#define PUB_GRUU_PARAM ";pub-gruu=\""
+#define PUB_GRUU_PARAM_LEN (sizeof(PUB_GRUU_PARAM) - 1)
+
+#define TEMP_GRUU_PARAM ";temp-gruu=\""
+#define TEMP_GRUU_PARAM_LEN (sizeof(TEMP_GRUU_PARAM) - 1)
 
 extern str scscf_serviceroute_uri_str;
 extern int contact_expires_buffer_percentage;
@@ -93,13 +101,21 @@ static struct
  * Calculate the length of buffer needed to
  * print contacts
  */
-static inline unsigned int calc_buf_len(impurecord_t *impurec)
+/*! \brief 1 for a "pub-gruu" or "temp-gruu" Contact parameter */
+static inline int is_gruu_param(str *name)
+{
+	return (name->len == 8 && strncasecmp(name->s, "pub-gruu", 8) == 0)
+		   || (name->len == 9 && strncasecmp(name->s, "temp-gruu", 9) == 0);
+}
+
+static inline unsigned int calc_buf_len(impurecord_t *impurec, int gruu)
 {
 	unsigned int len;
 	int qlen;
 	ucontact_t *c;
 	param_t *tmp;
 	impu_contact_t *impucontact;
+	str instance;
 
 	len = 0;
 	impucontact = impurec->linked_contacts.head;
@@ -140,6 +156,10 @@ static inline unsigned int calc_buf_len(impurecord_t *impurec)
 						tmp = tmp->next;
 						continue;
 					}
+					if(is_gruu_param(&tmp->name)) {
+						tmp = tmp->next;
+						continue;
+					}
 					len += tmp->name.len + 1 /*separator ; */;
 				}
 				if(tmp->body.len > 0) {
@@ -147,6 +167,10 @@ static inline unsigned int calc_buf_len(impurecord_t *impurec)
 					len += tmp->body.len;
 				}
 				tmp = tmp->next;
+			}
+			if(gruu && gruu_contact_instance(c, &instance) == 0) {
+				len += PUB_GRUU_PARAM_LEN + GRUU_URI_MAX + 1 /* " */
+					   + TEMP_GRUU_PARAM_LEN + GRUU_URI_MAX + 1 /* " */;
 			}
 		}
 		impucontact = impucontact->next;
@@ -357,6 +381,50 @@ static int add_unsupported(struct sip_msg *_m, str *_p)
 	return 0;
 }
 
+/*! \brief
+ * Print the pub-gruu and temp-gruu Contact parameters of contact c for
+ * public identity impu (RFC 5627 section 5.3, 3GPP TS 24.229 5.4.1.2.2 and
+ * 5.4.7A). The buffer was sized by calc_buf_len().
+ * \return the position after the parameters
+ */
+static char *print_gruu_params(char *p, str *impu, ucontact_t *c)
+{
+	str instance;
+	int len, sos;
+
+	if(gruu_contact_instance(c, &instance) < 0)
+		return p;
+	sos = gruu_contact_is_sos(c);
+
+	len = gruu_print_public(
+			p + PUB_GRUU_PARAM_LEN, GRUU_URI_MAX, impu, &instance, sos);
+	if(len < 0) {
+		LM_WARN("no pub-gruu for [%.*s] of [%.*s]\n", c->c.len, c->c.s,
+				impu->len, impu->s);
+		return p;
+	}
+	memcpy(p, PUB_GRUU_PARAM, PUB_GRUU_PARAM_LEN);
+	p += PUB_GRUU_PARAM_LEN + len;
+	*p++ = '\"';
+
+	/* no temporary GRUU for an emergency registration (TS 24.229
+	 * 5.4.8.2) */
+	if(sos)
+		return p;
+
+	len = gruu_print_temp(
+			p + TEMP_GRUU_PARAM_LEN, GRUU_URI_MAX, impu, &instance, c);
+	if(len < 0) {
+		LM_WARN("no temp-gruu for [%.*s] of [%.*s]\n", c->c.len, c->c.s,
+				impu->len, impu->s);
+		return p;
+	}
+	memcpy(p, TEMP_GRUU_PARAM, TEMP_GRUU_PARAM_LEN);
+	p += TEMP_GRUU_PARAM_LEN + len;
+	*p++ = '\"';
+	return p;
+}
+
 int build_expired_contact(contact_t *chi, contact_for_header_t **contact_header)
 {
 
@@ -444,7 +512,7 @@ int build_expired_contact(contact_t *chi, contact_for_header_t **contact_header)
 //We use shared memory for this so we can use it when we use async diameter
 
 int build_contact(impurecord_t *impurec, contact_for_header_t **contact_header,
-		struct sip_msg *msg)
+		struct sip_msg *msg, int gruu)
 {
 	char *p, *cp;
 	int fl, len, expires, expires_orig;
@@ -455,6 +523,7 @@ int build_contact(impurecord_t *impurec, contact_for_header_t **contact_header,
 	struct hdr_field *h;
 	contact_t *chi; //contact header information
 	int contact_match = 1;
+	str gruu_impu = STR_NULL;
 
 	contact_for_header_t *tmp_contact_header =
 			shm_malloc(sizeof(contact_for_header_t));
@@ -464,7 +533,12 @@ int build_contact(impurecord_t *impurec, contact_for_header_t **contact_header,
 	}
 	memset(tmp_contact_header, 0, sizeof(contact_for_header_t));
 
-	tmp_contact_header->data_len = calc_buf_len(impurec);
+	/* GRUUs are assigned only when the UE asked for them (RFC 5627,
+	 * section 5.3), and are built of a SIP URI public identity */
+	gruu = gruu && reg_gruu_enabled
+		   && gruu_impu_for(impurec, 1, &gruu_impu) == 0;
+
+	tmp_contact_header->data_len = calc_buf_len(impurec, gruu);
 	tmp_contact_header->buf = (char *)shm_malloc(tmp_contact_header->data_len);
 	memset(tmp_contact_header->buf, 0, tmp_contact_header->data_len);
 
@@ -567,6 +641,12 @@ int build_contact(impurecord_t *impurec, contact_for_header_t **contact_header,
 								tmp = tmp->next;
 								continue;
 							}
+							/* the S-CSCF sets these itself (TS 24.229
+							 * 5.4.1.2.2) */
+							if(is_gruu_param(&tmp->name)) {
+								tmp = tmp->next;
+								continue;
+							}
 							*p++ = ';';
 							memcpy(p, tmp->name.s, tmp->name.len);
 							p += tmp->name.len;
@@ -581,6 +661,9 @@ int build_contact(impurecord_t *impurec, contact_for_header_t **contact_header,
 						}
 						tmp = tmp->next;
 					}
+
+					if(gruu)
+						p = print_gruu_params(p, &gruu_impu, c);
 				}
 			}
 			impucontact = impucontact->next;

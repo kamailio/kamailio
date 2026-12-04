@@ -67,9 +67,11 @@ int reg_send_reply_transactional(struct sip_msg *_m,
 
 /*! \brief
  * Build Contact HF for reply
+ * msg - if set, only the bindings of the Contacts in msg are listed
+ * gruu - add the pub-gruu and temp-gruu parameters (RFC 5627)
  */
 int build_contact(impurecord_t *impurec, contact_for_header_t **contact_header,
-		struct sip_msg *msg);
+		struct sip_msg *msg, int gruu);
 int build_expired_contact(contact_t *chi,
 		contact_for_header_t **
 				contact_header); //this is for building the expired response - ie reply to dereg

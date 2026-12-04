@@ -350,6 +350,11 @@ typedef struct impu_contact
 	struct impu_contact *prev;
 } impu_contact_t;
 
+/*! \brief ucontact_t flags */
+/*! the binding was registered with "Supported: gruu" (RFC 5627), so GRUUs
+ * were assigned to it */
+#define UL_CONTACT_GRUU (1 << 0)
+
 /*! \brief Main structure for handling of registered Contact data */
 typedef struct ucontact
 {
@@ -549,6 +554,11 @@ typedef void (*cx_notify_contact_f)(impurecord_t *, ucontact_t *, int);
 typedef int (*cx_deregister_t)(
 		struct udomain *, str *, str *, int, int, cx_notify_contact_f);
 
+/*! \brief match a GRUU (RFC 5627) to a binding: 1 if uri is a GRUU of
+ * contact c. Provided by the registrar, which assigns the GRUUs. */
+typedef int (*ul_gruu_match_f)(str *uri, ucontact_t *c);
+typedef void (*set_gruu_match_t)(ul_gruu_match_f f);
+
 typedef void (*unlock_contact_slot_t)(str *contact_uri);
 
 typedef void (*lock_contact_slot_i_t)(int sl);
@@ -676,6 +686,7 @@ typedef struct usrloc_api
 	/* Append-only Cx API: rebuild all IMS consumers together. */
 	cx_replace_profile_t cx_replace_profile;
 	cx_deregister_t cx_deregister;
+	set_gruu_match_t set_gruu_match;
 } usrloc_api_t;
 
 /*! usrloc API export bind function */
