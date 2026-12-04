@@ -450,6 +450,8 @@ int profile_cleanup(struct sip_msg *msg, unsigned int flags, void *param)
 
 	current_dlg_msg_id = 0;
 	current_dlg_msg_pid = 0;
+	/* the references released here belong to the dialog of the request */
+	dlg_ctx_restore();
 	dlg = dlg_get_ctx_dialog();
 	if(dlg != NULL) {
 		if(dlg->dflags & DLG_FLAG_TM) {

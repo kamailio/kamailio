@@ -2616,6 +2616,7 @@ char *build_res_buf_from_sip_req(unsigned int code, str *text, str *new_tag,
 	str to_tag;
 	char *totags;
 	int httpreq;
+	int noclen;
 	char *pvia;
 	str xparams = STR_NULL;
 	hdr_flags_t copied_sip_quad_hf = 0;
@@ -2738,11 +2739,14 @@ char *build_res_buf_from_sip_req(unsigned int code, str *text, str *new_tag,
 		else
 			LM_WARN("warning skipped -- too big\n");
 	}
+	/* RFC 9110, 8.6: no Content-Length in HTTP 1xx and 204 responses */
+	noclen = httpreq && body == 0
+			 && ((code >= 100 && code < 200) || code == 204);
 	/* content length hdr */
 	if(body) {
 		content_len_buf = int2str(body->text.len, (int *)&content_len_len);
 		len += CONTENT_LENGTH_LEN + content_len_len + CRLF_LEN;
-	} else {
+	} else if(!noclen) {
 		len += CONTENT_LENGTH_LEN + 1 /*0*/ + CRLF_LEN;
 	}
 	/* end of message */
@@ -2922,7 +2926,7 @@ char *build_res_buf_from_sip_req(unsigned int code, str *text, str *new_tag,
 		append_str(p, CONTENT_LENGTH, CONTENT_LENGTH_LEN);
 		append_str(p, content_len_buf, content_len_len);
 		append_str(p, CRLF, CRLF_LEN);
-	} else {
+	} else if(!noclen) {
 		append_str(
 				p, CONTENT_LENGTH "0" CRLF, CONTENT_LENGTH_LEN + 1 + CRLF_LEN);
 	}

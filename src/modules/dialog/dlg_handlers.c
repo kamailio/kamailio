@@ -2693,3 +2693,56 @@ int dlg_child_bye(str *handle, str *headers)
 
 	return (ret < 0) ? -1 : 1;
 }
+
+
+/*!
+ * \brief The dialog the script is working on, as the dialog variables see it
+ */
+static dlg_cell_t *dlg_get_current(sip_msg_t *msg)
+{
+	if(_dlg_ctx.iuid.h_id == 0)
+		return dlg_get_msg_dialog(msg);
+	return dlg_get_by_iuid(&_dlg_ctx.iuid);
+}
+
+
+/*!
+ * \brief Make the parent of the current dialog the current dialog
+ * \param child set to the unique id of the dialog that was current
+ * \return 1 on success, -1 if there is no parent dialog
+ */
+int dlg_child_get_parent(sip_msg_t *msg, dlg_iuid_t *child)
+{
+	dlg_cell_t *dlg;
+	dlg_cell_t *parent;
+	dlg_iuid_t piuid = {0};
+
+	dlg = dlg_get_current(msg);
+	if(dlg == NULL)
+		return -1;
+	piuid.h_entry = dlg->parent_h_entry;
+	piuid.h_id = dlg->parent_h_id;
+	child->h_entry = dlg->h_entry;
+	child->h_id = dlg->h_id;
+	dlg_release(dlg);
+
+	if(piuid.h_id == 0)
+		return -1;
+	parent = dlg_get_by_iuid(&piuid);
+	if(parent == NULL) {
+		LM_DBG("parent dialog [%u:%u] is gone\n", piuid.h_entry, piuid.h_id);
+		return -1;
+	}
+	dlg_release(parent);
+
+	/* the script cleanup still has to run on the dialog of the request */
+	if(_dlg_ctx.switched == 0) {
+		_dlg_ctx.request_iuid = _dlg_ctx.iuid;
+		_dlg_ctx.request_dir = _dlg_ctx.dir;
+		_dlg_ctx.switched = 1;
+	}
+	_dlg_ctx.iuid = piuid;
+	_dlg_ctx.dir = DLG_DIR_NONE;
+
+	return 1;
+}

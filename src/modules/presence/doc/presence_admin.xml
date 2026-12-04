@@ -1119,6 +1119,119 @@ modparam("presence", "enable_subs_sync_dmq", 1)
 	</example>
 </section>
 
+<section id="presence.p.batch_msg_pres">
+	<title><varname>batch_msg_pres</varname> (integer)</title>
+	<para>
+		Maximum number of presentities a full DMQ sync puts in one message.
+		Batching is off at 1, the maximum is 150. All DMQ nodes must
+		support batched messages.
+	</para>
+	<para>
+		<emphasis>
+			Default value is 1.
+		</emphasis>
+	</para>
+	<example>
+		<title>Set <varname>batch_msg_pres</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("presence", "batch_msg_pres", 150)
+...
+</programlisting>
+	</example>
+</section>
+
+<section id="presence.p.batch_msg_subs">
+	<title><varname>batch_msg_subs</varname> (integer)</title>
+	<para>
+		Maximum number of subscriptions a full DMQ sync puts in one message.
+		Batching is off at 1, the maximum is 150. All DMQ nodes must
+		support batched messages.
+	</para>
+	<para>
+		<emphasis>
+			Default value is 1.
+		</emphasis>
+	</para>
+	<example>
+		<title>Set <varname>batch_msg_subs</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("presence", "batch_msg_subs", 150)
+...
+</programlisting>
+	</example>
+</section>
+
+<section id="presence.p.batch_msg_size">
+	<title><varname>batch_msg_size</varname> (integer)</title>
+	<para>
+		Size in bytes after which a batched full DMQ sync message is sent,
+		even with fewer items than <varname>batch_msg_pres</varname> or
+		<varname>batch_msg_subs</varname>. The maximum is 60000.
+		A batched message can be a few KB larger than this value, and the
+		receiving nodes must accept it: set the core parameters
+		<varname>msg_recv_max_size</varname> and, for TCP,
+		<varname>tcp_rd_buf_size</varname> high enough, for example to 65536.
+	</para>
+	<para>
+		<emphasis>
+			Default value is 60000.
+		</emphasis>
+	</para>
+	<example>
+		<title>Set <varname>batch_msg_size</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("presence", "batch_msg_size", 60000)
+...
+</programlisting>
+	</example>
+</section>
+
+<section id="presence.p.batch_size">
+	<title><varname>batch_size</varname> (integer)</title>
+	<para>
+		Number of messages a full DMQ sync sends before it sleeps
+		<varname>batch_usleep</varname>, between hash table slots. Pacing is
+		off unless both are above 0.
+	</para>
+	<para>
+		<emphasis>
+			Default value is 0.
+		</emphasis>
+	</para>
+	<example>
+		<title>Set <varname>batch_size</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("presence", "batch_size", 10)
+...
+</programlisting>
+	</example>
+</section>
+
+<section id="presence.p.batch_usleep">
+	<title><varname>batch_usleep</varname> (integer)</title>
+	<para>
+		Microseconds a full DMQ sync sleeps after each
+		<varname>batch_size</varname> messages.
+	</para>
+	<para>
+		<emphasis>
+			Default value is 0.
+		</emphasis>
+	</para>
+	<example>
+		<title>Set <varname>batch_usleep</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("presence", "batch_usleep", 25000)
+...
+</programlisting>
+	</example>
+</section>
+
 <section id="presence.p.skip_notify_dmq">
 	<title><varname>skip_notify_dmq</varname> (integer)</title>
 	<para>
