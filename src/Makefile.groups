@@ -66,7 +66,7 @@ mod_list_cassandra=db_cassandra ndb_cassandra
 mod_list_cpl=cplc
 
 # - modules depending on xml2 library
-mod_list_xmldeps=xhttp_pi xmlrpc xmlops
+mod_list_xmldeps=siprec xhttp_pi xmlrpc xmlops
 
 # - modules depending on net-snmp library
 mod_list_snmpstats=snmpstats

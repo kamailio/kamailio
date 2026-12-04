@@ -166,7 +166,140 @@
 		</itemizedlist>
 	</section>
 
+	<section>
+		<title>
+		<function moreinfo="none">child_new_call (ruri, nexthop, send_socket, headers, body, cb, child)</function>
+		</title>
+		<para>
+		Send an INVITE as a side call of the dialog in context, which becomes
+		its parent. Returns 1 on success, -1 on failure.
+		</para>
+		<para>Meaning of parameters is as follows:</para>
+		<itemizedlist>
+		<listitem>
+			<para><emphasis>str* ruri, nexthop, send_socket, headers, body</emphasis>
+			- as for t_uac_send() of the tm module; none may be NULL. The
+			headers must include From and To. A Contact for the sending socket is
+			added if they have none.
+			</para>
+		</listitem>
+		<listitem>
+			<para><emphasis>dlg_child_cb_t* cb</emphasis> - dialog callbacks to
+			register on the child before any reply is processed; may be NULL.
+			The dialog owns the callback parameter once the field
+			<emphasis>registered</emphasis> is set.
+			</para>
+		</listitem>
+		<listitem>
+			<para><emphasis>dlg_iuid_t* child</emphasis> - set to the unique id
+			of the child dialog; may be NULL.
+			</para>
+		</listitem>
+		</itemizedlist>
+	</section>
+
+	<section>
+		<title>
+		<function moreinfo="none">child_req_within (child, method, headers, content_type, content)</function>
+		</title>
+		<para>
+		Send a request within an answered child dialog, towards its far end.
+		BYE, ACK and CANCEL cannot be sent this way. Returns 1 on success,
+		-1 on failure.
+		</para>
+		<para>Meaning of parameters is as follows:</para>
+		<itemizedlist>
+		<listitem>
+			<para><emphasis>dlg_iuid_t* child</emphasis> - unique id of the
+			child dialog.
+			</para>
+		</listitem>
+		<listitem>
+			<para><emphasis>str* method</emphasis> - SIP method.
+			</para>
+		</listitem>
+		<listitem>
+			<para><emphasis>str* headers</emphasis> - extra headers; may be NULL.
+			</para>
+		</listitem>
+		<listitem>
+			<para><emphasis>str* content_type, content</emphasis> - body and its
+			type; both set or both NULL.
+			</para>
+		</listitem>
+		</itemizedlist>
+	</section>
+
+	<section>
+		<title>
+		<function moreinfo="none">child_bye (child, headers)</function>
+		</title>
+		<para>
+		End an answered child dialog with a BYE. Returns 1 on success, -1 on
+		failure.
+		</para>
+		<para>Meaning of parameters is as follows:</para>
+		<itemizedlist>
+		<listitem>
+			<para><emphasis>dlg_iuid_t* child</emphasis> - unique id of the
+			child dialog.
+			</para>
+		</listitem>
+		<listitem>
+			<para><emphasis>str* headers</emphasis> - extra headers for the BYE;
+			may be NULL.
+			</para>
+		</listitem>
+		</itemizedlist>
+	</section>
+
+	<section>
+		<title>
+		<function moreinfo="none">child_get_parent (child, parent)</function>
+		</title>
+		<para>
+		Get the unique id of the parent of a child dialog. Returns 1 on
+		success, -1 if there is no such child dialog.
+		</para>
+		<para>Meaning of parameters is as follows:</para>
+		<itemizedlist>
+		<listitem>
+			<para><emphasis>dlg_iuid_t* child</emphasis> - unique id of the
+			child dialog, in any state.
+			</para>
+		</listitem>
+		<listitem>
+			<para><emphasis>dlg_iuid_t* parent</emphasis> - set to the unique id
+			of the parent, which may have ended.
+			</para>
+		</listitem>
+		</itemizedlist>
+	</section>
+
+	<section>
+		<title>
+		<function moreinfo="none">set_ctx_dialog (iuid, previous)</function>
+		</title>
+		<para>
+		Make a dialog the current one, so that functions working on the dialog
+		in context use it outside of the processing of its messages. Returns 1
+		on success, -1 if there is no such dialog or it has ended.
+		</para>
+		<para>Meaning of parameters is as follows:</para>
+		<itemizedlist>
+		<listitem>
+			<para><emphasis>dlg_iuid_t* iuid</emphasis> - unique id of the
+			dialog; an h_id of 0 leaves no current dialog.
+			</para>
+		</listitem>
+		<listitem>
+			<para><emphasis>dlg_iuid_t* previous</emphasis> - set to the former
+			current dialog, to be restored afterwards; may be NULL.
+			</para>
+		</listitem>
+		</itemizedlist>
+	</section>
+
 	</section>
 
 </chapter>
-
