@@ -44,6 +44,86 @@ modparam("pua", "check_remote_contact", 0)
   </section>
 
   <section>
+    <title>GRUU Support</title>
+
+    <para>Globally Routable User Agent URIs (GRUU, RFC 5627) are assigned as
+    described in 3GPP TS 24.229 subclause 5.4.7A. When a REGISTER carries
+    <quote>gruu</quote> in a Supported header, every binding with a
+    <quote>+sip.instance</quote> Contact parameter gets a public and a
+    temporary GRUU for each public user identity of the implicit
+    registration set:</para>
+
+    <itemizedlist>
+      <listitem><para>the 200 OK to the REGISTER carries them in the
+      <quote>pub-gruu</quote> and <quote>temp-gruu</quote> Contact
+      parameters, for the public identity in the To header, or for the
+      default public identity if that one is barred (5.4.7A.2,
+      5.4.7A.3);</para></listitem>
+      <listitem><para>the registration event notifications carry them in
+      the <quote>pub-gruu</quote> and <quote>temp-gruu</quote> elements of
+      RFC 5628 for every public identity; a tel URI gets the GRUUs of its
+      alias SIP URI, a SIP URI of the same service profile
+      (5.4.2.1.2);</para></listitem>
+      <listitem><para>an emergency registration (a <quote>sos</quote> URI
+      parameter in the Contact) gets no temporary GRUU, and its public GRUU
+      carries the <quote>sos</quote> URI parameter
+      (5.4.8.2).</para></listitem>
+    </itemizedlist>
+
+    <para>The public GRUU is the public user identity with a
+    <quote>gr</quote> URI parameter. Its value is the instance ID, escaped
+    as in RFC 3261, for example
+    <quote>sip:alice@ims.example.org;gr=urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6</quote>.
+    For an IMEI (RFC 7254) or MEID (RFC 8464) URN instance ID, it is a
+    name-based UUID (RFC 9562, SHA-1) of the TAC and SNR of the IMEI, or of
+    the manufacturer code and serial number of the MEID, in the name space
+    set with <varname>gruu_imei_namespace</varname>, so the public GRUU does
+    not reveal the IMEI. The same public identity and instance ID always
+    give the same public GRUU.</para>
+
+    <para>The temporary GRUU is
+    <quote>sip:[prefix]token@domain;gr</quote>. The token holds the public
+    user identity and the CSeq of the REGISTER, encrypted with AES-128, and
+    a synthetic IV: an HMAC-SHA256 over the public identity, the instance
+    ID, the Call-ID and the CSeq. Nothing is stored for it, so no database
+    schema change is needed (5.4.7A.3 allows such a stateless form). Each
+    REGISTER gets a new temporary GRUU, and all the temporary GRUUs of a
+    binding stay valid as long as the binding is registered with the same
+    Call-ID (RFC 5627 section 5.3). They stop being valid when the binding
+    is removed or is registered again with a new Call-ID. The keys are
+    derived from <varname>gruu_secret</varname>; set it to keep temporary
+    GRUUs valid across a restart and to share them between S-CSCFs that
+    use the same database.</para>
+
+    <para><function>lookup()</function> only selects the binding(s) of the
+    instance a GRUU in the Request-URI targets (5.4.3.3 step 8a).
+    <function>resolve_gruu()</function> checks the validity of a GRUU in the
+    Request-URI (step 3A) and rewrites a temporary GRUU to its public GRUU
+    (step 4a), so that the public user identity is in the Request-URI for
+    the matching of the terminating initial filter criteria. The I-CSCF
+    takes the public user identity of a public GRUU from the Request-URI for
+    the location query (5.3.2.1). A temporary GRUU must reach the S-CSCF
+    that issued it without a query to the HSS (5.4.7A.3): use
+    <varname>temp_gruu_domain</varname> for a domain routed to this
+    S-CSCF, or <varname>temp_gruu_prefix</varname> with a wildcarded PSI
+    that points to this S-CSCF (5.4.7A.3 NOTE 3).</para>
+
+    <para>Not supported: GRUUs of RFC 6140 (the <quote>bnc</quote> URI
+    parameter, <quote>temp-gruu-cookie</quote>), the
+    <quote>Loose-Route Indication</quote> of the service profile, and the
+    restoring of the original temporary GRUU when a request comes back from
+    an application server (5.4.3.3 step 3B). The GRUU routing of in-dialog
+    requests (5.4.3.2 and 5.4.3.3, a Record-Route of the S-CSCF) is left to
+    the routing script.</para>
+
+    <para>Whether a binding asked for GRUUs is kept in memory only. After a
+    restart with <varname>db_mode</varname> enabled, the reg-event
+    notifications list the GRUUs of a restored binding again after its next
+    re-registration. <function>lookup()</function> and
+    <function>resolve_gruu()</function> are not affected.</para>
+  </section>
+
+  <section>
     <title>Dependencies</title>
 
     <section>
@@ -579,6 +659,105 @@ modparam("ims_registrar_scscf", "scscf_restoration_info_enabled", 1)
       </example>
     </section>
 
+    <section>
+      <title>gruu_enabled (int)</title>
+
+      <para>If set to 1, GRUUs are assigned to bindings registered with
+      <quote>Supported: gruu</quote> and a <quote>+sip.instance</quote>
+      Contact parameter, and <function>lookup()</function> handles a GRUU in
+      the Request-URI. See the GRUU Support section. If set to 0, GRUUs are
+      neither assigned nor recognized.</para>
+
+      <para><emphasis> Default value is 1 (enabled). </emphasis></para>
+
+      <example>
+        <title>Set <varname>gruu_enabled</varname> parameter</title>
+
+        <programlisting format="linespecific">...
+modparam("ims_registrar_scscf", "gruu_enabled", 0)
+...</programlisting>
+      </example>
+    </section>
+
+    <section>
+      <title>gruu_secret (string)</title>
+
+      <para>Secret the keys that build and check temporary GRUUs are derived
+      from. All S-CSCFs that share bindings through a database must use the
+      same value. If it is not set, a random secret is generated at startup,
+      and temporary GRUUs issued before a restart are no longer
+      valid.</para>
+
+      <para><emphasis> Default value is empty (random secret). </emphasis></para>
+
+      <example>
+        <title>Set <varname>gruu_secret</varname> parameter</title>
+
+        <programlisting format="linespecific">...
+modparam("ims_registrar_scscf", "gruu_secret", "a-long-random-string")
+...</programlisting>
+      </example>
+    </section>
+
+    <section>
+      <title>gruu_imei_namespace (string)</title>
+
+      <para>Name space UUID for the public GRUUs of IMEI and MEID based
+      instance IDs (3GPP TS 24.229 5.4.7A.2). It must be a random UUID that
+      is the same on all S-CSCFs of the domain. If it is not set, the
+      <quote>gr</quote> parameter of such a public GRUU carries the instance
+      ID as it is, which reveals the IMEI.</para>
+
+      <para><emphasis> Default value is empty. </emphasis></para>
+
+      <example>
+        <title>Set <varname>gruu_imei_namespace</varname> parameter</title>
+
+        <programlisting format="linespecific">...
+modparam("ims_registrar_scscf", "gruu_imei_namespace",
+    "1e3b8e7c-7b8c-4a7c-9c1e-2f0b6c1d9a55")
+...</programlisting>
+      </example>
+    </section>
+
+    <section>
+      <title>temp_gruu_prefix (string)</title>
+
+      <para>Prefix of the user part of temporary GRUUs, for example to match
+      a wildcarded PSI that routes temporary GRUUs to this S-CSCF. All
+      S-CSCFs sharing <varname>gruu_secret</varname> must use the same
+      prefix. At most 32 characters.</para>
+
+      <para><emphasis> Default value is empty. </emphasis></para>
+
+      <example>
+        <title>Set <varname>temp_gruu_prefix</varname> parameter</title>
+
+        <programlisting format="linespecific">...
+modparam("ims_registrar_scscf", "temp_gruu_prefix", "tgruu-")
+...</programlisting>
+      </example>
+    </section>
+
+    <section>
+      <title>temp_gruu_domain (string)</title>
+
+      <para>Domain part of temporary GRUUs. Use it to make requests to a
+      temporary GRUU reach this S-CSCF directly. If not set, the domain of the
+      public user identity is used.</para>
+
+      <para><emphasis> Default value is empty (domain of the public
+      identity). </emphasis></para>
+
+      <example>
+        <title>Set <varname>temp_gruu_domain</varname> parameter</title>
+
+        <programlisting format="linespecific">...
+modparam("ims_registrar_scscf", "temp_gruu_domain", "scscf.ims.example.org")
+...</programlisting>
+      </example>
+    </section>
+
   </section>
 
   <section>
@@ -650,6 +829,12 @@ if (!impu_registered("location")) {
       will only return contacts that support the method of the request being
       processed (see allows header)</para>
 
+      <para>If the Request-URI is a GRUU (see the GRUU Support section), only
+      the bindings of the instance it targets are used. A GRUU that is not
+      valid, or whose instance has no registered binding, gives -1; use
+      <function>resolve_gruu()</function> first to tell these
+      apart.</para>
+
       <para>Meaning of the parameters is as follows:</para>
 
       <para><itemizedlist>
@@ -692,6 +877,74 @@ switch ($retcode) {
         sl_send_reply("405", "Not Found");
         exit;
 };
+...
+</programlisting>
+      </example>
+    </section>
+
+    <section>
+      <title><function moreinfo="none">resolve_gruu(domain)</function></title>
+
+      <para>Checks a GRUU in the Request-URI (3GPP TS 24.229 5.4.3.3 step
+      3A) and, if it is a temporary GRUU, rewrites the Request-URI to the
+      public GRUU of the same public user identity and instance ID, so the
+      public user identity can be taken from it (step 4a). Call it at the
+      start of the terminating processing of an initial request, before
+      the terminating initial filter criteria are matched, and call
+      <function>lookup()</function> afterwards as usual.</para>
+
+      <para>Meaning of the parameters is as follows:</para>
+
+      <para><itemizedlist>
+          <listitem>
+            <para><emphasis>domain</emphasis> - Logical domain within
+            registrar.</para>
+          </listitem>
+        </itemizedlist></para>
+
+      <para>Return codes:</para>
+
+      <para><itemizedlist>
+          <listitem>
+            <para><emphasis>1</emphasis> - The Request-URI is a valid GRUU
+            (a temporary GRUU was rewritten to its public GRUU).</para>
+          </listitem>
+
+          <listitem>
+            <para>-1 - The Request-URI is not a GRUU.</para>
+          </listitem>
+
+          <listitem>
+            <para>-2 - The GRUU is not valid: not one this S-CSCF assigned,
+            or its public user identity is not known here. RFC 5627 asks for
+            a 404 response.</para>
+          </listitem>
+
+          <listitem>
+            <para>-3 - Error occurred internally during processing</para>
+          </listitem>
+
+          <listitem>
+            <para>-4 - The GRUU is valid, but no binding of its instance is
+            registered. RFC 5627 asks for a 480 response.</para>
+          </listitem>
+        </itemizedlist></para>
+
+      <para>This function can be used from REQUEST_ROUTE, FAILURE_ROUTE</para>
+
+      <example>
+        <title><function>resolve_gruu</function> usage</title>
+
+        <programlisting format="linespecific">...
+resolve_gruu("location");
+switch ($retcode) {
+    case -2:
+        sl_send_reply("404", "Not Found");
+        exit;
+    case -4:
+        sl_send_reply("480", "Temporarily Unavailable");
+        exit;
+}
 ...
 </programlisting>
       </example>
