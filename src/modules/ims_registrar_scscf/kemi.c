@@ -59,10 +59,43 @@ static int ki_orig_impu_has_contact(sip_msg_t *msg, str *domain_name)
 	return orig_impu_has_contact(msg, (char *)d, NULL);
 }
 
+static int ki_resolve_gruu(sip_msg_t *msg, str *domain_name)
+{
+	udomain_t *d = NULL;
+	char *name;
+	int ret;
+
+	if(!msg || !domain_name || !domain_name->s || domain_name->len <= 0
+			|| memchr(domain_name->s, '\0', domain_name->len))
+		return -1;
+
+	name = pkg_malloc((unsigned int)domain_name->len + 1U);
+	if(!name) {
+		PKG_MEM_ERROR;
+		return -1;
+	}
+	memcpy(name, domain_name->s, domain_name->len);
+	name[domain_name->len] = '\0';
+	ret = ul.get_udomain(name, &d);
+	pkg_free(name);
+	if(ret < 0 || !d) {
+		LM_ERR("usrloc domain [%.*s] is not registered\n", domain_name->len,
+				domain_name->s);
+		return -1;
+	}
+
+	return resolve_gruu(msg, d);
+}
+
 /* clang-format off */
 static sr_kemi_t sr_kemi_ims_registrar_scscf_exports[] = {
 	{ str_init("ims_registrar_scscf"), str_init("orig_impu_has_contact"),
 		SR_KEMIP_INT, ki_orig_impu_has_contact,
+		{ SR_KEMIP_STR, SR_KEMIP_NONE, SR_KEMIP_NONE,
+			SR_KEMIP_NONE, SR_KEMIP_NONE, SR_KEMIP_NONE }
+	},
+	{ str_init("ims_registrar_scscf"), str_init("resolve_gruu"),
+		SR_KEMIP_INT, ki_resolve_gruu,
 		{ SR_KEMIP_STR, SR_KEMIP_NONE, SR_KEMIP_NONE,
 			SR_KEMIP_NONE, SR_KEMIP_NONE, SR_KEMIP_NONE }
 	},

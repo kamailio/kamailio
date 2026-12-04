@@ -64,6 +64,7 @@
 
 #include "../../lib/ims/useful_defs.h"
 #include "../ims_usrloc_scscf/udomain.h"
+#include "gruu.h"
 
 #define STATE_ACTIVE 1
 #define STATE_TERMINATED 0
@@ -2070,8 +2071,10 @@ static int inline supported_param(str *param_name)
 	}
 }
 
-/** Maximum reginfo XML size */
-#define MAX_REGINFO_SIZE 16384
+extern int reginfo_max_size;
+
+/* when set, process_xml_for_contact_gruu skips GRUU elements (overflow fallback) */
+static int reginfo_omit_gruu = 0;
 
 static str xml_start = {"<?xml version=\"1.0\"?>\n", 22};
 
@@ -2080,6 +2083,12 @@ static str r_partial = {"partial", 7};
 static str r_reginfo_s = {"<reginfo xmlns=\"urn:ietf:params:xml:ns:reginfo\" "
 						  "version=\"%d\" state=\"%.*s\">\n",
 		74};
+/* with the GRUU extension namespace (RFC 5628) */
+static str r_reginfo_gruu_s = {
+		"<reginfo xmlns=\"urn:ietf:params:xml:ns:reginfo\" "
+		"xmlns:gr=\"urn:ietf:params:xml:ns:gruuinfo\" "
+		"version=\"%d\" state=\"%.*s\">\n",
+		0};
 static str r_reginfo_e = {"</reginfo>\n", 11};
 
 static str r_active = {"active", 6};
@@ -2114,16 +2123,21 @@ static str contact_e = {"\t\t</contact>\n", 13};
 static str uri_s = {"\t\t\t<uri>", 8};
 static str uri_e = {"</uri>\n", 7};
 
+static str pub_gruu_s = {"\t\t\t<gr:pub-gruu uri=\"", 21};
+static str temp_gruu_s = {"\t\t\t<gr:temp-gruu uri=\"", 22};
+static str pub_gruu_e = {"\"/>\n", 4};
+static str temp_gruu_e = {"\" first-cseq=\"%d\"/>\n", 0};
+
 /**
- * The reginfo XML is built in a buffer of MAX_REGINFO_SIZE bytes. Once
- * something does not fit, buf->len is set to MAX_REGINFO_SIZE and all
+ * The reginfo XML is built in a buffer of reginfo_max_size bytes. Once
+ * something does not fit, buf->len is set to reginfo_max_size and all
  * further writes are skipped, so the caller checks only at the end.
  */
 static void reginfo_append(str *buf, str *src)
 {
-	if(buf->len >= MAX_REGINFO_SIZE
-			|| src->len >= MAX_REGINFO_SIZE - buf->len) {
-		buf->len = MAX_REGINFO_SIZE;
+	if(buf->len >= reginfo_max_size
+			|| src->len >= reginfo_max_size - buf->len) {
+		buf->len = reginfo_max_size;
 		return;
 	}
 	memcpy(buf->s + buf->len, src->s, src->len);
@@ -2135,16 +2149,89 @@ static void reginfo_printf(str *buf, const char *fmt, ...)
 	va_list ap;
 	int n;
 
-	if(buf->len >= MAX_REGINFO_SIZE)
+	if(buf->len >= reginfo_max_size)
 		return;
 	va_start(ap, fmt);
-	n = vsnprintf(buf->s + buf->len, MAX_REGINFO_SIZE - buf->len, fmt, ap);
+	n = vsnprintf(buf->s + buf->len, reginfo_max_size - buf->len, fmt, ap);
 	va_end(ap);
-	if(n < 0 || n >= MAX_REGINFO_SIZE - buf->len) {
-		buf->len = MAX_REGINFO_SIZE;
+	if(n < 0 || n >= reginfo_max_size - buf->len) {
+		buf->len = reginfo_max_size;
 		return;
 	}
 	buf->len += n;
+}
+
+/**
+ * Append the unknown-param elements of contact c.
+ */
+static void process_xml_for_contact_params(str *buf, ucontact_t *c)
+{
+	param_t *param;
+
+	for(param = c->params; param; param = param->next) {
+		if(supported_param(&param->name) != 0)
+			continue;
+
+		if(param->body.len > 0) {
+			LM_DBG("This contact has params name: [%.*s] body [%.*s]\n",
+					param->name.len, param->name.s, param->body.len,
+					param->body.s);
+			if(param->body.s[0] == '<'
+					&& param->body.s[param->body.len - 1] == '>') {
+				LM_DBG("This param body starts with '<' and ends with '>' we "
+					   "will clean these for the NOTIFY XML with &lt; and "
+					   "&gt;\n");
+				reginfo_printf(buf, contact_s_params_with_body_fix.s,
+						param->name.len, param->name.s, param->body.len - 2,
+						param->body.s + 1);
+			} else {
+				reginfo_printf(buf, contact_s_params_with_body.s,
+						param->name.len, param->name.s, param->body.len,
+						param->body.s);
+			}
+		} else {
+			LM_DBG("This contact has params name: [%.*s] \n", param->name.len,
+					param->name.s);
+			reginfo_printf(buf, contact_s_params_no_body.s, param->name.len,
+					param->name.s);
+		}
+	}
+}
+
+/**
+ * Append the pub-gruu and temp-gruu elements (RFC 5628) of active contact c
+ * of the registration of r, if GRUUs were assigned to it (3GPP TS 24.229
+ * 5.4.2.1.2). A tel URI gets the GRUUs of its alias SIP URI.
+ */
+static void process_xml_for_contact_gruu(
+		str *buf, impurecord_t *r, ucontact_t *c)
+{
+	char gruu_buf[GRUU_URI_MAX];
+	str impu, instance, gruu;
+
+	/* emergency registrations are not reported (TS 24.229 5.4.2.1.2,
+	 * NOTE 4) */
+	if(reginfo_omit_gruu || !reg_gruu_enabled || !(c->flags & UL_CONTACT_GRUU)
+			|| gruu_contact_instance(c, &instance) < 0 || gruu_contact_is_sos(c)
+			|| gruu_impu_for(r, 0, &impu) < 0)
+		return;
+
+	gruu.s = gruu_buf;
+	gruu.len =
+			gruu_print_public(gruu_buf, sizeof(gruu_buf), &impu, &instance, 0);
+	if(gruu.len < 0)
+		return;
+	reginfo_append(buf, &pub_gruu_s);
+	reginfo_append(buf, &gruu);
+	reginfo_append(buf, &pub_gruu_e);
+
+	gruu.len = gruu_print_temp(gruu_buf, sizeof(gruu_buf), &impu, &instance, c);
+	if(gruu.len < 0)
+		return;
+	reginfo_append(buf, &temp_gruu_s);
+	reginfo_append(buf, &gruu);
+	/* each REGISTER gets a new temporary GRUU, built from its CSeq */
+	reginfo_printf(buf, temp_gruu_e.s, c->cseq);
 }
 
 static void process_xml_for_explit_dereg_contact(
@@ -2171,10 +2258,9 @@ static void process_xml_for_explit_dereg_contact(
 	reginfo_append(buf, &contact_e);
 }
 
-static void process_xml_for_contact(str *buf, ucontact_t *ptr)
+static void process_xml_for_contact(str *buf, impurecord_t *r, ucontact_t *ptr)
 {
 	int expires;
-	param_t *param;
 
 	if(ptr->state == CONTACT_DELETED)
 		return;
@@ -2212,38 +2298,9 @@ static void process_xml_for_contact(str *buf, ucontact_t *ptr)
 	reginfo_append(buf, &ptr->c);
 	reginfo_append(buf, &uri_e);
 
-	param = ptr->params;
-	while(param) {
-		if(supported_param(&param->name) != 0) {
-			param = param->next;
-			continue;
-		}
-
-		if(param->body.len > 0) {
-			LM_DBG("This contact has params name: [%.*s] body [%.*s]\n",
-					param->name.len, param->name.s, param->body.len,
-					param->body.s);
-			if(param->body.s[0] == '<'
-					&& param->body.s[param->body.len - 1] == '>') {
-				LM_DBG("This param body starts with '<' and ends with '>' we "
-					   "will clean these for the NOTIFY XML with &lt; and "
-					   "&gt;\n");
-				reginfo_printf(buf, contact_s_params_with_body_fix.s,
-						param->name.len, param->name.s, param->body.len - 2,
-						param->body.s + 1);
-			} else {
-				reginfo_printf(buf, contact_s_params_with_body.s,
-						param->name.len, param->name.s, param->body.len,
-						param->body.s);
-			}
-		} else {
-			LM_DBG("This contact has params name: [%.*s] \n", param->name.len,
-					param->name.s);
-			reginfo_printf(buf, contact_s_params_no_body.s, param->name.len,
-					param->name.s);
-		}
-		param = param->next;
-	}
+	process_xml_for_contact_params(buf, ptr);
+	if(expires > 0)
+		process_xml_for_contact_gruu(buf, r, ptr);
 	reginfo_append(buf, &contact_e);
 }
 
@@ -2283,13 +2340,11 @@ static str generate_reginfo_full_event(udomain_t *_t, str *impu_list,
 {
 	str x = {0, 0};
 	str buf;
-	char bufc[MAX_REGINFO_SIZE];
+	char *bufc = NULL;
 	impurecord_t *r;
 	int i, k, res;
 	ucontact_t *ptr;
 
-	buf.s = bufc;
-	buf.len = 0;
 	get_act_time();
 	//    int domain_locked = 1;
 	int terminate_impu = 1;
@@ -2299,10 +2354,30 @@ static str generate_reginfo_full_event(udomain_t *_t, str *impu_list,
 	unsigned int max_num_pending_notify_contacts = 0;
 	ucontact_t **pending_notify_contacts = 0;
 
+	if(reginfo_max_size <= 0) {
+		LM_ERR("reginfo_max_size must be positive\n");
+		return x;
+	}
+	bufc = pkg_malloc(reginfo_max_size);
+	if(!bufc) {
+		LM_ERR("no more pkg memory for reginfo (%d)\n", reginfo_max_size);
+		return x;
+	}
+
 	LM_DBG("Getting reginfo_full\n");
 
+rebuild_full:
+	buf.s = bufc;
+	buf.len = 0;
+	num_pending_notify_contacts = 0;
+	max_num_pending_notify_contacts = 0;
+	pending_notify_contacts = 0;
+
 	reginfo_append(&buf, &xml_start);
-	reginfo_printf(&buf, r_reginfo_s.s, reginfo_version, r_full.len, r_full.s);
+	reginfo_printf(&buf,
+			(reg_gruu_enabled && !reginfo_omit_gruu) ? r_reginfo_gruu_s.s
+													 : r_reginfo_s.s,
+			reginfo_version, r_full.len, r_full.s);
 
 	// reserve memory for all contacts for all impus
 	for(i = 0; i < num_impus; i++) {
@@ -2408,7 +2483,7 @@ static str generate_reginfo_full_event(udomain_t *_t, str *impu_list,
 
 			ul.lock_contact_slot_i(ptr->sl);
 
-			process_xml_for_contact(&buf, ptr);
+			process_xml_for_contact(&buf, r, ptr);
 
 			if(ptr->state == CONTACT_EXPIRE_PENDING_NOTIFY
 					&& num_pending_notify_contacts
@@ -2428,7 +2503,27 @@ static str generate_reginfo_full_event(udomain_t *_t, str *impu_list,
 		//        }
 	}
 
-	// set all expire pending notify contacts to notify ready state
+	reginfo_append(&buf, &r_reginfo_e);
+	if(buf.len >= reginfo_max_size) {
+		if(pending_notify_contacts) {
+			pkg_free(pending_notify_contacts);
+			pending_notify_contacts = 0;
+		}
+		if(!reginfo_omit_gruu && reg_gruu_enabled) {
+			LM_WARN("full reg-info exceeds reginfo_max_size (%d) with GRUU "
+					"elements - retrying without them\n",
+					reginfo_max_size);
+			reginfo_omit_gruu = 1;
+			goto rebuild_full;
+		}
+		LM_ERR("full reg-info exceeds reginfo_max_size (%d)\n",
+				reginfo_max_size);
+		reginfo_omit_gruu = 0;
+		pkg_free(bufc);
+		return x;
+	}
+
+	/* only mutate contact state once the body fits */
 	for(i = 0; i < num_pending_notify_contacts; ++i) {
 		ptr = pending_notify_contacts[i];
 		ul.lock_contact_slot_i(ptr->sl);
@@ -2447,13 +2542,6 @@ static str generate_reginfo_full_event(udomain_t *_t, str *impu_list,
 		pkg_free(pending_notify_contacts);
 	}
 
-	reginfo_append(&buf, &r_reginfo_e);
-	if(buf.len >= MAX_REGINFO_SIZE) {
-		LM_ERR("full reg-info exceeds MAX_REGINFO_SIZE (%d)\n",
-				MAX_REGINFO_SIZE);
-		return x;
-	}
-
 	x.s = pkg_malloc(buf.len + 1);
 	if(x.s) {
 		x.len = buf.len;
@@ -2462,6 +2550,9 @@ static str generate_reginfo_full_event(udomain_t *_t, str *impu_list,
 	} else {
 		LM_ERR("no more pkg memory\n");
 	}
+
+	reginfo_omit_gruu = 0;
+	pkg_free(bufc);
 
 	LM_DBG("Returned full reg-info: [%.*s]\n", x.len, x.s);
 
@@ -2492,20 +2583,32 @@ str get_reginfo_partial(impurecord_t *r, ucontact_t *c, int event_type,
 {
 	str x = {0, 0};
 	str buf;
-	char bufc[MAX_REGINFO_SIZE];
+	char *bufc = NULL;
 	int expires = -1;
 	int terminate_impu = 1;
 	ucontact_t *c_tmp;
 	str state, event;
-	param_t *param;
 	impu_contact_t *impurecord;
 
+	if(reginfo_max_size <= 0) {
+		LM_ERR("reginfo_max_size must be positive\n");
+		return x;
+	}
+	bufc = pkg_malloc(reginfo_max_size);
+	if(!bufc) {
+		LM_ERR("no more pkg memory for reginfo (%d)\n", reginfo_max_size);
+		return x;
+	}
+
+rebuild_partial:
 	buf.s = bufc;
 	buf.len = 0;
 
 	reginfo_append(&buf, &xml_start);
-	reginfo_printf(
-			&buf, r_reginfo_s.s, reginfo_version, r_partial.len, r_partial.s);
+	reginfo_printf(&buf,
+			(reg_gruu_enabled && !reginfo_omit_gruu) ? r_reginfo_gruu_s.s
+													 : r_reginfo_s.s,
+			reginfo_version, r_partial.len, r_partial.s);
 
 
 	if(r) {
@@ -2592,40 +2695,9 @@ str get_reginfo_partial(impurecord_t *r, ucontact_t *c, int event_type,
 			reginfo_append(&buf, &c->c);
 			reginfo_append(&buf, &uri_e);
 
-			param = c->params;
-			while(param) {
-				// skip the parameter, not the rest of them (as in the
-				// full state document)
-				if(supported_param(&param->name) != 0) {
-					param = param->next;
-					continue;
-				}
-
-				if(param->body.len > 0) {
-					LM_DBG("This contact has params name: [%.*s] body [%.*s]\n",
-							param->name.len, param->name.s, param->body.len,
-							param->body.s);
-					if(param->body.s[0] == '<'
-							&& param->body.s[param->body.len - 1] == '>') {
-						LM_DBG("This param body starts with '<' and ends with "
-							   "'>' we will clean these for the NOTIFY XML "
-							   "with &lt; and &gt;\n");
-						reginfo_printf(&buf, contact_s_params_with_body_fix.s,
-								param->name.len, param->name.s,
-								param->body.len - 2, param->body.s + 1);
-					} else {
-						reginfo_printf(&buf, contact_s_params_with_body.s,
-								param->name.len, param->name.s, param->body.len,
-								param->body.s);
-					}
-				} else {
-					LM_DBG("This contact has params name: [%.*s] \n",
-							param->name.len, param->name.s);
-					reginfo_printf(&buf, contact_s_params_no_body.s,
-							param->name.len, param->name.s);
-				}
-				param = param->next;
-			}
+			process_xml_for_contact_params(&buf, c);
+			if(expires > 0)
+				process_xml_for_contact_gruu(&buf, r, c);
 
 			reginfo_append(&buf, &contact_e);
 			reginfo_append(&buf, &registration_e);
@@ -2633,9 +2705,18 @@ str get_reginfo_partial(impurecord_t *r, ucontact_t *c, int event_type,
 	}
 
 	reginfo_append(&buf, &r_reginfo_e);
-	if(buf.len >= MAX_REGINFO_SIZE) {
-		LM_ERR("partial reg-info exceeds MAX_REGINFO_SIZE (%d)\n",
-				MAX_REGINFO_SIZE);
+	if(buf.len >= reginfo_max_size) {
+		if(!reginfo_omit_gruu && reg_gruu_enabled) {
+			LM_WARN("partial reg-info exceeds reginfo_max_size (%d) with GRUU "
+					"elements - retrying without them\n",
+					reginfo_max_size);
+			reginfo_omit_gruu = 1;
+			goto rebuild_partial;
+		}
+		LM_ERR("partial reg-info exceeds reginfo_max_size (%d)\n",
+				reginfo_max_size);
+		reginfo_omit_gruu = 0;
+		pkg_free(bufc);
 		return x;
 	}
 
@@ -2645,6 +2726,8 @@ str get_reginfo_partial(impurecord_t *r, ucontact_t *c, int event_type,
 		memcpy(x.s, buf.s, buf.len);
 		x.s[x.len] = 0;
 	}
+	reginfo_omit_gruu = 0;
+	pkg_free(bufc);
 	return x;
 }
 
@@ -2806,7 +2889,6 @@ void send_notification(reg_notification *n)
 	str content = {0, 0};
 	uac_req_t uac_r;
 	dlg_t *td = NULL;
-	char bufc[MAX_REGINFO_SIZE];
 	str buf;
 	str *watcher_contact = 0;
 
@@ -2824,24 +2906,14 @@ void send_notification(reg_notification *n)
 			n->explit_dereg_contact, &n->watcher_contact,
 			n->num_explit_dereg_contact, n->reginfo_s_version, n->event_type);
 
-	if(content.len <= 0) {
+	if(content.len <= 0 || !content.s) {
 		LM_ERR("no reg-info content to send\n");
-		return;
-	}
-	if(content.len >= MAX_REGINFO_SIZE) {
-		LM_ERR("content size (%d) exceeds MAX_REGINFO_SIZE (%d)!\n",
-				content.len, MAX_REGINFO_SIZE);
-		if(content.s) {
+		if(content.s)
 			pkg_free(content.s);
-		}
 		return;
 	}
 
-	memset(bufc, 0, sizeof(bufc));
-	memcpy(bufc, content.s, content.len);
-
-	buf.s = bufc;
-	buf.len = strlen(bufc);
+	buf = content;
 
 	str method = {"NOTIFY", 6};
 

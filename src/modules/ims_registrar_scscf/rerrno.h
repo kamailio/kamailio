@@ -65,7 +65,8 @@ typedef enum rerr
 	R_CALLID_LEN,  /*!< Callid too long */
 	R_PARSE_PATH,  /*!< Error while parsing Path */
 	R_PATH_UNSUP,  /*!< Path not supported by UAC */
-	R_SAR_FAILED   /*!< SAR failed */
+	R_SAR_FAILED,  /*!< SAR failed */
+	R_GRUU_CONTACT /*!< Contact is the AOR or a GRUU (RFC 5627 section 5.1) */
 
 } rerr_t;
 

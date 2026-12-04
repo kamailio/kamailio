@@ -43,6 +43,7 @@
  */
 int lookup(struct sip_msg *_m, udomain_t *_d, char *ue_type);
 int lookup_path_to_contact(struct sip_msg *_m, char *contact_uri);
+int resolve_gruu(struct sip_msg *_m, udomain_t *_d);
 
 /*! \brief
  * Return true if the AOR in the Request-URI is registered,
