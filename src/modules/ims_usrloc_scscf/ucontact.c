@@ -192,6 +192,8 @@ ucontact_t *new_ucontact(
 	c->q = _ci->q;
 	c->sock = _ci->sock;
 	c->cseq = _ci->cseq;
+	c->created = time(NULL);
+	c->first_cseq = _ci->cseq;
 	c->flags = _ci->flags;
 	c->cflags = _ci->cflags;
 	c->methods = _ci->methods;
