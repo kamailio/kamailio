@@ -69,6 +69,7 @@
 #include "sip_msg.h"
 #include "rerrno.h"
 #include "reply.h"
+#include "gruu.h"
 #include "ims_registrar_scscf_mod.h"
 #include "regtime.h"
 #include "path.h"
@@ -177,7 +178,7 @@ static inline int star(udomain_t *_d, str *_a)
 		rerrno = R_UL_DEL_R;
 
 		if(ul.get_impurecord(_d, _a, &r) == 0) {
-			build_contact(r, &contact_header, 0);
+			build_contact(r, &contact_header, 0, 0);
 			free_contact_buf(contact_header);
 		}
 		ret = -1;
@@ -315,6 +316,8 @@ static inline ucontact_info_t *pack_ci(
 
 		/* set flags */
 		ci.flags = _f;
+		if(reg_gruu_enabled && gruu_requested(_m))
+			ci.flags |= UL_CONTACT_GRUU;
 		getbflagsval(0, &ci.cflags);
 
 		/* get received */
@@ -815,6 +818,10 @@ static inline int update_contacts_helper(struct sip_msg *msg,
 										"reg/re-reg");
 								ucontact->state =
 										CONTACT_VALID; //TODO this should prob move into the contact info structure - ie pass state into update
+								/* new registration of a reused contact: reset
+								 * the GRUU registration epoch (RFC 5627) */
+								ucontact->created = time(NULL);
+								ucontact->first_cseq = ci->cseq;
 							}
 							if(ul.update_ucontact(impu_rec, ucontact, ci)
 									!= 0) {
@@ -1088,7 +1095,7 @@ static int update_contacts_sar_registration(struct sip_msg *msg, udomain_t *_d,
 		return -1;
 	}
 	//now build the contact buffer to be include in the reply message and unlock
-	build_contact(impu_rec, contact_header, 0);
+	build_contact(impu_rec, contact_header, 0, gruu_requested(msg));
 	build_p_associated_uri(*s);
 
 	for(h = msg->contact; h; h = h->next) {
@@ -1361,7 +1368,8 @@ static int update_contacts_sar_re_registration(struct sip_msg *msg,
 	}
 	//build the contact buffer for the exact registered contact for reply on explicit IMPU
 	build_contact(impu_rec, contact_header,
-			skip_multiple_bindings_on_reg_resp == 1 ? msg : 0);
+			skip_multiple_bindings_on_reg_resp == 1 ? msg : 0,
+			gruu_requested(msg));
 	build_p_associated_uri(impu_rec->s);
 
 	subscription = impu_rec->s;
@@ -1379,7 +1387,8 @@ static int update_contacts_sar_re_registration(struct sip_msg *msg,
 					STR_FMT(public_identity));
 		}
 		build_contact(impu_rec, contact_header,
-				skip_multiple_bindings_on_reg_resp == 1 ? msg : 0);
+				skip_multiple_bindings_on_reg_resp == 1 ? msg : 0,
+				gruu_requested(msg));
 		goto done;
 	}
 
@@ -1555,6 +1564,8 @@ static int restore_ucontact(
 		LM_DBG("refreshing lapsed contact <%.*s> from restoration info\n",
 				c->uri.len, c->uri.s);
 		ucontact->state = CONTACT_VALID;
+		ucontact->created = time(NULL);
+		ucontact->first_cseq = ci.cseq;
 		ret = ul.update_ucontact(impu_rec, ucontact, &ci) == 0 ? 0 : -1;
 	}
 	if(ret != 0)
@@ -1893,6 +1904,60 @@ static int impi_from_credentials(struct sip_msg *msg, str *impi)
 	return 0;
 }
 
+/*! \brief RFC 5627 section 5.1: reject a Contact with +sip.instance that is
+ * the AOR, a GRUU, or not a SIP/SIPS URI, to avoid request loops. */
+static int gruu_check_contacts(struct sip_msg *msg)
+{
+	struct hdr_field *h;
+	contact_t *c;
+	struct sip_uri puri;
+	struct to_body *to;
+	int expires_hdr, expires;
+	unsigned int exp_val;
+
+	if(!msg || !msg->to || !msg->to->parsed)
+		return 0;
+	to = get_to(msg);
+	if(!to || to->uri.len <= 0)
+		return 0;
+
+	expires_hdr = cscf_get_expires_hdr(msg, 0);
+	for(h = msg->contact; h; h = h->next) {
+		if(h->type != HDR_CONTACT_T || !h->parsed)
+			continue;
+		for(c = ((contact_body_t *)h->parsed)->contacts; c; c = c->next) {
+			if(!c->instance)
+				continue;
+			expires = -1;
+			if(c->expires) {
+				if(str2int(&c->expires->body, &exp_val) < 0)
+					continue;
+				expires = (int)exp_val;
+			} else if(expires_hdr >= 0) {
+				expires = expires_hdr;
+			} else {
+				expires = 1; /* default registration: treat as non-zero */
+			}
+			if(expires == 0)
+				continue;
+			if(parse_uri(c->uri.s, c->uri.len, &puri) < 0
+					|| (puri.type != SIP_URI_T && puri.type != SIPS_URI_T)) {
+				rerrno = R_GRUU_CONTACT;
+				return 1;
+			}
+			if(gruu_uri_type(&puri) != GRUU_NONE) {
+				rerrno = R_GRUU_CONTACT;
+				return 1;
+			}
+			if(cmp_uri_str(&c->uri, &to->uri) == 0) {
+				rerrno = R_GRUU_CONTACT;
+				return 1;
+			}
+		}
+	}
+	return 0;
+}
+
 int save(struct sip_msg *msg, char *str1, char *route, int _cflags)
 {
 	int expires;
@@ -1954,6 +2019,10 @@ int save(struct sip_msg *msg, char *str1, char *route, int _cflags)
 		/* rerrno is set by check_contacts() - keep it so that the
 		 * UE gets the proper 4xx reply instead of 500 SAR failed */
 		LM_ERR("contacts not valid for REGISTER\n");
+		goto error;
+	}
+	if(reg_gruu_enabled && gruu_check_contacts(msg) > 0) {
+		LM_ERR("Contact with +sip.instance is the AOR or a GRUU\n");
 		goto error;
 	}
 
