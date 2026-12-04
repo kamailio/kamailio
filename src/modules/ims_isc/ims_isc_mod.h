@@ -71,6 +71,9 @@
 #define ISC_RETURN_ERROR -3
 /** session should be terminated */
 #define ISC_RETURN_TERMINATE -4
+/** internal, not for the script: the AS could not be reached and is
+ * skipped by its default handling */
+#define ISC_RETURN_SKIPPED -5
 
 /** Direction of the dialog */
 enum dialog_direction
