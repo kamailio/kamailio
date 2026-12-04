@@ -31,12 +31,14 @@
 #include "../../core/mem/mem.h"
 #include "../../core/mem/shm_mem.h"
 #include "../../core/dprint.h"
+#include "../../core/ut.h"
 #include "../../lib/srdb1/db.h"
 #include "../../core/parser/msg_parser.h"
 #include "../../core/parser/parse_from.h"
 
 #include "pua.h"
 #include "pua_db.h"
+#include "send_subscribe.h"
 
 /* database columns */
 static str str_id_col = str_init("id");
@@ -137,178 +139,153 @@ static void extract_row(db_val_t *values, ua_pres_t *result)
 /******************************************************************************/
 
 int clean_puadb(int update_period, int min_expires)
-
 {
-	int i, nr_rows;
-	db_row_t *rows;
-	db_val_t *values;
-	db_key_t q_cols[1];
+	struct clean_id
+	{
+		int id;
+		struct clean_id *next;
+	} *head = NULL, **tail = &head, *item;
+	db_key_t keys[1] = {&str_expires_col}, columns[1] = {&str_id_col};
+	db_val_t vals[1];
+	db_op_t ops[1] = {OP_LT};
 	db1_res_t *res = NULL;
-	db_val_t q_vals[1];
-	db_op_t q_ops[1];
-	int id;
-	time_t now;
 	ua_pres_t p;
-	str pres_uri = {0, 0}, watcher_uri = {0, 0}, extra_headers = {0, 0};
+	str pres_uri = STR_NULL, watcher_uri = STR_NULL, extra_headers = STR_NULL;
+	time_t now = time(NULL);
+	int i, fetched, result = -1;
 
-	memset(&p, 0, sizeof(p));
-	p.pres_uri = &pres_uri;
-	p.watcher_uri = &watcher_uri;
-	p.extra_headers = &extra_headers;
-
-	now = time(NULL);
-
-	/* cols and values used for search query */
-	q_cols[0] = &str_expires_col;
-	q_vals[0].type = DB1_INT;
-	q_vals[0].nul = 0;
-	q_vals[0].val.int_val = now + update_period;
-	q_ops[0] = OP_LT;
-
-	if(pua_dbf.use_table(pua_db, &db_table) < 0) {
-		LM_ERR("error in use_table pua\n");
-		return (-1);
+	memset(vals, 0, sizeof(vals));
+	vals[0].type = DB1_INT;
+	vals[0].val.int_val = now + update_period;
+	if(pua_dbf.use_table(pua_db, &db_table) < 0
+			|| db_fetch_query(&pua_dbf, pua_fetch_rows, pua_db, keys, ops, vals,
+					   columns, 1, 1, 0, &res)
+					   < 0
+			|| !res) {
+		LM_ERR("Cannot read expired PUA record ids\n");
+		goto done;
 	}
 
-	if(db_fetch_query(&pua_dbf, pua_fetch_rows, pua_db, q_cols, q_ops, q_vals,
-			   NULL, 1, 0, 0, &res)
-			< 0) {
-		LM_ERR("DB query error\n");
-		return (-1);
-	}
-
-	if(res == NULL) {
-		LM_ERR("bad result\n");
-		return (-1);
-	}
-
-	if(RES_ROW_N(res) == 0) {
-		/* no match */
-		LM_DBG("No records matched for clean\n");
-		pua_dbf.free_result(pua_db, res);
-		return (0);
-	}
-
+	/* Keep only ids while fetching. Refreshes now recheck state in a
+	 * transaction; issuing those queries before closing this result would
+	 * invalidate the fetch cursor on connection-based DB drivers. */
 	do {
-		nr_rows = RES_ROW_N(res);
-
-		/* get the results and update matching entries */
-		rows = RES_ROWS(res);
-
-		for(i = 0; i < nr_rows; i++) {
-			values = ROW_VALUES(rows + i);
-
-			extract_row(values, &p);
-			id = VAL_INT(values);
-
-			if((p.desired_expires > p.expires + min_expires)
-					|| (p.desired_expires == 0)) {
-				if(update_pua(&p) < 0) {
-					LM_ERR("update_pua failed\n");
-				}
-				continue;
+		for(i = 0; i < RES_ROW_N(res); i++) {
+			item = pkg_malloc(sizeof(*item));
+			if(!item) {
+				PKG_MEM_ERROR;
+				goto done;
 			}
+			item->id = VAL_INT(ROW_VALUES(RES_ROWS(res) + i));
+			item->next = NULL;
+			*tail = item;
+			tail = &item->next;
+		}
+		fetched = db_fetch_next(&pua_dbf, pua_fetch_rows, pua_db, &res);
+		if(fetched < 0) {
+			LM_ERR("Cannot fetch expired PUA record ids\n");
+			goto done;
+		}
+	} while(fetched == 1 && RES_ROW_N(res) > 0);
+	pua_dbf.free_result(pua_db, res);
+	res = NULL;
 
-			if(p.expires < now - 10) {
-				LM_DBG("Found expired: uri= %.*s\n", p.pres_uri->len,
-						p.pres_uri->s);
-				q_cols[0] = &str_id_col;
-				q_vals[0].type = DB1_INT;
-				q_vals[0].nul = 0;
-				q_vals[0].val.int_val = id;
-
-				if(pua_dbf.delete(pua_db, q_cols, 0, q_vals, 1) < 0) {
-					LM_ERR("Failed to delete from db\n");
+	keys[0] = &str_id_col;
+	for(item = head; item; item = item->next) {
+		vals[0].val.int_val = item->id;
+		if(pua_dbf.query(pua_db, keys, NULL, vals, NULL, 1, 0, NULL, &res) < 0
+				|| !res) {
+			LM_ERR("Cannot reload PUA record %d for cleanup\n", item->id);
+			goto done;
+		}
+		if(RES_ROW_N(res)) {
+			memset(&p, 0, sizeof(p));
+			p.pres_uri = &pres_uri;
+			p.watcher_uri = &watcher_uri;
+			p.extra_headers = &extra_headers;
+			extract_row(ROW_VALUES(RES_ROWS(res)), &p);
+			if(!pua_subscribe_pending(&p)) {
+				if(p.desired_expires > p.expires + min_expires
+						|| p.desired_expires == 0) {
+					if(update_pua(&p) < 0)
+						LM_ERR("update_pua failed\n");
+				} else if(p.expires < now - 10) {
+					LM_DBG("Found expired: uri= %.*s\n", p.pres_uri->len,
+							p.pres_uri->s);
+					if(pua_dbf.delete(pua_db, keys, NULL, vals, 1) < 0)
+						LM_ERR("Failed to delete from db\n");
 				}
 			}
 		}
-	} while((db_fetch_next(&pua_dbf, pua_fetch_rows, pua_db, &res) == 1)
-			&& (RES_ROWS(res) > 0));
-
-	pua_dbf.free_result(pua_db, res);
-	return (0);
+		pua_dbf.free_result(pua_db, res);
+		res = NULL;
+	}
+	result = 0;
+done:
+	if(res)
+		pua_dbf.free_result(pua_db, res);
+	while(head) {
+		item = head;
+		head = head->next;
+		pkg_free(item);
+	}
+	return result;
 }
 
 /******************************************************************************/
 
 int is_dialog_puadb(ua_pres_t *pres)
-
 {
-	int nr_rows;
-	db_key_t q_cols[3], res_cols[1];
+	int i, matched = -1;
+	db_key_t keys[2] = {&str_call_id_col, &str_from_tag_col};
+	db_key_t cols[1] = {&str_to_tag_col};
+	db_val_t vals[2], *values;
 	db1_res_t *res = NULL;
-	db_val_t q_vals[3];
-	int n_query_cols = 0, n_res_cols = 0;
+	str tag;
 
-	if(pres == NULL) {
-		LM_ERR("called with NULL param\n");
-		return (-1);
+	if(pres == NULL || !pres->call_id.s || pres->call_id.len <= 0
+			|| !pres->from_tag.s || pres->from_tag.len <= 0) {
+		LM_ERR("missing subscription dialog identifier\n");
+		return -1;
+	}
+	memset(vals, 0, sizeof(vals));
+	vals[0].type = vals[1].type = DB1_STR;
+	vals[0].val.str_val = pres->call_id;
+	vals[1].val.str_val = pres->from_tag;
+	if(pua_db == NULL || pua_dbf.use_table(pua_db, &db_table) < 0
+			|| pua_dbf.query(pua_db, keys, NULL, vals, cols, 2, 1, NULL, &res)
+					   < 0
+			|| !res) {
+		LM_ERR("Cannot read subscription dialog for NOTIFY matching\n");
+		if(res)
+			pua_dbf.free_result(pua_db, res);
+		return -1;
 	}
 
-	/* cols and values used for search query */
-	q_cols[n_query_cols] = &str_call_id_col;
-	q_vals[n_query_cols].type = DB1_STR;
-	q_vals[n_query_cols].nul = 0;
-	q_vals[n_query_cols].val.str_val = pres->call_id;
-	n_query_cols++;
-
-	q_cols[n_query_cols] = &str_to_tag_col;
-	q_vals[n_query_cols].type = DB1_STR;
-	q_vals[n_query_cols].nul = 0;
-	q_vals[n_query_cols].val.str_val = pres->to_tag;
-	n_query_cols++;
-
-	q_cols[n_query_cols] = &str_from_tag_col;
-	q_vals[n_query_cols].type = DB1_STR;
-	q_vals[n_query_cols].nul = 0;
-	q_vals[n_query_cols].val.str_val = pres->from_tag;
-	n_query_cols++;
-
-	/* return the id column, even though don't actually need */
-	res_cols[n_res_cols] = &str_id_col;
-	n_res_cols++;
-
-	if(pua_db == NULL) {
-		LM_ERR("null database connection\n");
-		return (-1);
+	/* RFC 6665 4.1.2.4: NOTIFY may arrive before the SUBSCRIBE response.
+	 * The temporary row has the local tag but no remote tag yet. Read both
+	 * kinds of row in one query so conversion cannot race two lookups.
+	 * An established fork must match the complete remote tag exactly. */
+	for(i = 0; i < RES_ROW_N(res); i++) {
+		values = ROW_VALUES(RES_ROWS(res) + i);
+		if(VAL_NULL(values))
+			continue;
+		tag.s = (char *)VAL_STRING(values);
+		if(!tag.s)
+			continue;
+		tag.len = strlen(tag.s);
+		if(!tag.len) {
+			matched = 1;
+		} else if(pres->to_tag.s && pres->to_tag.len > 0
+				  && str_strcmp(&tag, &pres->to_tag) == 0) {
+			matched = 0;
+			break;
+		}
 	}
-
-	if(pua_dbf.use_table(pua_db, &db_table) < 0) {
-		LM_ERR("error in use_table pua\n");
-		return (-1);
-	}
-
-	if(pua_dbf.query(pua_db, q_cols, 0, q_vals, res_cols, n_query_cols,
-			   n_res_cols, 0, &res)
-			< 0) {
-		LM_ERR("DB query error\n");
-		return (-1);
-	}
-
-	if(res == NULL) {
-		LM_ERR("bad result\n");
-		return (-1);
-	}
-
-	nr_rows = RES_ROW_N(res);
 	pua_dbf.free_result(pua_db, res);
-
-	if(nr_rows == 0) {
-		/* no match */
-		LM_DBG("No rows found.\n");
-		return (-1);
-	}
-
-	if(nr_rows != 1) {
-		LM_WARN("Too many rows found (%d)\n", nr_rows);
-		/* no need to return here - drop thro */
-	}
-
-	/* established dialog */
-	if(pres->to_tag.len > 0)
-		return 0;
-	/* temporary dialog */
-	return 1;
+	LM_DBG("Subscription NOTIFY dialog match=%d Call-ID=[%.*s]\n", matched,
+			pres->call_id.len, pres->call_id.s);
+	return matched;
 }
 
 /******************************************************************************/
@@ -1325,12 +1302,13 @@ int update_dialog_puadb(ua_pres_t *pres, int expires, str *contact)
 	u_vals[n_update_cols].val.int_val = pres->cseq;
 	n_update_cols++;
 
-	u_cols[n_update_cols] = &str_remote_contact_col;
-	u_vals[n_update_cols].type = DB1_STR;
-	u_vals[n_update_cols].nul = 0;
-	u_vals[n_update_cols].val.str_val.s = contact->s;
-	u_vals[n_update_cols].val.str_val.len = contact->len;
-	n_update_cols++;
+	if(contact) {
+		u_cols[n_update_cols] = &str_remote_contact_col;
+		u_vals[n_update_cols].type = DB1_STR;
+		u_vals[n_update_cols].nul = 0;
+		u_vals[n_update_cols].val.str_val = *contact;
+		n_update_cols++;
+	}
 
 	if(pua_db == NULL) {
 		LM_ERR("null database connection\n");
@@ -1549,4 +1527,41 @@ list_entry_t *get_subs_list_puadb(str *did)
 	pua_dbf.free_result(pua_db, res);
 
 	return list;
+}
+
+/* Inspect the exact dialog, including both tags, before acting on a response
+ * which may have arrived after cancellation or subscription replacement. */
+int subscribe_state_puadb(ua_pres_t *dialog)
+{
+	db_query_f query_fn =
+			pua_dbf.query_lock ? pua_dbf.query_lock : pua_dbf.query;
+	db_key_t keys[3] = {&str_call_id_col, &str_from_tag_col, &str_to_tag_col};
+	db_key_t cols[2] = {&str_desired_expires_col, &str_cseq_col};
+	db_val_t vals[3];
+	db1_res_t *res = NULL;
+	str ids[3] = {dialog->call_id, dialog->from_tag, dialog->to_tag};
+	int i, desired, state = 0;
+
+	memset(vals, 0, sizeof(vals));
+	for(i = 0; i < 3; i++) {
+		vals[i].type = DB1_STR;
+		vals[i].val.str_val = ids[i];
+	}
+	if(pua_dbf.use_table(pua_db, &db_table) < 0
+			|| query_fn(pua_db, keys, NULL, vals, cols, 3, 2, NULL, &res) < 0) {
+		LM_ERR("Cannot read subscription dialog state\n");
+		if(res)
+			pua_dbf.free_result(pua_db, res);
+		return -1;
+	}
+	if(res && RES_ROW_N(res)) {
+		desired = VAL_INT(ROW_VALUES(RES_ROWS(res)));
+		/* The row may already include a later dispatched request. */
+		if(dialog->cseq < VAL_INT(ROW_VALUES(RES_ROWS(res)) + 1))
+			dialog->cseq = VAL_INT(ROW_VALUES(RES_ROWS(res)) + 1);
+		state = desired && desired <= (int)time(NULL) ? 2 : 1;
+	}
+	if(res)
+		pua_dbf.free_result(pua_db, res);
+	return state;
 }
