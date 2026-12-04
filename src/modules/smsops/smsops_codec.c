@@ -1,7 +1,8 @@
 /*
  * Short message coding helpers: data coding scheme (3GPP TS 23.038
  * section 4), GSM 7 bit default alphabet and its extension table
- * (section 6.2.1), UCS2/UTF-16 and septet packing (section 6.1.2.1).
+ * (section 6.2.1), national language shift tables (section 6.2.1.2 and
+ * annex A), UCS2/UTF-16 and septet packing (section 6.1.2.1).
  *
  * Written by Abdul Karim Barbour <a(dot)barbour(at)telekom(punkt)de>
  *
@@ -32,7 +33,7 @@
 static const unsigned short gsm7_default[128] = {0x0040, 0x00A3, 0x0024, 0x00A5,
 		0x00E8, 0x00E9, 0x00F9, 0x00EC, 0x00F2, 0x00C7, 0x000A, 0x00D8, 0x00F8,
 		0x000D, 0x00C5, 0x00E5, 0x0394, 0x005F, 0x03A6, 0x0393, 0x039B, 0x03A9,
-		0x03A0, 0x03A8, 0x03A3, 0x0398, 0x039E, 0x00A0, 0x00C6, 0x00E6, 0x00DF,
+		0x03A0, 0x03A8, 0x03A3, 0x0398, 0x039E, 0x0000, 0x00C6, 0x00E6, 0x00DF,
 		0x00C9, 0x0020, 0x0021, 0x0022, 0x0023, 0x00A4, 0x0025, 0x0026, 0x0027,
 		0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F, 0x0030,
 		0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037, 0x0038, 0x0039,
@@ -191,32 +192,50 @@ static int utf8_get(const char *in, int len, unsigned int *code)
 	return n;
 }
 
-int sms_gsm7_to_utf8(
-		const unsigned char *septets, int nseptets, char *out, int outsize)
+/* code point of the default alphabet extension table, 0 when it has none */
+static unsigned int gsm7_extension_code(unsigned char septet)
 {
-	int i, j, n, len = 0;
+	int j;
+
+	for(j = 0; j < GSM7_EXTENSION_SIZE; j++) {
+		if(gsm7_extension[j].septet == septet)
+			return gsm7_extension[j].code;
+	}
+	return 0;
+}
+
+int sms_gsm7_to_utf8_lang(const unsigned char *septets, int nseptets,
+		int locking, int single, char *out, int outsize)
+{
+	const unsigned short *base = sms_lang_locking_table(locking);
+	const unsigned short *shift = sms_lang_single_table(single);
+	int i, n, len = 0;
 	unsigned int code;
 
+	if(base == 0)
+		base = gsm7_default;
 	for(i = 0; i < nseptets; i++) {
 		unsigned char c = septets[i] & 0x7F;
 		if(c == GSM7_ESCAPE) {
 			if(i + 1 >= nseptets)
 				break; /* escape as last septet: nothing to show */
 			c = septets[++i] & 0x7F;
-			/* a code the extension table does not have is shown as the
-			 * character of the default table (TS 23.038 6.2.1.1) */
-			code = gsm7_default[c];
-			for(j = 0; j < GSM7_EXTENSION_SIZE; j++) {
-				if(gsm7_extension[j].septet == c) {
-					code = gsm7_extension[j].code;
-					break;
-				}
-			}
-			if(c == GSM7_ESCAPE)
+			if(c == GSM7_ESCAPE) {
+				/* reserved for another extension table: a space */
 				code = 0x20;
+			} else {
+				code = shift ? shift[c] : gsm7_extension_code(c);
+				/* a code the table does not have is shown as the
+				 * character of the default table or of the locking shift
+				 * table in use (TS 23.038 6.2.1.1) */
+				if(code == 0)
+					code = base[c];
+			}
 		} else {
-			code = gsm7_default[c];
+			code = base[c];
 		}
+		if(code == 0)
+			code = 0x20; /* position without a character */
 		n = utf8_put(code, out + len, outsize - len);
 		if(n == 0)
 			return -1;
@@ -225,18 +244,31 @@ int sms_gsm7_to_utf8(
 	return len;
 }
 
-int sms_utf8_to_gsm7(const char *in, int inlen, unsigned char *out, int outsize)
+int sms_gsm7_to_utf8(
+		const unsigned char *septets, int nseptets, char *out, int outsize)
 {
+	return sms_gsm7_to_utf8_lang(septets, nseptets, 0, 0, out, outsize);
+}
+
+int sms_utf8_to_gsm7_lang(const char *in, int inlen, int locking, int single,
+		unsigned char *out, int outsize)
+{
+	const unsigned short *base = sms_lang_locking_table(locking);
+	const unsigned short *shift = sms_lang_single_table(single);
 	int i = 0, j, n, len = 0;
 	unsigned int code;
 
+	if(base == 0)
+		base = gsm7_default;
 	while(i < inlen) {
 		n = utf8_get(in + i, inlen - i, &code);
 		if(n == 0)
 			return -3;
 		i += n;
+		if(code == 0 || code > 0xFFFF)
+			return -2;
 		for(j = 0; j < 128; j++) {
-			if(j != GSM7_ESCAPE && gsm7_default[j] == code)
+			if(j != GSM7_ESCAPE && base[j] == code)
 				break;
 		}
 		if(j < 128) {
@@ -245,18 +277,30 @@ int sms_utf8_to_gsm7(const char *in, int inlen, unsigned char *out, int outsize)
 			out[len++] = (unsigned char)j;
 			continue;
 		}
-		for(j = 0; j < GSM7_EXTENSION_SIZE; j++) {
-			if(gsm7_extension[j].code == code)
-				break;
+		if(shift) {
+			for(j = 0; j < 128; j++) {
+				if(shift[j] == code)
+					break;
+			}
+		} else {
+			for(j = 0; j < 128; j++) {
+				if(gsm7_extension_code((unsigned char)j) == code)
+					break;
+			}
 		}
-		if(j == GSM7_EXTENSION_SIZE)
+		if(j == 128)
 			return -2;
 		if(len + 2 > outsize)
 			return -1;
 		out[len++] = GSM7_ESCAPE;
-		out[len++] = gsm7_extension[j].septet;
+		out[len++] = (unsigned char)j;
 	}
 	return len;
+}
+
+int sms_utf8_to_gsm7(const char *in, int inlen, unsigned char *out, int outsize)
+{
+	return sms_utf8_to_gsm7_lang(in, inlen, 0, 0, out, outsize);
 }
 
 int sms_ucs2_to_utf8(const unsigned char *in, int inlen, char *out, int outsize)
