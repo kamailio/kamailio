@@ -1375,6 +1375,7 @@ static enum rps t_should_relay_response(struct cell *Trans, int new_code,
 	int picked_code;
 	int new_branch;
 	int inv_through;
+	int late_2xx;
 	int extra_flags;
 	int i;
 	int replies_dropped;
@@ -1411,9 +1412,24 @@ static enum rps t_should_relay_response(struct cell *Trans, int new_code,
 		}
 	}
 
+	/* an INVITE 2xx on a branch that the local fr timer ended with a faked
+	 * 408 is the callee answering while the CANCEL was in flight. No final
+	 * reply has been sent upstream yet (checked above), so it must be
+	 * forwarded (RFC 3261 16.7 step 5): on timer C a proxy whose branch had a
+	 * provisional reply only cancels it (RFC 3261 16.8). Dropping it here
+	 * leaves the 2xx neither relayed nor acknowledged, and the callee on a
+	 * dead call until the UAS gives up */
+	late_2xx = inv_through && (Trans->uac[branch].request.flags & F_RB_TIMEOUT)
+			   && Trans->uac[branch].last_received == _tm_reply_408_code;
+	if(late_2xx) {
+		LM_INFO("forwarding %d received after local timeout on branch %d\n",
+				new_code, branch);
+	}
+
 	/* if final response received at this branch, allow only INVITE 2xx */
 	if(Trans->uac[branch].last_received >= 200
-			&& !(inv_through && Trans->uac[branch].last_received < 300)) {
+			&& !(inv_through && Trans->uac[branch].last_received < 300)
+			&& !late_2xx) {
 		/* don't report on retransmissions */
 		if(Trans->uac[branch].last_received == new_code) {
 			LM_DBG("final reply retransmission\n");
