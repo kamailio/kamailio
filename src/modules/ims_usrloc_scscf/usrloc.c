@@ -65,6 +65,9 @@ extern unsigned int ims_uls_init_flag;
  * \param api usrloc API
  * \return 0 on success, -1 on failure
  */
+/* contact_dlg_handlers.c */
+extern void set_gruu_match(ul_gruu_match_f f);
+
 int bind_usrloc(usrloc_api_t *api)
 {
 	if(!api) {
@@ -126,6 +129,7 @@ int bind_usrloc(usrloc_api_t *api)
 	api->register_ulcb = register_ulcb;
 	api->cx_replace_profile = cx_replace_profile;
 	api->cx_deregister = cx_deregister;
+	api->set_gruu_match = set_gruu_match;
 
 	//api->update_user_profile = update_user_profile;
 	api->nat_flag = nat_bflag;
