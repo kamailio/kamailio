@@ -187,9 +187,13 @@ int spi_ports_apart(
 
 // avoid_a/avoid_b: ports to keep the pair's ports off, as client and as
 // server port alike (0 for none), see pick_ports()
+// ue_spi_c/ue_spi_s: the SPIs of the UE, which the pair must not carry
 uint32_t acquire_spi(uint32_t *spi_cid, uint32_t *spi_sid, uint16_t *cport,
-		uint16_t *sport, uint16_t avoid_a, uint16_t avoid_b)
+		uint16_t *sport, uint16_t avoid_a, uint16_t avoid_b, uint32_t ue_spi_c,
+		uint32_t ue_spi_s)
 {
+	spi_node_t *n;
+
 	if(!spi_data) {
 		LM_ERR("spi_data is NULL\n");
 		return 0;
@@ -197,23 +201,29 @@ uint32_t acquire_spi(uint32_t *spi_cid, uint32_t *spi_sid, uint16_t *cport,
 
 	lock_get(&spi_data->spis_lock);
 
-	if(!spi_data->free_spi.head) {
-		LM_ERR("spi_data:%p spi_data->free_spi.head %p\n", spi_data,
-				spi_data->free_spi.head);
+	for(n = spi_data->free_spi.head; n; n = n->next) {
+		if(n->spi_cid != ue_spi_c && n->spi_cid != ue_spi_s
+				&& n->spi_sid != ue_spi_c && n->spi_sid != ue_spi_s) {
+			break;
+		}
+	}
+	if(!n) {
+		LM_ERR("spi_data:%p no free SPI pair for UE SPIs %u/%u\n", spi_data,
+				ue_spi_c, ue_spi_s);
 		lock_release(&spi_data->spis_lock);
 		return 0;
 	}
 
-	*spi_cid = spi_data->free_spi.head->spi_cid;
-	*spi_sid = spi_data->free_spi.head->spi_sid;
+	*spi_cid = n->spi_cid;
+	*spi_sid = n->spi_sid;
 	// too few ports to keep off avoid_a/avoid_b (see spi_ports_apart()), or
 	// to keep the two apart: the ports the pair came with
 	if(!pick_ports(cport, sport, avoid_a, avoid_b)
 			&& !pick_ports(cport, sport, 0, 0)) {
-		*sport = spi_data->free_spi.head->sport;
-		*cport = spi_data->free_spi.head->cport;
+		*sport = n->sport;
+		*cport = n->cport;
 	}
-	spi_remove_head(&spi_data->free_spi);
+	spi_remove(&spi_data->free_spi, *spi_cid, *spi_sid);
 	spi_add(&spi_data->used_spis[*spi_cid % MAX_HASH_SPI], *spi_cid, *spi_sid,
 			*cport, *sport);
 	lock_release(&spi_data->spis_lock);
