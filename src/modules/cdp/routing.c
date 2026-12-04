@@ -41,9 +41,12 @@
 #include "peermanager.h"
 #include "diameter_api.h"
 #include "math.h"
+#include "../../core/ut.h"
 
 #define LB_MAX_PEERS \
 	20 /**< maximum peers that can be loadbalanced accross i.e. same metric */
+#define STICKY_PEER_RETRIES \
+	2 /**< times to route again for a sticky peer stored meanwhile */
 
 extern dp_config *config; /**< Configuration for this diameter peer 	*/
 int gcount = 0;
@@ -72,11 +75,14 @@ int peer_handles_application(peer *p, int app_id, int vendor_id)
 
 /**
  * Get the first peer that is connected from the list of routing entries.
+ * @param sticky - FQDN of the sticky peer of the session, empty if none
  * @param r - the list of routing entries to look into
+ * @param chosen - set to the peer picked from the routing entries, for the
+ * caller to make it the sticky peer of the session
  * @returns - the peer or null if none connected
  */
-peer *get_first_connected_route(
-		cdp_session_t *cdp_session, routing_entry *r, int app_id, int vendor_id)
+static peer *get_first_connected_route(
+		str *sticky, routing_entry *r, int app_id, int vendor_id, peer **chosen)
 {
 	peer *peers[LB_MAX_PEERS];
 	int peer_count = 0;
@@ -87,27 +93,18 @@ peer *get_first_connected_route(
 	time_t least_recent_time;
 	struct timespec time_spec;
 
-	if(cdp_session) {
+	if(sticky->len > 0) {
 		/*try and find an already used peer for this session - sticky*/
-		if((cdp_session->sticky_peer_fqdn.len > 0)
-				&& cdp_session->sticky_peer_fqdn.s) {
-			//we have an old sticky peer. let's make sure it's up and connected before we use it.
-			AAASessionsUnlock(
-					cdp_session
-							->hash); /*V1.1 - Don't attempt to hold two locks at same time */
-			p = get_peer_by_fqdn(&cdp_session->sticky_peer_fqdn);
-			AAASessionsLock(
-					cdp_session
-							->hash); /*V1.1 - As we were...no call seems to pass cdp_session unlocked */
-			if(p && !p->disabled && (p->state == I_Open || p->state == R_Open)
-					&& (peer_handles_application(p, app_id, vendor_id)
-							|| peer_handles_application(p, RELAY_APP_ID, 0))) {
-				p->last_selected = time(NULL);
-				LM_DBG("Found a sticky peer [%.*s] for this session - "
-					   "re-using\n",
-						p->fqdn.len, p->fqdn.s);
-				return p;
-			}
+		//we have an old sticky peer. let's make sure it's up and connected before we use it.
+		p = get_peer_by_fqdn(sticky);
+		if(p && !p->disabled && (p->state == I_Open || p->state == R_Open)
+				&& (peer_handles_application(p, app_id, vendor_id)
+						|| peer_handles_application(p, RELAY_APP_ID, 0))) {
+			p->last_selected = time(NULL);
+			LM_DBG("Found a sticky peer [%.*s] for this session - "
+				   "re-using\n",
+					p->fqdn.len, p->fqdn.s);
+			return p;
 		}
 	}
 
@@ -165,26 +162,66 @@ peer *get_first_connected_route(
 							   / 1.0e3); // Convert nanoseconds to microseconds
 	LM_DBG("chosen peer [%.*s]\n", p->fqdn.len, p->fqdn.s);
 
-	if(cdp_session) {
-		if(cdp_session->sticky_peer_fqdn_buflen <= p->fqdn.len) {
-			LM_DBG("not enough storage for sticky peer - allocating more\n");
-			if(cdp_session->sticky_peer_fqdn.s)
-				shm_free(cdp_session->sticky_peer_fqdn.s);
-
-			cdp_session->sticky_peer_fqdn.s =
-					(char *)shm_malloc(p->fqdn.len + 1);
-			if(!cdp_session->sticky_peer_fqdn.s) {
-				LM_ERR("no more shm memory\n");
-				return 0;
-			}
-			cdp_session->sticky_peer_fqdn_buflen = p->fqdn.len + 1;
-			memset(cdp_session->sticky_peer_fqdn.s, 0, p->fqdn.len + 1);
-		}
-		cdp_session->sticky_peer_fqdn.len = p->fqdn.len;
-		memcpy(cdp_session->sticky_peer_fqdn.s, p->fqdn.s, p->fqdn.len);
-	}
-
+	*chosen = p;
 	return p;
+}
+
+/**
+ * Make a peer the sticky peer of a session.
+ * @param cdp_session - the session, locked
+ * @param p - the peer
+ */
+static void set_sticky_peer(cdp_session_t *cdp_session, peer *p)
+{
+	if(cdp_session->sticky_peer_fqdn_buflen <= p->fqdn.len) {
+		LM_DBG("not enough storage for sticky peer - allocating more\n");
+		if(cdp_session->sticky_peer_fqdn.s)
+			shm_free(cdp_session->sticky_peer_fqdn.s);
+
+		cdp_session->sticky_peer_fqdn.s = (char *)shm_malloc(p->fqdn.len + 1);
+		if(!cdp_session->sticky_peer_fqdn.s) {
+			LM_ERR("no more shm memory\n");
+			cdp_session->sticky_peer_fqdn.len = 0;
+			cdp_session->sticky_peer_fqdn_buflen = 0;
+			return;
+		}
+		cdp_session->sticky_peer_fqdn_buflen = p->fqdn.len + 1;
+		memset(cdp_session->sticky_peer_fqdn.s, 0, p->fqdn.len + 1);
+	}
+	cdp_session->sticky_peer_fqdn.len = p->fqdn.len;
+	memcpy(cdp_session->sticky_peer_fqdn.s, p->fqdn.s, p->fqdn.len);
+}
+
+/**
+ * Copy the sticky peer of a session, replacing a previous copy.
+ * @param cdp_session - the session, locked
+ * @param sticky - set to a pkg copy of the FQDN, empty if none
+ */
+static void copy_sticky_peer(cdp_session_t *cdp_session, str *sticky)
+{
+	if(sticky->s)
+		pkg_free(sticky->s);
+	sticky->s = 0;
+	sticky->len = 0;
+	if(cdp_session->sticky_peer_fqdn.len > 0 && cdp_session->sticky_peer_fqdn.s
+			&& pkg_str_dup(sticky, &cdp_session->sticky_peer_fqdn) < 0) {
+		sticky->s = 0;
+		sticky->len = 0;
+	}
+}
+
+/**
+ * Tell whether a session's sticky peer is still the one copied.
+ * @param cdp_session - the session, locked
+ * @param sticky - the copy, empty if none
+ */
+static int is_sticky_peer(cdp_session_t *cdp_session, str *sticky)
+{
+	str *s = &cdp_session->sticky_peer_fqdn;
+
+	if(!s->s || s->len <= 0)
+		return sticky->len == 0;
+	return sticky->len == s->len && memcmp(sticky->s, s->s, s->len) == 0;
 }
 
 
@@ -193,8 +230,8 @@ peer *get_first_connected_route(
  * This allows the main routing to try multiple times, e.g. in case it finds
  * multiple app_id/vendor_id combinations in the message.
  */
-peer *get_routing_peer_by_app_id(cdp_session_t *cdp_session,
-		str destination_realm, int app_id, int vendor_id)
+static peer *get_routing_peer_by_app_id(str *sticky, str destination_realm,
+		int app_id, int vendor_id, peer **chosen)
 {
 	peer *p = 0;
 	routing_realm *rr = 0;
@@ -215,7 +252,7 @@ peer *get_routing_peer_by_app_id(cdp_session_t *cdp_session,
 				break;
 		if(rr) {
 			p = get_first_connected_route(
-					cdp_session, rr->routes, app_id, vendor_id);
+					sticky, rr->routes, app_id, vendor_id, chosen);
 			if(p)
 				return p;
 			else
@@ -229,7 +266,7 @@ peer *get_routing_peer_by_app_id(cdp_session_t *cdp_session,
 	// 2. Try the DefaultRoute table
 	LM_DBG("no routing peer found, trying default route\n");
 	p = get_first_connected_route(
-			cdp_session, config->r_table->routes, app_id, vendor_id);
+			sticky, config->r_table->routes, app_id, vendor_id, chosen);
 	if(!p) {
 		LM_WARN("No connected DefaultRoute peer "
 				"found for app_id %d and vendor_id %d.\n",
@@ -244,10 +281,13 @@ peer *get_routing_peer_by_app_id(cdp_session_t *cdp_session,
  * be in the routing table at all).
  * - Then we look for a connected peer in the specific realm for the Destination-Realm AVP
  * - Then we look for the first connected peer in the default routes
+ * @param sticky - FQDN of the sticky peer of the session, empty if none
  * @param m - the Diameter message to find the destination peer for
+ * @param chosen - set to the peer picked from the routing table, for the
+ * caller to make it the sticky peer of the session
  * @returns - the connected peer or null if none connected found
  */
-peer *get_routing_peer(cdp_session_t *cdp_session, AAAMessage *m)
+static peer *find_routing_peer(str *sticky, AAAMessage *m, peer **chosen)
 {
 	str destination_realm = {0, 0}, destination_host = {0, 0};
 	AAA_AVP *avp, *avp_vendor, *avp2;
@@ -276,12 +316,14 @@ peer *get_routing_peer(cdp_session_t *cdp_session, AAAMessage *m)
 		return 0;
 	}
 
-	LM_DBG("getting diameter routing peer for realm: [%.*s]\n",
-			m->dest_realm->data.len, m->dest_realm->data.s);
 	avp = AAAFindMatchingAVP(
 			m, 0, AVP_Destination_Realm, 0, AAA_FORWARD_SEARCH);
 	if(avp)
 		destination_realm = avp->data;
+	/* a request may have no Destination-Realm, e.g. an ASR from a server
+	 * session that does not know the client's realm */
+	LM_DBG("getting diameter routing peer for realm: [%.*s]\n",
+			destination_realm.len, ZSW(destination_realm.s));
 
 	// 2. Try using the Vendor-Specific-Application-Id
 	app_id = m->applicationId;
@@ -300,7 +342,7 @@ peer *get_routing_peer(cdp_session_t *cdp_session, AAAMessage *m)
 		if(avp2 && avp2->data.len >= 4) {
 			app_id = get_4bytes(avp2->data.s);
 			p = get_routing_peer_by_app_id(
-					cdp_session, destination_realm, app_id, vendor_id);
+					sticky, destination_realm, app_id, vendor_id, chosen);
 			if(p) {
 				AAAFreeAVPList(&group);
 				return p;
@@ -312,7 +354,7 @@ peer *get_routing_peer(cdp_session_t *cdp_session, AAAMessage *m)
 		if(avp2 && avp2->data.len >= 4) {
 			app_id = get_4bytes(avp2->data.s);
 			p = get_routing_peer_by_app_id(
-					cdp_session, destination_realm, app_id, vendor_id);
+					sticky, destination_realm, app_id, vendor_id, chosen);
 			if(p) {
 				AAAFreeAVPList(&group);
 				return p;
@@ -332,7 +374,7 @@ peer *get_routing_peer(cdp_session_t *cdp_session, AAAMessage *m)
 	if(avp && avp->data.len >= 4) {
 		app_id = get_4bytes(avp->data.s);
 		p = get_routing_peer_by_app_id(
-				cdp_session, destination_realm, app_id, vendor_id);
+				sticky, destination_realm, app_id, vendor_id, chosen);
 		if(p)
 			return p;
 	}
@@ -342,7 +384,7 @@ peer *get_routing_peer(cdp_session_t *cdp_session, AAAMessage *m)
 	if(avp && avp->data.len >= 4) {
 		app_id = get_4bytes(avp->data.s);
 		p = get_routing_peer_by_app_id(
-				cdp_session, destination_realm, app_id, vendor_id);
+				sticky, destination_realm, app_id, vendor_id, chosen);
 		if(p)
 			return p;
 	}
@@ -350,4 +392,59 @@ peer *get_routing_peer(cdp_session_t *cdp_session, AAAMessage *m)
 	// Give up
 
 	return 0;
+}
+
+/**
+ * Get the peer to send a request to, see find_routing_peer().
+ * The session of the request's Session-Id, if any, gives the sticky peer
+ * and keeps the one chosen. Call it with no session locked.
+ * @param m - the Diameter message to find the destination peer for
+ * @returns - the connected peer or null if none connected found
+ */
+peer *get_routing_peer(AAAMessage *m)
+{
+	str sticky = {0, 0};
+	cdp_session_t *cdp_session = 0;
+	peer *p, *chosen;
+	int retries = 0;
+
+	/* get_peer_by_fqdn() takes peer_list_lock, which check_application()
+	 * and peer_timer() take before a peer's lock, while sm_process() takes
+	 * a peer's lock before a session's (Snd_Message()): routing under the
+	 * session lock closes that cycle, and every SIP worker of a busy CSCF
+	 * ends up waiting in it. Routing needs the session only for its sticky
+	 * peer, so copy that and route with the session unlocked. */
+	if(m->sessionId)
+		cdp_session = cdp_get_session(m->sessionId->data);
+	if(cdp_session) {
+		copy_sticky_peer(cdp_session, &sticky);
+		AAASessionsUnlock(cdp_session->hash);
+	}
+
+	while(1) {
+		chosen = 0;
+		p = find_routing_peer(&sticky, m, &chosen);
+		/* the session may have been dropped meanwhile: look it up again */
+		cdp_session = 0;
+		if(chosen && m->sessionId)
+			cdp_session = cdp_get_session(m->sessionId->data);
+		if(!cdp_session)
+			break;
+		/* another request of the session may have stored a sticky peer
+		 * while this one was routed: route again to use it, so that the
+		 * session sticks to one peer */
+		if(!is_sticky_peer(cdp_session, &sticky)
+				&& retries++ < STICKY_PEER_RETRIES) {
+			copy_sticky_peer(cdp_session, &sticky);
+			AAASessionsUnlock(cdp_session->hash);
+			continue;
+		}
+		set_sticky_peer(cdp_session, chosen);
+		AAASessionsUnlock(cdp_session->hash);
+		break;
+	}
+
+	if(sticky.s)
+		pkg_free(sticky.s);
+	return p;
 }

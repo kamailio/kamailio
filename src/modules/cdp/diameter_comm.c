@@ -134,14 +134,9 @@ int AAAAddResponseHandler(AAAResponseHandler_f *f, void *param)
 AAAReturnCode AAASendMessage(AAAMessage *message,
 		AAATransactionCallback_f *callback_f, void *callback_param)
 {
-	cdp_session_t *cdp_session;
 	peer *p;
-	cdp_session = cdp_get_session(message->sessionId->data);
 
-	p = get_routing_peer(cdp_session, message);
-	if(cdp_session) {
-		AAASessionsUnlock(cdp_session->hash);
-	}
+	p = get_routing_peer(message);
 	if(!p) {
 		LM_ERR("Can't find a suitable connected peer in the routing table.\n");
 		goto error;
@@ -250,14 +245,9 @@ AAAMessage *AAASendRecvMessage(AAAMessage *message)
 	AAAMessage *ans;
 	struct timeval start, stop;
 	long elapsed_usecs = 0, elapsed_millis = 0;
-	cdp_session_t *cdp_session;
 
 	gettimeofday(&start, NULL);
-	cdp_session = cdp_get_session(message->sessionId->data);
-	p = get_routing_peer(cdp_session, message);
-	if(cdp_session) {
-		AAASessionsUnlock(cdp_session->hash);
-	}
+	p = get_routing_peer(message);
 	if(!p) {
 		LM_ERR("Can't find a suitable connected peer in the routing table.\n");
 		goto error;

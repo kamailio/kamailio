@@ -460,53 +460,67 @@ void cdp_sessions_log()
 	}
 }
 
+/**
+ * Tell whether a session is in a hash table row.
+ * @param hash - the row, locked
+ * @param s - the session
+ */
+static int session_in_row(int hash, cdp_session_t *s)
+{
+	cdp_session_t *x;
+
+	for(x = sessions[hash].head; x; x = x->next)
+		if(x == s)
+			return 1;
+	return 0;
+}
+
 int cdp_sessions_timer(time_t now, void *ptr)
 {
-	int hash;
+	int hash, unlocked;
 	cdp_session_t *x, *n;
 	for(hash = 0; hash < sessions_hash_size; hash++) {
 		AAASessionsLock(hash);
 		for(x = sessions[hash].head; x; x = n) {
 			n = x->next;
+			/* every state machine call unlocks the row; the branches that
+			 * call none clear this */
+			unlocked = 1;
 			switch(x->type) {
 				case ACCT_CC_CLIENT:
-					if(x->u.cc_acc.type == ACC_CC_TYPE_SESSION) {
-						//check for old, stale sessions, we need to do something more elegant
-						//here to ensure that if a CCR start record is sent and the client never sends anything
-						//else that we catch it and clean up the session from within CDP, calling all callbacks, etc
-						if((time(0) > (x->u.cc_acc.discon_time
-									   + GRACE_DISCON_TIMEOUT))
-								&& (x->u.cc_acc.state == ACC_CC_ST_DISCON)) {
-							cc_acc_client_stateful_sm_process(
-									x, ACC_CC_EV_SESSION_STALE, 0);
-						}
-						//check reservation timers - again here we are assuming CC-Time applications
-						time_t last_res_timestamp =
-								x->u.cc_acc.last_reservation_request_time;
-						int res_valid_for =
-								x->u.cc_acc.reserved_units_validity_time;
-						int last_reservation = x->u.cc_acc.reserved_units;
-						int buffer_time =
-								15; //15 seconds - TODO: add as config parameter
-						//we should check for reservation expiring if the state is open
-						if(x->u.cc_acc.state == ACC_CC_ST_OPEN) {
-							if(last_res_timestamp && res_valid_for) {
-								//we have obv already started reservations
-								if((last_res_timestamp + res_valid_for)
-										< (time(0) + last_reservation
-												+ buffer_time)) {
-									LM_DBG("reservation about to expire, "
-										   "sending callback\n");
-									cc_acc_client_stateful_sm_process(
-											x, ACC_CC_EV_RSVN_WARNING, 0);
-								}
-							}
-						}
-						/* TODO: if reservation has expired we need to tear down the session. Ideally
-						 * the client application (module) should do this but for completeness we should
-						 * put a failsafe here too.
-						 */
+					//check for old, stale sessions, we need to do something more elegant
+					//here to ensure that if a CCR start record is sent and the client never sends anything
+					//else that we catch it and clean up the session from within CDP, calling all callbacks, etc
+					//then check reservation timers - again here we are assuming CC-Time applications
+					//we should check for reservation expiring if the state is open,
+					//15 seconds before it does - TODO: add as config parameter
+					if(x->u.cc_acc.type == ACC_CC_TYPE_SESSION
+							&& x->u.cc_acc.state == ACC_CC_ST_DISCON
+							&& time(0) > x->u.cc_acc.discon_time
+												 + GRACE_DISCON_TIMEOUT) {
+						cc_acc_client_stateful_sm_process(
+								x, ACC_CC_EV_SESSION_STALE, 0);
+					} else if(
+							x->u.cc_acc.type == ACC_CC_TYPE_SESSION
+							&& x->u.cc_acc.state == ACC_CC_ST_OPEN
+							&& x->u.cc_acc.last_reservation_request_time
+							&& x->u.cc_acc.reserved_units_validity_time
+							&& x->u.cc_acc.last_reservation_request_time
+											   + x->u.cc_acc
+														 .reserved_units_validity_time
+									   < time(0) + x->u.cc_acc.reserved_units
+												 + 15) {
+						LM_DBG("reservation about to expire, sending "
+							   "callback\n");
+						cc_acc_client_stateful_sm_process(
+								x, ACC_CC_EV_RSVN_WARNING, 0);
+					} else {
+						unlocked = 0;
 					}
+					/* TODO: if reservation has expired we need to tear down the session. Ideally
+					 * the client application (module) should do this but for completeness we should
+					 * put a failsafe here too.
+					 */
 					break;
 				case AUTH_CLIENT_STATEFULL:
 					if(x->u.auth.timeout >= 0 && x->u.auth.timeout <= now) {
@@ -527,6 +541,8 @@ int cdp_sessions_timer(time_t now, void *ptr)
 						LM_CRIT("lifetime+grace TIMEOUT\n");
 						auth_client_statefull_sm_process(
 								x, AUTH_EV_SESSION_LIFETIME_TIMEOUT, 0);
+					} else {
+						unlocked = 0;
 					}
 					break;
 				case AUTH_SERVER_STATEFULL:
@@ -548,9 +564,20 @@ int cdp_sessions_timer(time_t now, void *ptr)
 						LM_CRIT("lifetime+grace TIMEOUT\n");
 						auth_server_statefull_sm_process(
 								x, AUTH_EV_SESSION_LIFETIME_TIMEOUT, 0);
+					} else {
+						unlocked = 0;
 					}
 					break;
 				default:
+					unlocked = 0;
+					break;
+			}
+			/* the state machines unlock the row, and x may be gone and the
+			 * row changed meanwhile: go on only if n is still in it, else
+			 * leave the rest of the row to the next run */
+			if(unlocked) {
+				AAASessionsLock(hash);
+				if(n && !session_in_row(hash, n))
 					break;
 			}
 		}
@@ -901,6 +928,8 @@ void cdp_session_cleanup(cdp_session_t *s, AAAMessage *msg)
 			break;
 		case AUTH_CLIENT_STATEFULL:
 		case AUTH_CLIENT_STATELESS:
+		case AUTH_SERVER_STATEFULL:
+		case AUTH_SERVER_STATELESS:
 			if(s->cb) {
 				cb = s->cb;
 				(cb)(AUTH_EV_SERVICE_TERMINATED, s);
@@ -908,8 +937,10 @@ void cdp_session_cleanup(cdp_session_t *s, AAAMessage *msg)
 			AAADropAuthSession(s);
 			break;
 		default:
+			/* the callers expect the row unlocked, as the drops above do */
 			LM_WARN("asked to cleanup unknown/unhandled session type [%d]\n",
 					s->type);
+			AAASessionsUnlock(s->hash);
 			break;
 	}
 }
