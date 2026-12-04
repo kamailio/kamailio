@@ -124,10 +124,10 @@ int lh_async_send(struct group_key *key, async_param_value_t *values, int size)
 	return -1;
 }
 
-/* format unix time in milliseconds as RFC3339 with ms precision (UTC) */
-static int lh_time_rfc3339(uint64_t ms, char *buf, size_t len)
+/* format unix time in nanoseconds as RFC3339 with ns precision (UTC) */
+static int lh_time_rfc3339(uint64_t ns, char *buf, size_t len)
 {
-	time_t sec = (time_t)(ms / 1000);
+	time_t sec = (time_t)(ns / 1000000000ULL);
 	struct tm tm_;
 	size_t n;
 
@@ -136,7 +136,8 @@ static int lh_time_rfc3339(uint64_t ms, char *buf, size_t len)
 	n = strftime(buf, len, "%Y-%m-%dT%H:%M:%S", &tm_);
 	if(!n)
 		return -1;
-	n += snprintf(buf + n, len - n, ".%03uZ", (unsigned int)(ms % 1000));
+	n += snprintf(
+			buf + n, len - n, ".%09uZ", (unsigned int)(ns % 1000000000ULL));
 	return (int)n;
 }
 
