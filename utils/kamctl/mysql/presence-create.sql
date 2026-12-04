@@ -10,14 +10,16 @@ CREATE TABLE `presentity` (
     `sender` VARCHAR(255) NOT NULL,
     `priority` INT(11) DEFAULT 0 NOT NULL,
     `ruid` VARCHAR(64),
+    `dialog_id` VARCHAR(255) DEFAULT '' NOT NULL,
     CONSTRAINT presentity_idx UNIQUE (`username`, `domain`, `event`, `etag`),
     CONSTRAINT ruid_idx UNIQUE (`ruid`)
 );
 
 CREATE INDEX presentity_expires ON presentity (`expires`);
+CREATE INDEX dialog_id_idx ON presentity (`username`, `domain`, `event`, `dialog_id`);
 CREATE INDEX account_idx ON presentity (`username`, `domain`, `event`);
 
-INSERT INTO version (table_name, table_version) values ('presentity','5');
+INSERT INTO version (table_name, table_version) values ('presentity','6');
 
 CREATE TABLE `active_watchers` (
     `id` INT(10) UNSIGNED AUTO_INCREMENT PRIMARY KEY NOT NULL,
