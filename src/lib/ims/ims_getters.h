@@ -121,7 +121,8 @@ contact_body_t *cscf_parse_contacts(struct sip_msg *msg);
  * If none found there takes the SIP URI in To without the "sip:" prefix
  * \todo - remove the fallback case to the To header
  * @param msg - the SIP message
- * @param realm - the realm to match in an Authorization header
+ * @param realm - the realm to match in an Authorization header; without
+ * credentials of this realm the only Authorization header is taken
  * @returns the str containing the private id, no mem dup
  */
 str cscf_get_private_identity(struct sip_msg *msg, str realm);
