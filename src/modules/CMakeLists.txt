@@ -61,77 +61,80 @@ set(EXCLUDE_MODULES
 
 include(${CMAKE_SOURCE_DIR}/cmake/modules-docs.cmake)
 
-# Function to add modules from a list
-function(add_module_group group_name group_modules)
-  # message(STATUS "Adding modules for group: ${group_name}")
-  # message(STATUS "Modules: ${group_modules}")
-
+# Select modules without configuring their build targets.
+function(select_module_group group_name group_modules)
   foreach(module_name IN LISTS group_modules)
-    # Check if the module has already been added
     get_property(ALREADY_ADDED GLOBAL PROPERTY ADDED_MODULES_LIST)
     if("${module_name}" IN_LIST ALREADY_ADDED)
       message(STATUS "Module ${module_name} has already been added. Skipping...")
-    elseif("${module_name}" IN_LIST EXCLUDED_MODULES_LIST)
-      message(STATUS "Module ${module_name} is excluded. Skipping...")
-      list(REMOVE_ITEM ADDED_MODULES_LIST ${module_name})
-    else()
-      # Construct the path to the module
-      set(module_path "${MODULES_DIR}/${module_name}")
-      # message(STATUS "Adding module: ${MODULE_NAME} (${MODULE_PATH})")
-
-      # Check if the directory exists before adding
-      if(IS_DIRECTORY ${module_path} AND EXISTS ${module_path}/CMakeLists.txt)
-        add_subdirectory(${module_path})
-        # Remove the 'lib' prefix from the module name
-        set_target_properties(${module_name} PROPERTIES PREFIX "")
-        # Set suffix to .so always
-        set_target_properties(${module_name} PROPERTIES SUFFIX ".so")
-
-        # Add this policy to new so we can use target_link_libraries(... PRIVATE
-        # ...) to link against targets defined in children directories
-        if(POLICY CMP0079)
-          cmake_policy(SET CMP0079 NEW)
-        endif()
-
-        target_link_libraries(${module_name} PRIVATE common_modules)
-        target_compile_definitions(
-          ${module_name} PRIVATE MOD_NAMEID=${module_name} MOD_NAME=\"${module_name}\"
-        )
-
-        target_compile_options(
-          ${module_name}
-          PRIVATE "-ffile-prefix-map=${CMAKE_SOURCE_DIR}/src/modules/${module_name}/="
-        )
-
-        # Set the RPATH of the module to include the installation directory of
-        set_target_properties(
-          ${module_name} PROPERTIES INSTALL_RPATH "${CMAKE_INSTALL_FULL_LIBDIR}/${MAIN_NAME}"
-        )
-
-        # Install the module to the appropriate directory under the installation
-        # prefix
-        install(
-          TARGETS ${module_name}
-          DESTINATION ${CMAKE_INSTALL_LIBDIR}/${MAIN_NAME}/modules
-          COMPONENT ${group_name}
-        )
-        # Add the module to the list of added modules
-        set_property(GLOBAL APPEND PROPERTY ADDED_MODULES_LIST ${module_name})
-        if(NOT EXISTS ${CMAKE_SOURCE_DIR}/src/modules/${module_name}/doc/${module_name}.xml)
-          message(WARNING "No documentation found for module ${module_name}.")
-          return()
-        else()
-          docs_add_module(${group_name} ${module_name})
-          set_property(GLOBAL APPEND PROPERTY ALL_MODULE_DOC_TARGETS ${module_name}_doc)
-        endif()
-
-      else()
-        message(
-          FATAL_ERROR "Module directory ${module_path} does not exist or CMakeLists.txt is missing."
-        )
-      endif()
+      continue()
     endif()
+    if("${module_name}" IN_LIST EXCLUDED_MODULES_LIST)
+      message(STATUS "Module ${module_name} is excluded. Skipping...")
+      continue()
+    endif()
+
+    set(module_path "${MODULES_DIR}/${module_name}")
+    if(NOT IS_DIRECTORY "${module_path}" OR NOT EXISTS "${module_path}/CMakeLists.txt")
+      message(
+        FATAL_ERROR "Module directory ${module_path} does not exist or CMakeLists.txt is missing."
+      )
+    endif()
+
+    set_property(GLOBAL APPEND PROPERTY ADDED_MODULES_LIST "${module_name}")
+    set_property(GLOBAL PROPERTY "MODULE_GROUP_${module_name}" "${group_name}")
   endforeach()
+endfunction()
+
+# Configure build targets for an already selected module. No docs here.
+function(build_selected_module module_name)
+  get_property(group_name GLOBAL PROPERTY "MODULE_GROUP_${module_name}")
+  set(module_path "${MODULES_DIR}/${module_name}")
+
+  add_subdirectory(${module_path})
+  # Remove the 'lib' prefix from the module name
+  set_target_properties(${module_name} PROPERTIES PREFIX "")
+  # Set suffix to .so always
+  set_target_properties(${module_name} PROPERTIES SUFFIX ".so")
+
+  # Add this policy to new so we can use target_link_libraries(... PRIVATE ...)
+  # to link against targets defined in children directories
+  if(POLICY CMP0079)
+    cmake_policy(SET CMP0079 NEW)
+  endif()
+
+  target_link_libraries(${module_name} PRIVATE common_modules)
+  target_compile_definitions(
+    ${module_name} PRIVATE MOD_NAMEID=${module_name} "MOD_NAME=\"${module_name}\""
+  )
+  target_compile_options(
+    ${module_name} PRIVATE "-ffile-prefix-map=${CMAKE_SOURCE_DIR}/src/modules/${module_name}/="
+  )
+
+  # Set the RPATH of the module to include the installation directory
+  set_target_properties(
+    ${module_name} PROPERTIES INSTALL_RPATH "${CMAKE_INSTALL_FULL_LIBDIR}/${MAIN_NAME}"
+  )
+
+  install(
+    TARGETS ${module_name}
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/${MAIN_NAME}/modules
+    COMPONENT ${group_name}
+  )
+endfunction()
+
+# Register docs independently of build targets and dependency checks.
+function(register_module_docs module_name group_name)
+  if(NOT EXISTS "${MODULES_DIR}/${module_name}/doc/${module_name}.xml")
+    message(WARNING "No documentation found for module ${module_name}.")
+    return()
+  endif()
+
+  # Without add_subdirectory() for building the module, this directory is not created
+  # but the text doc command redirects its output into it so create it either way.
+  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${module_name}")
+  docs_add_module("${group_name}" "${module_name}")
+  set_property(GLOBAL APPEND PROPERTY ALL_MODULE_DOC_TARGETS "${module_name}_doc")
 endfunction()
 
 # Define targets before adding the groups and modules, so that we can add
@@ -155,7 +158,7 @@ message(STATUS "Excluded modules (exlcude even if in included modules):
     ${EXCLUDED_MODULES_LIST}"
 )
 
-# Add each group of modules
+# Select modules from all requested groups
 foreach(group IN LISTS FULL_MODULE_GROUP_NAMES)
   get_property(MODULES_IN_GROUP VARIABLE PROPERTY "${group}")
   if(VERBOSE)
@@ -166,25 +169,51 @@ foreach(group IN LISTS FULL_MODULE_GROUP_NAMES)
   # TODO: This feels like a hack since user already provided
   # the group name. Move the check above in these for maybe?
   string(REPLACE "MODULE_GROUP_" "" group_name "${group}")
-  # message(WARNING "Adding module group: ${group_name}")
-  add_module_group("${group_name}" "${MODULES_IN_GROUP}")
+  select_module_group("${group_name}" "${MODULES_IN_GROUP}")
 endforeach()
 
 # Function need first argument to be a string (empty string is fine)
 # Name of group_name (cmake component name) to add user specified modules
-add_module_group("user_specified_list" "${USER_MODULES_LIST}")
+select_module_group("user_specified_list" "${USER_MODULES_LIST}")
 
-get_property(ADDED_MODULES_LIST GLOBAL PROPERTY ADDED_MODULES_LIST)
-list(SORT ADDED_MODULES_LIST)
-message(STATUS "Modules to be built: ${ADDED_MODULES_LIST}")
-# TODO: Comment is not showing. probably a bug in CMAKE
-# https://gitlab.kitware.com/cmake/cmake/-/issues/26571
+get_property(SELECTED_MODULES GLOBAL PROPERTY ADDED_MODULES_LIST)
+list(SORT SELECTED_MODULES)
+
+message(STATUS "Modules to be built: ${SELECTED_MODULES}")
+
+# Configure compile targets before the ALL union so only selected ones build.
+foreach(module_name IN LISTS SELECTED_MODULES)
+  build_selected_module("${module_name}")
+endforeach()
+
 add_custom_target(modules COMMENT "Building modules")
-if(NOT ADDED_MODULES_LIST)
+if(NOT SELECTED_MODULES)
   message(WARNING "No modules to build. Did you forget to add a module group or include module?")
 else()
-  add_dependencies(modules ${ADDED_MODULES_LIST})
+  add_dependencies(modules ${SELECTED_MODULES})
 endif()
+
+foreach(module_name IN LISTS SELECTED_MODULES)
+  get_property(group_name GLOBAL PROPERTY "MODULE_GROUP_${module_name}")
+  register_module_docs("${module_name}" "${group_name}")
+  docs_install_module("${module_name}" "${group_name}")
+endforeach()
+
+# Make docs generation available for all modules even not selected ones but not excluded for the kamailio_docs_all target.
+foreach(module_name IN LISTS MODULE_GROUP_ALL)
+  if("${module_name}" IN_LIST SELECTED_MODULES OR "${module_name}" IN_LIST EXCLUDED_MODULES_LIST)
+    continue()
+  endif()
+  register_module_docs("${module_name}" "ALL")
+endforeach()
+
+get_property(ALL_MODULE_DOC_TARGETS GLOBAL PROPERTY ALL_MODULE_DOC_TARGETS)
+set(SELECTED_DOC_TARGETS "")
+foreach(module_name IN LISTS SELECTED_MODULES)
+  if("${module_name}_doc" IN_LIST ALL_MODULE_DOC_TARGETS)
+    list(APPEND SELECTED_DOC_TARGETS "${module_name}_doc")
+  endif()
+endforeach()
 
 add_custom_target(
   print-modules
@@ -197,19 +226,21 @@ add_custom_target(
           "The following modules were chosen to be included:${INCLUDE_MODULES_LIST}"
   COMMAND ${CMAKE_COMMAND} -E cmake_echo_color --red
           "The following modules will be excluded: ${EXCLUDED_MODULES_LIST}"
-  COMMAND ${CMAKE_COMMAND} -E echo "The following modules will be built: ${ADDED_MODULES_LIST}"
+  COMMAND ${CMAKE_COMMAND} -E echo "The following modules will be built: ${SELECTED_MODULES}"
   VERBATIM
 )
 
-get_property(ALL_MODULE_DOC_TARGETS GLOBAL PROPERTY ALL_MODULE_DOC_TARGETS)
-# message(STATUS "ALL_MODULE_DOC_TARGETS: ${ALL_MODULE_DOC_TARGETS}")
-
-# Add a kamailio_docs target that depends on all module documentation targets
 add_custom_target(
   kamailio_docs
   ${docs_in_all_target}
-  DEPENDS ${ALL_MODULE_DOC_TARGETS}
+  DEPENDS ${SELECTED_DOC_TARGETS}
   COMMENT "Generating Kamailio documentation"
+)
+
+add_custom_target(
+  kamailio_docs_all
+  DEPENDS ${ALL_MODULE_DOC_TARGETS} kamailio_docs_readme
+  COMMENT "Generating documentation for all modules"
 )
 
 # No component kamailio_docs is defined after component based installation
