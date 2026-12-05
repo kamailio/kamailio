@@ -82,7 +82,6 @@
 #define HG_FROM_ARGS
 #endif
 
-#define HG_NCLASSES 21
 #define HG_CELL_MAX 65472 /* largest cell, header included; above: page runs */
 #define HG_PAGE_SHIFT 12
 #define HG_PAGE (1UL << HG_PAGE_SHIFT)
@@ -101,7 +100,7 @@
 #define HG_CONSUMERS_MAX 64
 #define HG_KEEP_MIN 2		 /* drained blocks a class keeps at least */
 #define HG_OOM_PERIOD 30	 /* seconds between failure reports */
-#define HG_STATUS_TRIES 1000 /* lock attempts before a status dump gives up */
+#define HG_STATUS_TRIES 1000 /* lock attempts before a status read gives up */
 #define HG_DIV_SHIFT 40		 /* exact for offsets x sizes below 2^40 */
 #define HG_TAG 0x68676368u /* a block header's tag, with its class and place */
 #define HG_BITS (sizeof(unsigned long) * 8)
@@ -207,6 +206,7 @@ struct hg_arena
 	unsigned long free_pages;
 	struct hg_chunk *partial[HG_NCLASSES];
 	struct hg_chunk *drained[HG_NCLASSES];
+	unsigned int npartial[HG_NCLASSES];
 	unsigned int ndrained[HG_NCLASSES];
 	/* drained blocks a class keeps: what it took back into use in the last
 	 * second, at least HG_KEEP_MIN */
@@ -215,8 +215,9 @@ struct hg_arena
 	unsigned long sec;				  /* the second demand[] counts */
 	unsigned long carved;			  /* bytes in blocks and page runs */
 	unsigned long carved_max;
-	unsigned long pool_free; /* bytes of the cells in the shared pool */
+	unsigned long npool[HG_NCLASSES]; /* cells in the shared pool */
 	unsigned long nchunks, nlarge;
+	unsigned int nblk[HG_NCLASSES];	   /* nchunks, by class */
 	unsigned long carves, releases;	   /* blocks cut and given back, lifetime */
 	unsigned long oom_fails, oom_last; /* since the last report, and when */
 	unsigned long refused; /* requests refused for lack of memory, lifetime */
@@ -541,11 +542,14 @@ static void list_drop(struct hg_arena *a, unsigned int c, unsigned int l)
 	*list_head(a, c, l) = NULL;
 	if(l == HG_L_DRAINED)
 		a->ndrained[c] = 0;
+	else
+		a->npartial[c] = 0;
 }
 
 static void list_unlink(struct hg_arena *a, struct hg_chunk *ch)
 {
 	struct hg_chunk **head = list_head(a, ch->cls, ch->list);
+	unsigned int *n;
 
 	if(ch->list == HG_L_NONE)
 		return;
@@ -562,8 +566,11 @@ static void list_unlink(struct hg_arena *a, struct hg_chunk *ch)
 			*head = ch->fnext;
 		if(ch->fnext)
 			ch->fnext->fprev = ch->fprev;
-		if(ch->list == HG_L_DRAINED)
-			a->ndrained[ch->cls]--;
+		/* a dropped list leaves the blocks past its break marked as listed */
+		n = ch->list == HG_L_DRAINED ? &a->ndrained[ch->cls]
+									 : &a->npartial[ch->cls];
+		if(*n)
+			(*n)--;
 	}
 	ch->fnext = ch->fprev = NULL;
 	ch->list = HG_L_NONE;
@@ -590,6 +597,8 @@ static void chunk_regrade(struct hg_arena *a, struct hg_chunk *ch)
 	ch->list = l;
 	if(l == HG_L_DRAINED)
 		a->ndrained[ch->cls]++;
+	else
+		a->npartial[ch->cls]++;
 }
 
 /* a drained block goes back to the pages */
@@ -597,9 +606,10 @@ static void chunk_release(struct hg_arena *a, struct hg_chunk *ch)
 {
 	list_unlink(a, ch);
 	a->nchunks--;
+	a->nblk[ch->cls]--;
 	a->releases++;
 	a->carved -= HG_PAGE << a->blk_order[ch->cls];
-	a->pool_free -= (unsigned long)a->blk_cells[ch->cls] * cell_sizes[ch->cls];
+	a->npool[ch->cls] -= a->blk_cells[ch->cls];
 	ch->tag = 0;
 	pages_free(a, page_of(a, ch), 1UL << a->blk_order[ch->cls], 1);
 }
@@ -661,7 +671,7 @@ static int gpool_push(struct hg_arena *a, unsigned int c, struct hg_cell *cs)
 	cs->next = ch->free_head;
 	ch->free_head = cs;
 	ch->in_gpool++;
-	a->pool_free += cell_sizes[c];
+	a->npool[c]++;
 	chunk_regrade(a, ch);
 	if(ch->list == HG_L_DRAINED && a->ndrained[c] > a->keep[c])
 		chunk_release(a, ch);
@@ -690,7 +700,7 @@ static struct hg_cell *gpool_pop(struct hg_arena *a, unsigned int c)
 				"block %p (class %u) claims %u free cells but its chain "
 				"leads to %p - dropping the chain, those cells leak\n",
 				(void *)ch, c, ch->in_gpool, (void *)cs);
-		a->pool_free -= (unsigned long)ch->in_gpool * cell_sizes[c];
+		a->npool[c] -= ch->in_gpool;
 		ch->in_gpool = 0;
 		ch->free_head = NULL;
 		chunk_regrade(a, ch);
@@ -698,7 +708,7 @@ static struct hg_cell *gpool_pop(struct hg_arena *a, unsigned int c)
 	}
 	ch->free_head = cs->next;
 	ch->in_gpool--;
-	a->pool_free -= cell_sizes[c];
+	a->npool[c]--;
 	chunk_regrade(a, ch);
 	return cs;
 }
@@ -737,6 +747,7 @@ static int carve_chunk(struct hg_arena *a, unsigned int c, struct hg_tcache *tc)
 	ch->cls = c;
 	ch->tag = HG_TAG ^ c ^ chunk_ref(a, ch);
 	a->nchunks++;
+	a->nblk[c]++;
 	a->carves++;
 	a->carved += size;
 	if(a->carved > a->carved_max)
@@ -1269,6 +1280,17 @@ static void *hg_resize(void *ap, void *p, size_t size HG_DBG_PARAMS)
 	return hg_cell_alloc((struct hg_arena *)ap, size HG_DBG_ARGS);
 }
 
+/* bytes of the cells in the shared pool; under the lock */
+static unsigned long pool_bytes(const struct hg_arena *a)
+{
+	unsigned long n = 0;
+	unsigned int c;
+
+	for(c = 0; c < HG_NCLASSES; c++)
+		n += a->npool[c] * cell_sizes[c];
+	return n;
+}
+
 /* figures: block-granular, so cells in private caches count as used */
 
 static void hg_info(void *ap, struct mem_info *info)
@@ -1280,7 +1302,7 @@ static void hg_info(void *ap, struct mem_info *info)
 	info->total_size = a->npages << HG_PAGE_SHIFT;
 	info->free_size = a->free_pages << HG_PAGE_SHIFT;
 	info->real_used = a->carved;
-	info->used_size = a->carved - a->pool_free;
+	info->used_size = a->carved - pool_bytes(a);
 	info->max_used = a->carved_max;
 	info->min_frag = cell_sizes[0];
 	info->total_frags = a->nchunks + a->nlarge;
@@ -1306,8 +1328,8 @@ static unsigned long hg_available(void *ap)
 	return ((struct hg_arena *)ap)->free_pages << HG_PAGE_SHIFT;
 }
 
-/* a signal handler may have interrupted a locked section, or a process died
- * holding the lock: the dumps give up rather than wait; 0 if taken */
+/* for the dumps and the status reads: 0 with the lock held, -1 if it stays
+ * taken (a signal handler interrupted a section, or its holder died) */
 static int hg_lock_try_hard(struct hg_arena *a)
 {
 	unsigned int i;
@@ -1343,8 +1365,8 @@ static void hg_status(void *ap)
 	HG_MEMLOG(memlog,
 			" blocks= %lu (cut %lu, given back %lu), page runs= %lu, "
 			"cells in the pool= %lu bytes, errors= %lu, refused= %lu\n",
-			a->nchunks, a->carves, a->releases, a->nlarge, a->pool_free, a->bad,
-			a->refused);
+			a->nchunks, a->carves, a->releases, a->nlarge, pool_bytes(a),
+			a->bad, a->refused);
 	for(c = 0; c < HG_NCLASSES; c++) {
 		for(l = 0, cells = 0; l < 2; l++)
 			for(ch = *list_head(a, c, l ? HG_L_DRAINED : HG_L_PARTIAL),
@@ -1359,6 +1381,45 @@ static void hg_status(void *ap)
 					c, cell_sizes[c], n[0], n[1], a->keep[c], cells);
 	}
 	lock_release(&a->lock);
+}
+
+/* the shm counters for core.hg_status, copied under the lock: 0, -1 when hg
+ * does not manage shm, -2 when the lock stays taken */
+int hg_shm_status(struct hg_shm_status *st)
+{
+	struct hg_arena *a = hg_arenas[HG_SLOT_SHM];
+	struct hg_class_status *cs;
+	unsigned int c;
+
+	if(!a)
+		return -1;
+	if(hg_lock_try_hard(a) < 0)
+		return -2;
+	st->total = a->npages << HG_PAGE_SHIFT;
+	st->carved = st->run_bytes = a->carved;
+	st->peak = a->carved_max;
+	st->free = a->free_pages << HG_PAGE_SHIFT;
+	st->blocks = a->nchunks;
+	st->cut = a->carves;
+	st->given_back = a->releases;
+	st->runs = a->nlarge;
+	st->pool_bytes = pool_bytes(a);
+	st->errors = a->bad;
+	st->refused = a->refused;
+	for(c = 0; c < HG_NCLASSES; c++) {
+		cs = &st->cls[c];
+		cs->size = cell_sizes[c];
+		cs->cells = (unsigned long)a->nblk[c] * a->blk_cells[c];
+		cs->blocks = a->nblk[c];
+		cs->partial = a->npartial[c];
+		cs->drained = a->ndrained[c];
+		cs->keep = a->keep[c];
+		cs->pool = a->npool[c];
+		st->run_bytes -= (unsigned long)a->nblk[c]
+						 << (a->blk_order[c] + HG_PAGE_SHIFT);
+	}
+	lock_release(&a->lock);
+	return 0;
 }
 
 #ifdef DBG_HG_MALLOC
