@@ -821,8 +821,11 @@ static void hg_thread_exit(void *arg)
 	int i;
 
 	for(i = 0; i < HG_SLOTS; i++)
-		if(hg_arenas[i])
+		if(hg_arenas[i]) {
 			cache_flush(hg_arenas[i]);
+			/* a free from a later destructor arms this one again */
+			hg_tc[i].armed = 0;
+		}
 }
 
 static void private_caps_set(struct hg_arena *a, unsigned long consumers);
@@ -1123,8 +1126,15 @@ static void *hg_realloc(void *ap, void *p, size_t size HG_DBG_PARAMS)
 
 static void *hg_reallocxf(void *ap, void *p, size_t size HG_DBG_PARAMS)
 {
-	void *r = hg_realloc(ap, p, size HG_DBG_ARGS);
+	void *r;
 
+	/* size 0 is a free, not a failed realloc */
+	if(size == 0) {
+		if(p)
+			hg_cell_free((struct hg_arena *)ap, p);
+		return NULL;
+	}
+	r = hg_realloc(ap, p, size HG_DBG_ARGS);
 	if(!r && p)
 		hg_cell_free((struct hg_arena *)ap, p);
 	return r;
