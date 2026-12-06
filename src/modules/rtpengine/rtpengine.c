@@ -200,6 +200,7 @@ struct minmax_stats_vals {
 typedef struct rtpe_list_version {
 	int vernum;
 	time_t vertime;
+	int vertested; /* version whose nodes rtpengine.reload tested */
 } rtpe_list_version_t;
 /* clang-format on */
 
@@ -354,6 +355,8 @@ static pv_spec_t *rtp_inst_pvar = NULL;
 /* array with the sockets used by rtpproxy (per process)*/
 static unsigned int *rtpp_no = 0;
 static gen_lock_t *rtpp_no_lock = 0;
+/* serializes the rpc commands that ping nodes or change the list */
+static gen_lock_t *rtpp_rpc_lock = 0;
 static int *rtpp_socks = 0;
 static unsigned int rtpp_socks_size = 0;
 
@@ -2066,6 +2069,7 @@ static void rtpengine_rpc_reload(rpc_t *rpc, void *ctx)
 	time_t tnow;
 	int rping = 1;
 	int n = 0;
+	int vernum;
 
 	if(rtpp_db_url.s == NULL) {
 		// no database
@@ -2085,30 +2089,52 @@ static void rtpengine_rpc_reload(rpc_t *rpc, void *ctx)
 		rping = 1;
 	}
 
+	lock_get(rtpp_rpc_lock);
 	tnow = time(NULL);
 	if(tnow - _rtpe_list_version->vertime < RTPE_LIST_VERSION_DELAY) {
+		lock_release(rtpp_rpc_lock);
 		rpc->fault(ctx, 500, "Too short reload interval - try later");
 		return;
 	}
 	_rtpe_list_version->vertime = tnow;
 
 	if(init_rtpengine_db() < 0) {
+		lock_release(rtpp_rpc_lock);
 		// fail reloading from database
 		rpc->fault(ctx, 500, "Failed reloading db");
 		return;
 	}
 
-	if(build_rtpp_socks(1, rping)) {
-		rpc->fault(ctx, 500, "Failed to build rtpengine sockets");
-		return;
-	}
-
+	/* raise the version before the nodes are tested without the set locks,
+	 * so that the other processes build sockets for the new nodes */
 	_rtpe_list_version->vernum += 1;
 	_rtpe_list_version->vertime = time(NULL);
 	LM_DBG("current rtpengines list version: %d (%" PRIu64 ")\n",
 			_rtpe_list_version->vernum, (uint64_t)_rtpe_list_version->vertime);
+	vernum = _rtpe_list_version->vernum;
+
+	if(build_rtpp_socks(1, rping)) {
+		lock_release(rtpp_rpc_lock);
+		rpc->fault(ctx, 500, "Failed to build rtpengine sockets");
+		return;
+	}
+	/* the node state is in shared memory: other rpc processes need not
+	 * test the nodes again, unless the build asked for a retry */
+	if(rping && _rtpe_list_version->vernum == vernum) {
+		_rtpe_list_version->vertested = vernum;
+	}
+	lock_release(rtpp_rpc_lock);
+
 	rpc->rpl_printf(ctx, "Ok. Reload successful.");
 }
+
+/* a node and its set, used after the locks are released: nodes and sets are
+ * never freed, a reload only hides nodes */
+struct rtpp_node_ref
+{
+	struct rtpp_node *node;
+	struct rtpp_set *set;
+};
 
 /**
  * @brief Iterates over the RTP engine nodes and filter them based on the provided URL.
@@ -2117,6 +2143,10 @@ static void rtpengine_rpc_reload(rpc_t *rpc, void *ctx)
  * If the @p rtpp_url is "all", it iterates over all RTP engine nodes. Otherwise, it iterates
  * over the nodes that match the provided URL. For each matching node, it calls the provided
  * callback function @p cb.
+ * The callbacks run without the list and set locks, so a ping does not block
+ * select_rtpp_set(); they take the set lock to use the node. The caller
+ * holds rtpp_rpc_lock, so a reload or another command does not change the
+ * nodes in between.
  *
  * @param rpc The RPC instance.
  * @param ctx The context.
@@ -2130,7 +2160,9 @@ static int rtpengine_rpc_iterate(rpc_t *rpc, void *ctx, const str *rtpp_url,
 {
 	struct rtpp_set *rtpp_list;
 	struct rtpp_node *crt_rtpp;
+	struct rtpp_node_ref *nodes;
 	int found = RPC_FOUND_NONE, err = 0;
+	int i, n = 0;
 	int ret;
 
 	if(!sr_instance_ready()) {
@@ -2138,7 +2170,8 @@ static int rtpengine_rpc_iterate(rpc_t *rpc, void *ctx, const str *rtpp_url,
 		return -1;
 	}
 
-	if(build_rtpp_socks(1, 1)) {
+	if(build_rtpp_socks(1,
+			   _rtpe_list_version->vertested != _rtpe_list_version->vernum)) {
 		rpc->fault(ctx, 500, "Out of memory");
 		return -1;
 	}
@@ -2153,6 +2186,12 @@ static int rtpengine_rpc_iterate(rpc_t *rpc, void *ctx, const str *rtpp_url,
 		found = RPC_FOUND_ALL;
 	}
 
+	nodes = pkg_malloc(sizeof(struct rtpp_node_ref) * (rtpp_socks_size + 1));
+	if(!nodes) {
+		rpc->fault(ctx, 500, "Out of memory");
+		return -1;
+	}
+
 	lock_get(rtpp_set_list->rset_head_lock);
 	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != NULL;
 			rtpp_list = rtpp_list->rset_next) {
@@ -2161,7 +2200,9 @@ static int rtpengine_rpc_iterate(rpc_t *rpc, void *ctx, const str *rtpp_url,
 		for(crt_rtpp = rtpp_list->rn_first; crt_rtpp != NULL;
 				crt_rtpp = crt_rtpp->rn_next) {
 
-			if(!crt_rtpp->rn_displayed) {
+			/* bounds nodes[]; build_rtpp_socks() above made a slot for
+			 * every node of the list */
+			if(!crt_rtpp->rn_displayed || crt_rtpp->idx >= rtpp_socks_size) {
 				continue;
 			}
 
@@ -2171,24 +2212,27 @@ static int rtpengine_rpc_iterate(rpc_t *rpc, void *ctx, const str *rtpp_url,
 							&& strncmp(crt_rtpp->rn_url.s, rtpp_url->s,
 									   rtpp_url->len)
 									   == 0)) {
-
-				ret = cb(crt_rtpp, rtpp_list, data);
-				if(ret) {
-					err = 1;
-					break;
-				}
-
-				if(found == RPC_FOUND_NONE) {
-					found = RPC_FOUND_ONE;
-				}
+				nodes[n].node = crt_rtpp;
+				nodes[n].set = rtpp_list;
+				n++;
 			}
 		}
 		lock_release(rtpp_list->rset_lock);
-
-		if(err)
-			break;
 	}
 	lock_release(rtpp_set_list->rset_head_lock);
+
+	for(i = 0; i < n; i++) {
+		ret = cb(nodes[i].node, nodes[i].set, data);
+		if(ret) {
+			err = 1;
+			break;
+		}
+
+		if(found == RPC_FOUND_NONE) {
+			found = RPC_FOUND_ONE;
+		}
+	}
+	pkg_free(nodes);
 
 	if(err)
 		return -1;
@@ -2261,7 +2305,7 @@ static int add_rtpp_node_info(
  * It enables or disables the node based on the @p flagp provided and updates its status accordingly.
  *
  * @param crt_rtpp The RTP engine node to be enabled or disabled.
- * @param rtpp_list The RTP engine set to which the node belongs. (not used in this function)
+ * @param rtpp_list The RTP engine set to which the node belongs.
  * @param flagp A pointer to a flag indicating whether to enable (1) or disable (0) the node.
  *
  * @return Returns 0 on success, -1 on failure.
@@ -2270,12 +2314,19 @@ static int rtpengine_iter_cb_enable(
 		struct rtpp_node *crt_rtpp, struct rtpp_set *rtpp_list, void *flagp)
 {
 	int *flag = flagp;
+	int ret = 0;
 
+	/* ping without the set lock */
+	if(*flag) {
+		ret = rtpp_test_ping(crt_rtpp);
+	}
+
+	lock_get(rtpp_list->rset_lock);
 	/* do ping when try to enable the rtpp */
 	if(*flag) {
 
 		/* if ping success, enable the rtpp and reset ticks */
-		if(rtpp_test_ping(crt_rtpp) == 0) {
+		if(ret == 0) {
 			crt_rtpp->rn_disabled = 0;
 			crt_rtpp->rn_recheck_ticks = RTPENGINE_MIN_RECHECK_TICKS;
 
@@ -2293,6 +2344,7 @@ static int rtpengine_iter_cb_enable(
 		crt_rtpp->rn_disabled = 1;
 		crt_rtpp->rn_recheck_ticks = RTPENGINE_MAX_RECHECK_TICKS;
 	}
+	lock_release(rtpp_list->rset_lock);
 
 	return 0;
 }
@@ -2310,8 +2362,10 @@ static void rtpengine_rpc_enable(rpc_t *rpc, void *ctx)
 
 	flag = flag ? 1 : 0; /* also used as a return value */
 
+	lock_get(rtpp_rpc_lock);
 	found = rtpengine_rpc_iterate(
 			rpc, ctx, &rtpp_url, rtpengine_iter_cb_enable, &flag);
+	lock_release(rtpp_rpc_lock);
 	if(found == -1)
 		return;
 
@@ -2333,7 +2387,13 @@ static void rtpengine_rpc_enable(rpc_t *rpc, void *ctx)
 static int rtpengine_iter_cb_show(
 		struct rtpp_node *crt_rtpp, struct rtpp_set *rtpp_list, void *ptrsp)
 {
-	if(add_rtpp_node_info(ptrsp, crt_rtpp, rtpp_list) < 0)
+	int ret;
+
+	lock_get(rtpp_list->rset_lock);
+	ret = add_rtpp_node_info(ptrsp, crt_rtpp, rtpp_list);
+	lock_release(rtpp_list->rset_lock);
+
+	if(ret < 0)
 		return -1;
 	return 0;
 }
@@ -2348,16 +2408,17 @@ static void rtpengine_rpc_show(rpc_t *rpc, void *ctx)
 		return;
 	}
 
+	lock_get(rtpp_rpc_lock);
 	rtpengine_rpc_iterate(rpc, ctx, &rtpp_url, rtpengine_iter_cb_show, ptrs);
+	lock_release(rtpp_rpc_lock);
 }
 
-static int rtpengine_iter_cb_ping(
-		struct rtpp_node *crt_rtpp, struct rtpp_set *rtpp_list, void *data)
+/* update the node with the result of rtpp_test_ping() */
+static void rtpengine_ping_update(
+		struct rtpp_node *crt_rtpp, int ret, int *found_rtpp_disabled)
 {
-	int *found_rtpp_disabled = data;
-
 	/* if ping fail */
-	if(rtpp_test_ping(crt_rtpp) < 0) {
+	if(ret < 0) {
 		crt_rtpp->rn_recheck_ticks =
 				get_ticks()
 				+ cfg_get(rtpengine, rtpengine_cfg, rtpengine_disable_tout);
@@ -2370,6 +2431,17 @@ static int rtpengine_iter_cb_ping(
 		crt_rtpp->rn_disabled = 0;
 		*found_rtpp_disabled = 0;
 	}
+}
+
+static int rtpengine_iter_cb_ping(
+		struct rtpp_node *crt_rtpp, struct rtpp_set *rtpp_list, void *data)
+{
+	/* ping without the set lock */
+	int ret = rtpp_test_ping(crt_rtpp);
+
+	lock_get(rtpp_list->rset_lock);
+	rtpengine_ping_update(crt_rtpp, ret, data);
+	lock_release(rtpp_list->rset_lock);
 	return 0;
 }
 
@@ -2385,8 +2457,10 @@ static void rtpengine_rpc_ping(rpc_t *rpc, void *ctx)
 		return;
 	}
 
+	lock_get(rtpp_rpc_lock);
 	found = rtpengine_rpc_iterate(
 			rpc, ctx, &rtpp_url, rtpengine_iter_cb_ping, &found_rtpp_disabled);
+	lock_release(rtpp_rpc_lock);
 	if(found == -1)
 		return;
 
@@ -2471,6 +2545,16 @@ static int mod_init(void)
 
 	if(lock_init(rtpp_no_lock) == 0) {
 		LM_ERR("could not init rtpp_no_lock\n");
+		return -1;
+	}
+
+	rtpp_rpc_lock = lock_alloc();
+	if(!rtpp_rpc_lock) {
+		LM_ERR("no more shm memory for rtpp_rpc_lock\n");
+		return -1;
+	}
+	if(lock_init(rtpp_rpc_lock) == 0) {
+		LM_ERR("could not init rtpp_rpc_lock\n");
 		return -1;
 	}
 
@@ -2822,6 +2906,40 @@ static int mod_init(void)
 	} while(0)
 
 /**
+ * @brief Tests the node as rtpp_test(node, 0, 1) does, but runs it on a copy
+ * of the node, so that the ping is done without the set lock.
+ *
+ * @details Takes the set lock to copy the node and to store the result:
+ * rn_disabled, and rn_recheck_ticks when the node did not answer. The caller
+ * holds rtpp_rpc_lock, so no reload or rtpengine.enable changes the node in
+ * between.
+ *
+ * @param node The RTP engine node to test.
+ * @param set The RTP engine set to which the node belongs.
+ */
+static void rtpp_test_copy(struct rtpp_node *node, struct rtpp_set *set)
+{
+	struct rtpp_node tnode;
+	unsigned int ticks;
+	int disabled;
+
+	lock_get(set->rset_lock);
+	tnode = *node;
+	lock_release(set->rset_lock);
+	ticks = tnode.rn_recheck_ticks;
+
+	disabled = rtpp_test(&tnode, 0, 1);
+
+	lock_get(set->rset_lock);
+	node->rn_disabled = disabled;
+	/* rtpp_test() sets new ticks when the node does not answer */
+	if(tnode.rn_recheck_ticks != ticks) {
+		node->rn_recheck_ticks = tnode.rn_recheck_ticks;
+	}
+	lock_release(set->rset_lock);
+}
+
+/**
  * @brief Builds RTP engine sockets based on the current RTP engine list.
  *
  * @details Iterate through the list of RTP engines, closes any existing sockets,
@@ -2831,7 +2949,8 @@ static int mod_init(void)
  * created or connected, it retries later.
  *
  * @param lmode Locking mode (1 - lock if needed; 0 - no locking)
- * @param rtest RTP engine testing (1 - test if active; 0 - no test done)
+ * @param rtest RTP engine testing (1 - test if active; 0 - no test done);
+ *        with rtest set, the caller holds rtpp_rpc_lock
  * @return 0 on success, -1 on failure
  */
 static int build_rtpp_socks(int lmode, int rtest)
@@ -2841,6 +2960,8 @@ static int build_rtpp_socks(int lmode, int rtest)
 	struct addrinfo hints, *res;
 	struct rtpp_set *rtpp_list;
 	struct rtpp_node *pnode;
+	struct rtpp_node_ref *tnodes = NULL;
+	int ntest = 0;
 	unsigned int current_rtpp_no;
 #ifdef IP_MTU_DISCOVER
 	int ip_mtu_discover = IP_PMTUDISC_DONT;
@@ -2858,6 +2979,16 @@ static int build_rtpp_socks(int lmode, int rtest)
 	current_rtpp_no = *rtpp_no;
 	rtpe_reload_lock_release(rtpp_no_lock);
 
+	/* the nodes are tested after the locks are released */
+	if(rtest) {
+		tnodes = pkg_malloc(
+				sizeof(struct rtpp_node_ref) * (current_rtpp_no + 1));
+		if(!tnodes) {
+			LM_ERR("no more pkg memory for testing rtpengines\n");
+			return -1;
+		}
+	}
+
 	// close current sockets
 	for(i = 0; i < rtpp_socks_size; i++) {
 		if(rtpp_socks[i] >= 0) {
@@ -2872,6 +3003,9 @@ static int build_rtpp_socks(int lmode, int rtest)
 			rtpp_socks, sizeof(int) * (rtpp_socks_size + 1));
 	if(!rtpp_socks) {
 		LM_ERR("no more pkg memory for rtpp_socks\n");
+		if(tnodes) {
+			pkg_free(tnodes);
+		}
 		return -1;
 	}
 	memset(rtpp_socks, -1, sizeof(int) * (rtpp_socks_size + 1));
@@ -3014,12 +3148,24 @@ static int build_rtpp_socks(int lmode, int rtest)
 
 			freeaddrinfo(res);
 		rptest:
-			if(rtest)
-				pnode->rn_disabled = rtpp_test(pnode, 0, 1);
+			/* a node added since current_rtpp_no was read has no slot in
+			 * rtpp_socks */
+			if(rtest && pnode->idx < rtpp_socks_size) {
+				tnodes[ntest].node = pnode;
+				tnodes[ntest].set = rtpp_list;
+				ntest++;
+			}
 		}
 		rtpe_reload_lock_release(rtpp_list->rset_lock);
 	}
 	rtpe_reload_lock_release(rtpp_set_list->rset_head_lock);
+
+	for(i = 0; i < ntest; i++) {
+		rtpp_test_copy(tnodes[i].node, tnodes[i].set);
+	}
+	if(tnodes) {
+		pkg_free(tnodes);
+	}
 
 	return 0;
 }
@@ -4422,7 +4568,8 @@ static void rtpengine_ping_check_timer(unsigned int ticks, void *param)
 			continue;
 		}
 		crt_rtpp = &nodes[idx];
-		rtpengine_iter_cb_ping(crt_rtpp, rtpp_list, &rtpp_disabled);
+		rtpengine_ping_update(
+				crt_rtpp, rtpp_test_ping(crt_rtpp), &rtpp_disabled);
 	}
 
 	/* Update nodes, under locks */
