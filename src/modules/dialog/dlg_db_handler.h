@@ -58,10 +58,12 @@
 #define TOROUTE_NAME_COL "toroute_name"
 #define REQ_URI_COL "req_uri"
 #define XDATA_COL "xdata"
+#define PARENT_H_ID_COL "parent_h_id"
+#define PARENT_H_ENTRY_COL "parent_h_entry"
 #define DIALOG_TABLE_NAME "dialog"
-#define DLG_TABLE_VERSION 7
+#define DLG_TABLE_VERSION 8
 
-#define DIALOG_TABLE_COL_NO 23
+#define DIALOG_TABLE_COL_NO 25
 
 #define VARS_HASH_ID_COL "hash_id"
 #define VARS_HASH_ENTRY_COL "hash_entry"
@@ -103,6 +105,8 @@ extern str from_sock_column;
 extern str iflags_column;
 extern str sflags_column;
 extern str toroute_name_column;
+extern str parent_h_id_column;
+extern str parent_h_entry_column;
 extern str dialog_table_name;
 extern int dlg_db_mode;
 

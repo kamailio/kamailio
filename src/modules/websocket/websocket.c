@@ -195,17 +195,18 @@ static int mod_init(void)
 		goto error;
 	}
 
-	if(sr_event_register_cb(SREV_TCP_WS_FRAME_IN, ws_frame_receive) != 0) {
+	if(sr_event_register_cb(SREV_TCP_WS_FRAME_IN, ws_frame_receive, 0) != 0) {
 		LM_ERR("registering WebSocket receive call-back\n");
 		goto error;
 	}
 
-	if(sr_event_register_cb(SREV_TCP_WS_FRAME_OUT, ws_frame_transmit) != 0) {
+	if(sr_event_register_cb(SREV_TCP_WS_FRAME_OUT, ws_frame_transmit, 0) != 0) {
 		LM_ERR("registering WebSocket transmit call-back\n");
 		goto error;
 	}
 
-	if(sr_event_register_cb(SREV_TCP_WS_HANDSHAKE, ws_handle_handshake_response)
+	if(sr_event_register_cb(
+			   SREV_TCP_WS_HANDSHAKE, ws_handle_handshake_response, 0)
 			!= 0) {
 		LM_ERR("registering WebSocket handshake call-back\n");
 		goto error;

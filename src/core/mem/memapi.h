@@ -156,6 +156,10 @@ typedef struct sr_shm_api
 	sr_shm_gunlock_f xgunlock;
 	/*memory chunk set func pointer*/
 	sr_setfunc_f xsetfunc;
+#ifdef HG_MALLOC
+	/*the manager locks internally: as the only block it is used directly*/
+	int xlocked;
+#endif
 } sr_shm_api_t;
 
 #endif

@@ -28,6 +28,8 @@
 				<col><field>toroute_name</field></col>
 				<col><field>req_uri</field></col>
 				<col><field>xdata</field></col>
+				<col><field>parent_h_id</field></col>
+				<col><field>parent_h_entry</field></col>
 			</query_cols>
 		</cmd>
 		<cmd><cmd_name>add</cmd_name>
@@ -57,6 +59,8 @@
 				<col><field>toroute_name</field></col>
 				<col><field>req_uri</field></col>
 				<col><field>xdata</field></col>
+				<col><field>parent_h_id</field></col>
+				<col><field>parent_h_entry</field></col>
 			</query_cols>
 		</cmd>
 		<cmd><cmd_name>update</cmd_name>
@@ -89,6 +93,8 @@
 				<col><field>toroute_name</field></col>
 				<col><field>req_uri</field></col>
 				<col><field>xdata</field></col>
+				<col><field>parent_h_id</field></col>
+				<col><field>parent_h_entry</field></col>
 			</query_cols>
 		</cmd>
 		<cmd><cmd_name>delete</cmd_name>

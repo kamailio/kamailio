@@ -86,8 +86,8 @@ int crypto_evcb_enable(void)
 	}
 
 	/* register network hooks */
-	sr_event_register_cb(SREV_NET_DATA_IN, crypto_nio_received);
-	sr_event_register_cb(SREV_NET_DATA_OUT, crypto_nio_sent);
+	sr_event_register_cb(SREV_NET_DATA_IN, crypto_nio_received, 0);
+	sr_event_register_cb(SREV_NET_DATA_OUT, crypto_nio_sent, 0);
 
 	return 0;
 }

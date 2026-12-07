@@ -154,7 +154,8 @@ enum fd_types
 	F_TCPCONN,
 	F_TCPCHILD,
 	F_PROC,
-	F_TCP_REACTOR_NOTIFY /* mode 2: pool->reactor completion pipe */
+	F_TCP_REACTOR_NOTIFY /* mode 2: pool->reactor completion pipe */,
+	F_TCP_REACTOR_DSOCK /* mode 2: dispatch socket, POLLOUT = room again */
 };
 
 
@@ -229,6 +230,11 @@ int tcpmain_io_watch_del(int fd, int idx, int is_closing)
 int tcpmain_io_watch_chg(int fd, short events, int idx)
 {
 	return io_watch_chg(&io_h, fd, events, idx);
+}
+
+int tcpmain_io_watch_add_dsock(int fd)
+{
+	return io_watch_add(&io_h, fd, POLLOUT, F_TCP_REACTOR_DSOCK, NULL);
 }
 
 void tcpmain_local_timer_add(
@@ -1545,6 +1551,11 @@ void _tcpconn_free(struct tcp_connection *c)
 	}
 	c->wsq_tail = NULL;
 	c->wsq_len = 0;
+	/* mode 2: a message parked for the dispatch socket, c closed first */
+	if(unlikely(c->rd_parked != NULL)) {
+		shm_free(c->rd_parked);
+		c->rd_parked = NULL;
+	}
 #endif
 	lock_destroy(&c->write_lock);
 #ifdef USE_TLS
@@ -5150,6 +5161,11 @@ inline static int handle_io(struct fd_map *fm, short ev, int idx)
 			tcp_reactor_handle_notify();
 			ret = 0;
 			break;
+		case F_TCP_REACTOR_DSOCK:
+			/* mode 2: room on the dispatch socket for parked messages */
+			tcp_reactor_handle_dsock(idx);
+			ret = 0;
+			break;
 		case F_NONE:
 			LM_CRIT("empty fd map: %p {%d, %d, %p}, idx %d\n", fm, fm->fd,
 					fm->type, fm->data, idx);
@@ -5804,6 +5820,9 @@ int tcp_init_children(int *woneinit)
 	}
 #endif
 	tcp_sockets_gworkers = (i != tcp_children_no - 1) ? (1 + i + 1) : 0;
+	if(tcp_sockets_gworkers != 0 && ksr_tcp_main_threads == 2)
+		LM_WARN("tcp_main_threads=2: any tcp worker handles any socket;"
+				" the per-socket tcp workers apply in modes 0/1\n");
 
 	/* create the tcp sock_info structures */
 	/* copy the sockets --moved to main_loop*/
@@ -5950,7 +5969,7 @@ int wss_send(dest_info_t *dst, const char *buf, unsigned len)
 		wsev.send_flags = dst->send_flags;
 		evp.data = (void *)&wsev;
 		ret = sr_event_exec(SREV_TCP_WS_FRAME_OUT, &evp);
-		tcpconn_put(con);
+		tcpconn_chld_put(con);
 		goto done;
 	} else {
 		LM_CRIT("used with invalid proto %d\n", dst->proto);

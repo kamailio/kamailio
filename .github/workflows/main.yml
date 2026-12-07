@@ -38,5 +38,5 @@ jobs:
       - name: build
         run: |
           cd /code
-          ./test/travis/build_travis.sh
+          .github/scripts/deb_build.sh
         shell: bash

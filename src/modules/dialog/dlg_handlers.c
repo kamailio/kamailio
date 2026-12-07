@@ -40,6 +40,8 @@
 #include "../../core/script_cb.h"
 #include "../../core/pt.h"
 #include "../../core/kemi.h"
+#include "../../core/msg_translator.h"
+#include "../../core/receive.h"
 #include "../../core/fmsg.h"
 #include "../../core/parser/parse_from.h"
 #include "../../core/parser/parse_cseq.h"
@@ -980,7 +982,8 @@ int dlg_new_dialog(sip_msg_t *req, struct cell *t, const int run_initial_cbs)
 		run_create_callbacks(dlg, req);
 
 	/* first INVITE seen (dialog created, unconfirmed) */
-	if(seq_match_mode != SEQ_MATCH_NO_ID
+	/* a locally generated request is not record-routed */
+	if(seq_match_mode != SEQ_MATCH_NO_ID && !(dlg->iflags & DLG_IFLAG_LOCAL_UAC)
 			&& add_dlg_rr_param(req, dlg->h_entry, dlg->h_id) < 0) {
 		LM_ERR("failed to add RR param\n");
 		goto error;
@@ -1628,6 +1631,8 @@ done:
 }
 
 
+static int dlg_end_child(dlg_cell_t *child, str *hdrs);
+
 /*!
  * \brief Timer function that removes expired dialogs, run timeout route
  * \param tl dialog timer list
@@ -1638,6 +1643,7 @@ void dlg_ontimeout(struct dlg_tl *tl)
 	int new_state, old_state, unref;
 	sip_msg_t *fmsg;
 	void *timeout_cb = 0;
+	int ret;
 	sr_kemi_eng_t *keng = NULL;
 	str evname;
 
@@ -1693,7 +1699,24 @@ void dlg_ontimeout(struct dlg_tl *tl)
 			}
 		}
 
-		if(dlg->iflags & DLG_IFLAG_TIMEOUTBYE) {
+		/* this instance is one side of a child call, nobody else would tell
+		 * the far end that it is over: send it a BYE, whatever the settings */
+		if(dlg->iflags & DLG_IFLAG_LOCAL_UAC) {
+			run_dlg_callbacks(DLGCB_EXPIRED, dlg, NULL, NULL, DLG_DIR_NONE,
+					(dlg->state == DLG_STATE_CONFIRMED)
+							? (void *)CONFIRMED_DIALOG_STATE
+							: 0);
+			dlg_set_ctx_iuid(dlg);
+			ret = dlg_end_child(dlg, NULL);
+			dlg_reset_ctx_iuid();
+			if(ret == 0) {
+				/* reference of the timer, the BYE reply does the rest */
+				dlg_unref(dlg, 1);
+				if_update_stat(dlg_enable_stats, expired_dlgs, 1);
+				return;
+			}
+			/* no BYE on its way, end the dialog here */
+		} else if(dlg->iflags & DLG_IFLAG_TIMEOUTBYE) {
 			/* set the dialog context so that it's available in
 			 * tm:local-request event route */
 			dlg_set_ctx_iuid(dlg);
@@ -1713,7 +1736,10 @@ void dlg_ontimeout(struct dlg_tl *tl)
 		timeout_cb = (void *)CONFIRMED_DIALOG_STATE;
 	}
 
-	if(dlg_run_event_route(dlg, NULL, old_state, new_state) < 0) {
+	/* once a BYE was sent to a child call, its end route has run already */
+	if(!((dlg->iflags & DLG_IFLAG_LOCAL_UAC)
+			   && (dlg->dflags & DLG_FLAG_CALLEEBYE))
+			&& dlg_run_event_route(dlg, NULL, old_state, new_state) < 0) {
 		/* dialog is gone */
 		return;
 	}
@@ -1727,9 +1753,13 @@ void dlg_ontimeout(struct dlg_tl *tl)
 		/* set end time */
 		dlg->end_ts = ksr_time_uint(NULL, NULL);
 
-		/* dialog timeout */
-		run_dlg_callbacks(
-				DLGCB_EXPIRED, dlg, NULL, NULL, DLG_DIR_NONE, timeout_cb);
+		/* dialog timeout, already notified for a child call */
+		if(!(dlg->iflags & DLG_IFLAG_LOCAL_UAC)
+				|| (old_state != DLG_STATE_CONFIRMED_NA
+						&& old_state != DLG_STATE_CONFIRMED)) {
+			run_dlg_callbacks(
+					DLGCB_EXPIRED, dlg, NULL, NULL, DLG_DIR_NONE, timeout_cb);
+		}
 
 		unref++;
 		if_update_stat(dlg_enable_stats, expired_dlgs, 1);
@@ -2095,5 +2125,624 @@ int dlg_manage(sip_msg_t *msg)
 		}
 		dlg_release(dlg);
 	}
+	return 1;
+}
+
+
+/*!
+ * \brief Check if a dialog is gone or terminated
+ */
+static int dlg_has_ended(unsigned int h_entry, unsigned int h_id)
+{
+	dlg_iuid_t iuid = {0};
+	dlg_cell_t *dlg;
+	int ended;
+
+	iuid.h_entry = h_entry;
+	iuid.h_id = h_id;
+	dlg = dlg_get_by_iuid(&iuid);
+	if(dlg == NULL)
+		return 1;
+	ended = (dlg->state == DLG_STATE_DELETED);
+	dlg_release(dlg);
+	return ended;
+}
+
+
+/*!
+ * \brief Send a BYE to the far end of a child dialog
+ */
+static int dlg_end_child(dlg_cell_t *child, str *hdrs)
+{
+	dlg_ctx_t ctx_backup;
+	int ret;
+
+	LM_DBG("ending child dialog [%u:%u]\n", child->h_entry, child->h_id);
+
+	/* sending the BYE runs routes that change the dialog context */
+	ctx_backup = _dlg_ctx;
+	/* the caller leg is this instance, only the callee gets a BYE; a second
+	 * attempt to send it is refused by dlg_bye() */
+	ret = dlg_bye(child, hdrs, DLG_CALLEE_LEG);
+	if(ret != 0) {
+		LM_DBG("no BYE sent for child dialog [%u:%u]\n", child->h_entry,
+				child->h_id);
+	}
+	_dlg_ctx = ctx_backup;
+	return (ret != 0) ? -1 : 0;
+}
+
+
+/*!
+ * \brief End a child dialog if its parent is gone or terminated
+ * \param iuid unique id of the child dialog
+ */
+void dlg_end_if_orphan(dlg_iuid_t *iuid)
+{
+	dlg_cell_t *dlg;
+
+	dlg = dlg_get_by_iuid(iuid);
+	if(dlg == NULL)
+		return;
+	if(dlg->state == DLG_STATE_CONFIRMED && dlg->parent_h_id != 0
+			&& !(dlg->dflags & DLG_FLAG_CALLEEBYE)
+			&& dlg_has_ended(dlg->parent_h_entry, dlg->parent_h_id)) {
+		LM_NOTICE("ending orphan child dialog [%u:%u] of [%u:%u]\n",
+				dlg->h_entry, dlg->h_id, dlg->parent_h_entry, dlg->parent_h_id);
+		dlg_end_child(dlg, NULL);
+	}
+	dlg_release(dlg);
+}
+
+
+/*!
+ * \brief Send a BYE to every answered child of a dialog
+ *
+ * Children not answered yet are ended once they get confirmed.
+ * \param h_entry hash entry of the parent dialog
+ * \param h_id hash id of the parent dialog
+ */
+void dlg_end_children(unsigned int h_entry, unsigned int h_id)
+{
+	typedef struct child_item
+	{
+		dlg_iuid_t iuid;
+		struct child_item *next;
+	} child_item_t;
+	child_item_t *list = NULL;
+	child_item_t *item;
+	dlg_cell_t *dlg;
+	unsigned int i;
+
+	if(shutdown_done || d_table == NULL)
+		return;
+
+	/* collect first, to not send anything while holding a table lock */
+	for(i = 0; i < d_table->size; i++) {
+		dlg_lock(d_table, &(d_table->entries[i]));
+		for(dlg = d_table->entries[i].first; dlg; dlg = dlg->next) {
+			if(dlg->parent_h_id != h_id || dlg->parent_h_entry != h_entry
+					|| dlg->state != DLG_STATE_CONFIRMED) {
+				continue;
+			}
+			item = (child_item_t *)pkg_malloc(sizeof(child_item_t));
+			if(item == NULL) {
+				PKG_MEM_ERROR;
+				break;
+			}
+			item->iuid.h_entry = dlg->h_entry;
+			item->iuid.h_id = dlg->h_id;
+			item->next = list;
+			list = item;
+		}
+		dlg_unlock(d_table, &(d_table->entries[i]));
+	}
+
+	while(list != NULL) {
+		item = list;
+		list = list->next;
+		dlg = dlg_get_by_iuid(&item->iuid);
+		if(dlg != NULL) {
+			if(dlg->state == DLG_STATE_CONFIRMED)
+				dlg_end_child(dlg, NULL);
+			dlg_release(dlg);
+		}
+		pkg_free(item);
+	}
+}
+
+
+/*!
+ * \brief Confirm a locally originated dialog once TM has sent the ACK
+ * \param iuid unique id of the dialog
+ */
+static void dlg_local_ack(dlg_iuid_t *iuid)
+{
+	dlg_cell_t *dlg;
+	int old_state, new_state, unref;
+
+	dlg = dlg_get_by_iuid(iuid);
+	if(dlg == NULL)
+		return;
+
+	/* ACKs for negative replies and retransmissions are of no interest */
+	if(dlg->state != DLG_STATE_CONFIRMED_NA)
+		goto done;
+
+	next_state_dlg(dlg, DLG_EVENT_REQACK, &old_state, &new_state, &unref);
+
+	if(new_state == DLG_STATE_CONFIRMED
+			&& old_state == DLG_STATE_CONFIRMED_NA) {
+		dlg_ka_add(dlg);
+		dlg->dflags |= DLG_FLAG_CHANGED;
+		if(dlg_db_mode == DB_MODE_REALTIME)
+			update_dialog_dbinfo(dlg);
+		run_dlg_callbacks(DLGCB_CONFIRMED, dlg, faked_msg_next(), NULL,
+				DLG_DIR_DOWNSTREAM, 0);
+		if(dlg_enable_dmq && (dlg->iflags & DLG_IFLAG_DMQ_SYNC))
+			dlg_dmq_replicate_action(DLG_DMQ_STATE, dlg, 0, 0);
+	}
+	if(unref)
+		dlg_unref(dlg, unref);
+
+	/* the parent may have ended while this call was being set up */
+	if(new_state == DLG_STATE_CONFIRMED && dlg->parent_h_id != 0
+			&& dlg_has_ended(dlg->parent_h_entry, dlg->parent_h_id)) {
+		dlg_end_child(dlg, NULL);
+	}
+
+done:
+	dlg_release(dlg);
+}
+
+
+/*!
+ * \brief TM callback driving the state of a locally originated dialog
+ *
+ * Replies to a local transaction are not relayed, so the TM events used for
+ * proxied calls never happen. The events of the local transaction are mapped
+ * here to the same state transitions.
+ * \param t transaction of the local INVITE
+ * \param type type of the entered callback
+ * \param param saved dialog structure in the callback
+ */
+static void dlg_onlocal(struct cell *t, int type, struct tmcb_params *param)
+{
+	dlg_cell_t *dlg;
+	dlg_iuid_t *iuid;
+	struct tmcb_params lparam;
+	dlg_iuid_t ctx_iuid;
+	unsigned int state;
+	int early;
+
+	if(shutdown_done)
+		return;
+	iuid = (dlg_iuid_t *)(*param->param);
+
+	if(type == TMCB_REQUEST_SENT) {
+		if(param->code == TYPE_LOCAL_ACK)
+			dlg_local_ack(iuid);
+		return;
+	}
+
+	dlg = dlg_get_by_iuid(iuid);
+	if(dlg == NULL)
+		return;
+	state = dlg->state;
+	dlg_release(dlg);
+	early = (state == DLG_STATE_UNCONFIRMED || state == DLG_STATE_EARLY);
+
+	lparam = *param;
+
+	if(type == TMCB_LOCAL_RESPONSE_IN) {
+		/* replies to a local CANCEL are matched to the INVITE transaction */
+		if(lparam.rpl == NULL || lparam.rpl == FAKED_REPLY
+				|| (lparam.rpl->cseq == NULL
+						&& (parse_headers(lparam.rpl, HDR_CSEQ_F, 0) < 0
+								|| lparam.rpl->cseq == NULL))
+				|| get_cseq(lparam.rpl)->method_id != METHOD_INVITE)
+			return;
+		/* negative replies are handled once the transaction completes */
+		if(!early || lparam.code <= 100 || lparam.code >= 300) {
+			return;
+		}
+	} else if(type == TMCB_LOCAL_COMPLETED) {
+		if(!early || lparam.code < 300)
+			return;
+	} else if(type == TMCB_DESTROY) {
+		/* request dropped or never sent: no reply is going to come */
+		if(!early)
+			return;
+		lparam.rpl = FAKED_REPLY;
+		lparam.code = 408;
+		/* no new TM callbacks on a transaction being destroyed */
+		t = NULL;
+	} else {
+		return;
+	}
+
+	/* modules with dialog callbacks expect to always get a request */
+	if(lparam.req == NULL)
+		lparam.req = faked_msg_next();
+
+	/* running the event routes resets the dialog context, preserve it */
+	ctx_iuid = _dlg_ctx.iuid;
+	dlg_onreply(t, TMCB_RESPONSE_READY, &lparam);
+	_dlg_ctx.iuid = ctx_iuid;
+
+	/* make this dialog available in the onreply_route of the transaction */
+	if(type == TMCB_LOCAL_RESPONSE_IN)
+		_dlg_ctx.iuid = *iuid;
+}
+
+
+/*!
+ * \brief Create the dialog for a locally generated INVITE
+ * \param msg locally generated request
+ * \param t local transaction of the request
+ * \param puid dialog this one is a side call of
+ * \param cuid set to the id of the new dialog
+ * \return 0 on success, -1 on failure
+ */
+static int dlg_new_local_dialog(
+		sip_msg_t *msg, tm_cell_t *t, dlg_iuid_t *puid, dlg_iuid_t *cuid)
+{
+	dlg_cell_t *dlg;
+	dlg_iuid_t *iuid;
+
+	_dlg_ctx.iflags |= DLG_IFLAG_LOCAL_UAC;
+	spiral_detected = 0;
+
+	if(dlg_new_dialog(msg, t, initial_cbs_inscript) != 0)
+		return -1;
+	if(spiral_detected == 1) {
+		LM_ERR("a dialog with the same Call-ID and tags already exists\n");
+		return -1;
+	}
+	dlg = dlg_get_ctx_dialog();
+	if(dlg == NULL)
+		return -1;
+
+	if(dlg_set_parent(dlg, puid) < 0) {
+		LM_ERR("failed to set the parent of dialog [%u:%u]\n", dlg->h_entry,
+				dlg->h_id);
+		goto error;
+	}
+
+	iuid = dlg_get_iuid_shm_clone(dlg);
+	if(iuid == NULL) {
+		LM_ERR("failed to create dialog unique id clone\n");
+		goto error;
+	}
+	if(d_tmb.register_tmcb(NULL, t,
+			   TMCB_LOCAL_RESPONSE_IN | TMCB_LOCAL_COMPLETED | TMCB_REQUEST_SENT
+					   | TMCB_DESTROY,
+			   dlg_onlocal, (void *)iuid, dlg_iuid_sfree)
+			< 0) {
+		LM_ERR("failed to register TMCB\n");
+		dlg_iuid_sfree(iuid);
+		goto error;
+	}
+	dlg->dflags |= DLG_FLAG_TM;
+	cuid->h_entry = dlg->h_entry;
+	cuid->h_id = dlg->h_id;
+	dlg_release(dlg);
+	return 0;
+
+error:
+	/* drop the reference of the hash table, then the one taken above */
+	dlg_unref(dlg, 1);
+	dlg_release(dlg);
+	return -1;
+}
+
+
+/* child call being sent by this process */
+typedef struct dlg_child_req
+{
+	dlg_iuid_t parent;
+	dlg_iuid_t child;
+	int done;
+} dlg_child_req_t;
+
+static dlg_child_req_t *_dlg_child_req = NULL;
+
+
+/*!
+ * \brief TM callback for locally generated requests, creates child dialogs
+ *
+ * Called with the final request, before it is sent. Only the INVITE sent by
+ * dlg_child_new_call() is of interest.
+ * \param t transaction of the local request
+ * \param type type of the callback
+ * \param param unused
+ */
+void dlg_on_local_reqin(struct cell *t, int type, struct tmcb_params *param)
+{
+	dlg_child_req_t *creq = _dlg_child_req;
+	struct retr_buf *rb;
+	sip_msg_t msg;
+	dlg_ctx_t ctx_backup;
+	int spiral_backup;
+
+	if(creq == NULL || creq->done)
+		return;
+	if(t->method.len != INVITE_LEN
+			|| memcmp(t->method.s, INVITE, INVITE_LEN) != 0)
+		return;
+	creq->done = 1;
+
+	rb = &t->uac[0].request;
+	memset(&msg, 0, sizeof(sip_msg_t));
+	if(build_sip_msg_from_buf(&msg, rb->buffer, rb->buffer_len, inc_msg_no())
+			!= 0) {
+		LM_ERR("failed to parse the local request\n");
+		return;
+	}
+	msg.rcv.proto = rb->dst.send_sock->proto;
+	msg.rcv.src_ip = rb->dst.send_sock->address;
+	su2ip_addr(&msg.rcv.dst_ip, &rb->dst.to);
+	msg.rcv.src_port = rb->dst.send_sock->port_no;
+	msg.rcv.dst_port = su_getport(&rb->dst.to);
+	msg.rcv.src_su = rb->dst.send_sock->su;
+	msg.rcv.bind_address = rb->dst.send_sock;
+
+	/* the settings in context belong to the parent */
+	ctx_backup = _dlg_ctx;
+	spiral_backup = spiral_detected;
+	memset(&_dlg_ctx, 0, sizeof(dlg_ctx_t));
+
+	if(parse_headers(&msg, HDR_EOH_F, 0) < 0
+			|| dlg_new_local_dialog(&msg, t, &creq->parent, &creq->child) < 0) {
+		LM_ERR("failed to create the child dialog\n");
+	}
+
+	_dlg_ctx = ctx_backup;
+	spiral_detected = spiral_backup;
+
+	/* the buffer belongs to the transaction */
+	msg.buf = NULL;
+	free_sip_msg(&msg);
+}
+
+
+/*!
+ * \brief Send an INVITE as a side call of the dialog in context
+ *
+ * The parameters are those of t_uac_send(), without the method.
+ * \param child set to the unique id of the new dialog on success
+ * \return 1 on success, -1 on failure
+ */
+int dlg_child_new_call(str *ruri, str *nexthop, str *send_socket, str *headers,
+		str *body, dlg_iuid_t *child)
+{
+	dlg_child_req_t creq;
+	dlg_child_req_t *creq_backup;
+	dlg_cell_t *parent;
+	sip_msg_t hmsg;
+	str method = str_init("INVITE");
+	str lnexthop, lsocket;
+	int has_contact;
+	int ret;
+
+	memset(&creq, 0, sizeof(dlg_child_req_t));
+	parent = dlg_get_ctx_dialog();
+	if(parent == NULL) {
+		LM_ERR("no parent dialog in context\n");
+		return -1;
+	}
+	if(parent->state == DLG_STATE_DELETED) {
+		LM_ERR("parent dialog [%u:%u] has already ended\n", parent->h_entry,
+				parent->h_id);
+		dlg_release(parent);
+		return -1;
+	}
+	creq.parent.h_entry = parent->h_entry;
+	creq.parent.h_id = parent->h_id;
+	dlg_release(parent);
+
+	/* without a Contact the dialog could not be tracked: check before sending */
+	memset(&hmsg, 0, sizeof(sip_msg_t));
+	hmsg.len = headers->len;
+	hmsg.buf = hmsg.unparsed = headers->s;
+	has_contact = (parse_headers(&hmsg, HDR_EOH_F, 0) == 0 && hmsg.contact);
+	if(hmsg.headers)
+		free_hdr_field_lst(hmsg.headers);
+	if(!has_contact) {
+		LM_ERR("a Contact header is required\n");
+		return -1;
+	}
+
+	/* t_uac_send() may change the length of these */
+	lnexthop = *nexthop;
+	lsocket = *send_socket;
+
+	creq_backup = _dlg_child_req;
+	_dlg_child_req = &creq;
+	ret = d_tmb.t_uac_send(&method, ruri, &lnexthop, &lsocket, headers, body);
+	_dlg_child_req = creq_backup;
+
+	if(ret <= 0 || creq.child.h_id == 0)
+		return -1;
+
+	if(child != NULL)
+		*child = creq.child;
+	return 1;
+}
+
+
+/*!
+ * \brief Find an answered child dialog by its identifier
+ *
+ * The caller has to release the returned dialog.
+ * \param handle identifier of the child dialog, as "h_entry:h_id"
+ * \return the dialog, or NULL if it cannot receive requests
+ */
+static dlg_cell_t *dlg_get_answered_child(str *handle)
+{
+	dlg_iuid_t iuid = {0};
+	dlg_cell_t *dlg;
+	str sentry, sid;
+	char *sep;
+
+	sep = (handle->len > 0) ? memchr(handle->s, ':', handle->len) : NULL;
+	if(sep == NULL)
+		goto invalid;
+	sentry.s = handle->s;
+	sentry.len = sep - handle->s;
+	sid.s = sep + 1;
+	sid.len = handle->len - sentry.len - 1;
+	if(sentry.len <= 0 || sid.len <= 0 || str2int(&sentry, &iuid.h_entry) < 0
+			|| str2int(&sid, &iuid.h_id) < 0 || iuid.h_entry >= d_table->size)
+		goto invalid;
+
+	dlg = dlg_get_by_iuid(&iuid);
+	if(dlg == NULL) {
+		LM_DBG("no dialog [%u:%u]\n", iuid.h_entry, iuid.h_id);
+		return NULL;
+	}
+	if(!(dlg->iflags & DLG_IFLAG_LOCAL_UAC) || dlg->parent_h_id == 0) {
+		LM_ERR("dialog [%u:%u] is not a child call\n", iuid.h_entry, iuid.h_id);
+		goto unusable;
+	}
+	if((dlg->state != DLG_STATE_CONFIRMED_NA
+			   && dlg->state != DLG_STATE_CONFIRMED)
+			|| (dlg->dflags & DLG_FLAG_CALLEEBYE)) {
+		LM_DBG("child dialog [%u:%u] is not answered or is ending\n",
+				iuid.h_entry, iuid.h_id);
+		goto unusable;
+	}
+	return dlg;
+
+unusable:
+	dlg_release(dlg);
+	return NULL;
+
+invalid:
+	LM_ERR("invalid dialog identifier [%.*s]\n", handle->len, handle->s);
+	return NULL;
+}
+
+
+/*!
+ * \brief Send a request within a child dialog, towards its far end
+ * \param handle identifier of the child dialog, as "h_entry:h_id"
+ * \param method SIP method
+ * \param headers extra headers, may be empty
+ * \param content_type content type of the body, may be empty
+ * \param content body, may be empty
+ * \return 1 on success, -1 on failure
+ */
+int dlg_child_req_within(
+		str *handle, str *method, str *headers, str *content_type, str *content)
+{
+	dlg_cell_t *dlg;
+	int has_type, has_content;
+	int ret;
+
+	if(method->len <= 0) {
+		LM_ERR("empty method\n");
+		return -1;
+	}
+	if((method->len == 3
+			   && (memcmp(method->s, "BYE", 3) == 0
+					   || memcmp(method->s, "ACK", 3) == 0))
+			|| (method->len == 6 && memcmp(method->s, "CANCEL", 6) == 0)) {
+		LM_ERR("%.*s cannot be sent this way (a BYE is sent with"
+			   " dlg_child_bye())\n",
+				method->len, method->s);
+		return -1;
+	}
+	has_type = (content_type != NULL && content_type->len > 0);
+	has_content = (content != NULL && content->len > 0);
+	if(has_type != has_content) {
+		LM_ERR("a body and its content type go together\n");
+		return -1;
+	}
+
+	dlg = dlg_get_answered_child(handle);
+	if(dlg == NULL)
+		return -1;
+
+	ret = dlg_request_within(NULL, dlg, DLG_CALLEE_LEG, method, headers,
+			has_type ? content_type : NULL, has_content ? content : NULL);
+	dlg_release(dlg);
+
+	return (ret < 0) ? -1 : 1;
+}
+
+
+/*!
+ * \brief End an answered child dialog with a BYE
+ * \param handle identifier of the child dialog, as "h_entry:h_id"
+ * \param headers extra headers for the BYE, may be empty
+ * \return 1 on success, -1 on failure
+ */
+int dlg_child_bye(str *handle, str *headers)
+{
+	dlg_cell_t *dlg;
+	int ret;
+
+	dlg = dlg_get_answered_child(handle);
+	if(dlg == NULL)
+		return -1;
+
+	ret = dlg_end_child(
+			dlg, (headers != NULL && headers->len > 0) ? headers : NULL);
+	dlg_release(dlg);
+
+	return (ret < 0) ? -1 : 1;
+}
+
+
+/*!
+ * \brief The dialog the script is working on, as the dialog variables see it
+ */
+static dlg_cell_t *dlg_get_current(sip_msg_t *msg)
+{
+	if(_dlg_ctx.iuid.h_id == 0)
+		return dlg_get_msg_dialog(msg);
+	return dlg_get_by_iuid(&_dlg_ctx.iuid);
+}
+
+
+/*!
+ * \brief Make the parent of the current dialog the current dialog
+ * \param child set to the unique id of the dialog that was current
+ * \return 1 on success, -1 if there is no parent dialog
+ */
+int dlg_child_get_parent(sip_msg_t *msg, dlg_iuid_t *child)
+{
+	dlg_cell_t *dlg;
+	dlg_cell_t *parent;
+	dlg_iuid_t piuid = {0};
+
+	dlg = dlg_get_current(msg);
+	if(dlg == NULL)
+		return -1;
+	piuid.h_entry = dlg->parent_h_entry;
+	piuid.h_id = dlg->parent_h_id;
+	child->h_entry = dlg->h_entry;
+	child->h_id = dlg->h_id;
+	dlg_release(dlg);
+
+	if(piuid.h_id == 0)
+		return -1;
+	parent = dlg_get_by_iuid(&piuid);
+	if(parent == NULL) {
+		LM_DBG("parent dialog [%u:%u] is gone\n", piuid.h_entry, piuid.h_id);
+		return -1;
+	}
+	dlg_release(parent);
+
+	/* the script cleanup still has to run on the dialog of the request */
+	if(_dlg_ctx.switched == 0) {
+		_dlg_ctx.request_iuid = _dlg_ctx.iuid;
+		_dlg_ctx.request_dir = _dlg_ctx.dir;
+		_dlg_ctx.switched = 1;
+	}
+	_dlg_ctx.iuid = piuid;
+	_dlg_ctx.dir = DLG_DIR_NONE;
+
 	return 1;
 }

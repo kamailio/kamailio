@@ -38,6 +38,7 @@
 #include "../../core/timer.h"
 #include "../../core/globals.h"
 #include "../../core/tcp_conn.h"
+#include "../../core/tcp_conn_api.h"
 #include "../../core/tcp_int_send.h"
 #include "../../core/tcp_reactor.h" /* tcp_reactor_dispatch_tls_event() - mode 2 */
 #include "../../core/tcp_read.h"
@@ -63,6 +64,7 @@
 
 int tls_run_event_routes(struct tcp_connection *c);
 static void tls_free_ssl_cache(struct tls_extra_data *data);
+static void tls_init_ssl_cache(struct tls_extra_data *tls_c);
 
 /* debugging */
 #ifdef NO_TLS_RD_DEBUG
@@ -421,8 +423,12 @@ static int tls_complete_init(struct tcp_connection *c)
 		srvid = tls_get_connect_server_id(&c->cinfo);
 		dom = tls_lookup_cfg(cfg, TLS_DOMAIN_CLI, &c->rcv.dst_ip,
 				c->rcv.dst_port, sname, srvid);
-		ksr_tls_set_connect_server_id(NULL);
-		ksr_tls_set_connect_server_name(NULL);
+		/* mode 0: clear the values of this worker; modes 1/2: the worker
+		 * clears them at tls_h_connect_info_f() */
+		if(!is_tcp_main()) {
+			ksr_tls_set_connect_server_id(NULL);
+			ksr_tls_set_connect_server_name(NULL);
+		}
 	}
 	if(unlikely(c->state < 0)) {
 		BUG("Invalid connection (state %d)\n", c->state);
@@ -444,6 +450,7 @@ static int tls_complete_init(struct tcp_connection *c)
 		goto error;
 	}
 	memset(data, '\0', sizeof(struct tls_extra_data));
+	tls_init_ssl_cache(data);
 	if(lock_init(&data->cache_lock) == NULL) {
 		LM_ERR("failed to init ssl cache lock\n");
 		goto error;
@@ -502,8 +509,10 @@ static int tls_complete_init(struct tcp_connection *c)
 	}
 	/* SSL_set_bio does not allocate memory and has no return value */
 	SSL_set_bio(data->ssl, data->rwbio, data->rwbio);
-	c->extra_data = data;
 	data->tcp_conn = c; /* keylog tuple: the memory bio has no fd */
+	/* publish last: tls_fix_connection() reads extra_data unlocked */
+	membar_write();
+	c->extra_data = data;
 	return 0;
 
 error:
@@ -814,7 +823,6 @@ int tls_accept(struct tcp_connection *c, int *error)
 
 	tls_openssl_clear_errors();
 	ret = SSL_accept(ssl);
-	tls_init_ssl_cache(tls_c);
 	if(unlikely(ret == 1)) {
 		DBG("TLS accept successful\n");
 		tls_c->state = S_TLS_ESTABLISHED;
@@ -827,7 +835,8 @@ int tls_accept(struct tcp_connection *c, int *error)
 				ip_addr2a(&c->rcv.dst_ip), c->rcv.dst_port);
 
 		cert = SSL_get_peer_certificate(ssl);
-		tls_build_ssl_cache(tls_c, cert);
+		/* build aside, swap in under cache_lock: tls.list reads it */
+		tls_refresh_ssl_cache(tls_c);
 		if(cert != 0) {
 			tls_dump_cert_info("tls_accept: client certificate", cert);
 			if(SSL_get_verify_result(ssl) != X509_V_OK) {
@@ -882,7 +891,6 @@ int tls_connect(struct tcp_connection *c, int *error)
 
 	tls_openssl_clear_errors();
 	ret = SSL_connect(ssl);
-	tls_init_ssl_cache(tls_c);
 
 	if(unlikely(ret == 1)) {
 		DBG("TLS connect successful\n");
@@ -895,7 +903,8 @@ int tls_connect(struct tcp_connection *c, int *error)
 		LOG(tls_log, "tls_connect: sending socket: %s:%d \n",
 				ip_addr2a(&c->rcv.dst_ip), c->rcv.dst_port);
 		cert = SSL_get_peer_certificate(ssl);
-		tls_build_ssl_cache(tls_c, cert);
+		/* build aside, swap in under cache_lock: tls.list reads it */
+		tls_refresh_ssl_cache(tls_c);
 		if(cert != 0) {
 			tls_dump_cert_info("tls_connect: server certificate", cert);
 			if(SSL_get_verify_result(ssl) != X509_V_OK) {
@@ -1191,6 +1200,7 @@ void tls_h_tcpconn_close_f(struct tcp_connection *c, int fd)
 				_tcpconn_write_nb(fd, c, (char *)wr.buf, wr.used);
 			/* we don't bother reading anything (we don't want to wait
                on close) */
+			tls_set_mbufs(c, 0, 0);
 		}
 		lock_release(&c->write_lock);
 	}
@@ -1423,15 +1433,14 @@ redo_wr:
 				send_flags->f &= ~SND_F_CON_CLOSE;
 				break; /* or goto end */
 			case SSL_ERROR_WANT_WRITE:
-				if(unlikely(offs == 0)) {
-					/*  error, no record fits in the buffer or
-                 * no partial write enabled and buffer to small to fit
-                 * all the records */
+				if(unlikely(wr.used == 0)) {
+					/* error, nothing encoded - no record fits in the buffer */
 					BUG("write buffer too small (%d/%d bytes)\n", wr.used,
 							wr.size);
 					goto bug;
 				} else {
-					/* offs != 0 => something was "written"  */
+					/* wr_buf full, maybe with offs == 0 (handshake records of
+					 * this call): flush it and retry the rest */
 					*rest_buf = buf + offs;
 					*rest_len = len - offs;
 					/* this function should be called again => disallow
@@ -1513,8 +1522,9 @@ bug:
 			"(%p) end error (offs %d, %d encoded) => -1\n", c, offs, wr.used);
 	return -1;
 ssl_eof:
+	tls_set_mbufs(c, 0, 0);
 	c->state = S_CONN_EOF;
-	/* mode 2: c->flags belongs to the io_wait thread; the write job's -1 closes c */
+	/* mode 2: io_wait owns c->flags; the read path closes c on close_notify */
 	if(ksr_tcp_main_threads != 2)
 		c->flags |= F_CONN_FORCE_EOF;
 	*pbuf = (const char *)wr.buf;
@@ -1840,6 +1850,7 @@ continue_ssl_read:
 			} else {
 				/* tls_connect failed/needs more IO */
 				if(unlikely(n < 0 && ssl_error == SSL_ERROR_NONE)) {
+					tls_set_mbufs(c, 0, 0);
 					lock_release(&c->write_lock);
 					goto error;
 				}
@@ -1856,6 +1867,7 @@ continue_ssl_read:
 			} else {
 				/* tls_accept failed/needs more IO */
 				if(unlikely(n < 0 && ssl_error == SSL_ERROR_NONE)) {
+					tls_set_mbufs(c, 0, 0);
 					lock_release(&c->write_lock);
 					goto error;
 				}
@@ -2299,6 +2311,9 @@ void tls_lookup_event_routes(void)
 		_tls_evrt_connection_out = -1; /* disable */
 	if(_tls_evrt_connection_out != -1)
 		forward_set_send_info(1);
+	if(ksr_tcp_main_threads == 2 && _tls_evrt_connection_out != -1)
+		LM_WARN("tcp_main_threads=2: tls:connection-out runs in a worker"
+				" after the first send; drop() closes the connection\n");
 }
 
 /**
@@ -2346,7 +2361,7 @@ int tls_run_event_routes(struct tcp_connection *c)
 	init_run_actions_ctx(&ctx);
 	tls_set_pv_con(c);
 	if(_tls_evrt_connection_out >= 0) {
-		run_top_route(event_rt.rlist[_tls_evrt_connection_out], fmsg, 0);
+		run_top_route(event_rt.rlist[_tls_evrt_connection_out], fmsg, &ctx);
 	} else {
 		keng = sr_kemi_eng_get();
 		if(keng != NULL) {
@@ -2360,10 +2375,13 @@ int tls_run_event_routes(struct tcp_connection *c)
 			}
 		}
 	}
-	/* drop() executed in the event route - set nosend flag
-	 * mode 2: the route runs in a worker; c->flags belongs to the io_wait thread */
-	if(unlikely(ctx.run_flags & DROP_R_F) && ksr_tcp_main_threads != 2) {
-		c->flags |= F_CONN_NOSEND;
+	/* drop(): close c; the route runs after the connect, so the first
+	 * message can be out. Modes 0/1: also stop a send still to start */
+	if(unlikely(ctx.run_flags & DROP_R_F)) {
+		if(ksr_tcp_main_threads != 2)
+			c->flags |= F_CONN_NOSEND;
+		if(!is_tcp_main())
+			tcpconn_ctrl(c->id, TCPCONN_CTRL_CLOSE, 0);
 	}
 	tls_set_pv_con(0);
 	set_route_type(backup_rt);

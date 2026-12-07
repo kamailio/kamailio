@@ -804,9 +804,71 @@ static int tps_htable_insert_dialog_helper(tps_data_t *td, int set_expire)
 	return 0;
 }
 
+/**
+ * Index entries in the dialog table, to find out by Call-ID and From tag
+ * whether a dialog was started by that side
+ */
+static int tps_htable_initiator_key(str *callid, str *tag)
+{
+	int ret;
+
+	ret = snprintf(_tps_htable_key_buf, TPS_HTABLE_SIZE_KEY, "tpsi|%.*s|%.*s",
+			callid->len, callid->s, tag->len, tag->s);
+	if(ret < 0 || ret >= TPS_HTABLE_SIZE_KEY) {
+		LM_ERR("failed to build htable key\n");
+		return -1;
+	}
+	return 0;
+}
+
+static int tps_htable_set_initiator(tps_data_t *td)
+{
+	int expire;
+
+	if(td->a_callid.len <= 0 || td->a_tag.len <= 0)
+		return 0;
+	if(tps_htable_initiator_key(&td->a_callid, &td->a_tag) < 0)
+		return -1;
+
+	strcpy(_tps_htable_val_buf, "1");
+	if(helper_htable_insert(_tps_htable_dialog) < 0) {
+		LM_ERR("failed to insert htable value\n");
+		return -1;
+	}
+
+	if(td->s_method.len == 9 && strncmp(td->s_method.s, "SUBSCRIBE", 9) == 0) {
+		expire = td->expires;
+	} else {
+		expire = _tps_api.get_dialog_expire();
+	}
+	if(expire == 0)
+		return 0;
+
+	return helper_htable_set_expire(_tps_htable_dialog, expire);
+}
+
+int tps_htable_is_initiator(str *callid, str *tag)
+{
+	str hkey;
+	ht_cell_t *hval;
+
+	if(tps_htable_initiator_key(callid, tag) < 0)
+		return -1;
+	hkey.s = _tps_htable_key_buf;
+	hkey.len = strlen(_tps_htable_key_buf);
+
+	hval = _tps_htable_api.get_clone(&_tps_htable_dialog, &hkey);
+	if(hval == NULL)
+		return 0;
+	pkg_free(hval);
+	return 1;
+}
+
 int tps_htable_insert_dialog(tps_data_t *td)
 {
-	return tps_htable_insert_dialog_helper(td, 1);
+	if(tps_htable_insert_dialog_helper(td, 1) < 0)
+		return -1;
+	return tps_htable_set_initiator(td);
 }
 
 
@@ -1104,6 +1166,9 @@ int tps_htable_update_dialog(
 	if(ret != 0) {
 		LM_ERR("dialog not inserted\n");
 		return -1;
+	}
+	if(tps_htable_set_initiator(&hval) < 0) {
+		LM_ERR("dialog index not updated\n");
 	}
 
 	return 0;

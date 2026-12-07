@@ -46,6 +46,7 @@ extern topos_api_t _tps_api;
 
 static str _tps_redis_bprefix = str_init("b:x:");
 static str _tps_redis_dprefix = str_init("d:z:");
+static str _tps_redis_iprefix = str_init("i:z:");
 
 // void *redisCommandArgv(redisContext *c, int argc, const char **argv, const size_t *argvlen);
 
@@ -149,6 +150,114 @@ str tt_key_x_context = str_init("x_context");
 		TPS_REDIS_SET_ARGSV((sval), argc, argv, argvlen);            \
 	} while(0)
 
+
+/**
+ * Index keys, to find out by Call-ID and From tag whether a dialog was
+ * started by that side
+ */
+static char _tps_redis_ibuf[TPS_REDIS_DATA_SIZE];
+
+static int tps_redis_initiator_key(str *callid, str *tag, str *rkey)
+{
+	int ret;
+
+	ret = snprintf(_tps_redis_ibuf, TPS_REDIS_DATA_SIZE, "%.*s%.*s|%.*s",
+			_tps_redis_iprefix.len, _tps_redis_iprefix.s, callid->len,
+			callid->s, tag->len, tag->s);
+	if(ret < 0 || ret >= TPS_REDIS_DATA_SIZE) {
+		LM_ERR("failed to build redis key\n");
+		return -1;
+	}
+	rkey->s = _tps_redis_ibuf;
+	rkey->len = ret;
+	return 0;
+}
+
+static redisReply *tps_redis_initiator_exec(
+		int argc, char **argv, size_t *argvlen)
+{
+	redisc_server_t *rsrv = NULL;
+	redisReply *rrpl = NULL;
+
+	rsrv = _tps_redis_api.get_server(&_topos_redis_serverid);
+	if(rsrv == NULL) {
+		LM_ERR("cannot find redis server [%.*s]\n", _topos_redis_serverid.len,
+				_topos_redis_serverid.s);
+		return NULL;
+	}
+	rrpl = _tps_redis_api.exec_argv(rsrv, argc, (const char **)argv, argvlen);
+	if(rrpl == NULL) {
+		LM_ERR("failed to execute redis command\n");
+		return NULL;
+	}
+	if(rrpl->type == REDIS_REPLY_ERROR) {
+		LM_ERR("Redis error: %s\n", rrpl->str);
+		freeReplyObject(rrpl);
+		return NULL;
+	}
+	return rrpl;
+}
+
+/* create or refresh the index key; ttl 0 means no expiry */
+static int tps_redis_set_initiator(str *callid, str *tag, unsigned long ttl)
+{
+	char *argv[4];
+	size_t argvlen[4];
+	char ttlbuf[INT2STR_MAX_LEN];
+	int argc = 0;
+	str rkey = STR_NULL;
+	redisReply *rrpl = NULL;
+
+	if(callid->len <= 0 || tag->len <= 0)
+		return 0;
+	if(tps_redis_initiator_key(callid, tag, &rkey) < 0)
+		return -1;
+
+	argv[argc] = (ttl == 0) ? "SET" : "SETEX";
+	argvlen[argc] = strlen(argv[argc]);
+	argc++;
+	argv[argc] = rkey.s;
+	argvlen[argc] = rkey.len;
+	argc++;
+	if(ttl != 0) {
+		argvlen[argc] = snprintf(ttlbuf, sizeof(ttlbuf), "%lu", ttl);
+		argv[argc] = ttlbuf;
+		argc++;
+	}
+	argv[argc] = "1";
+	argvlen[argc] = 1;
+	argc++;
+
+	rrpl = tps_redis_initiator_exec(argc, argv, argvlen);
+	if(rrpl == NULL)
+		return -1;
+	freeReplyObject(rrpl);
+	return 0;
+}
+
+int tps_redis_is_initiator(str *callid, str *tag)
+{
+	char *argv[2];
+	size_t argvlen[2];
+	str rkey = STR_NULL;
+	redisReply *rrpl = NULL;
+	int ret;
+
+	if(tps_redis_initiator_key(callid, tag, &rkey) < 0)
+		return -1;
+
+	argv[0] = "EXISTS";
+	argvlen[0] = 6;
+	argv[1] = rkey.s;
+	argvlen[1] = rkey.len;
+
+	rrpl = tps_redis_initiator_exec(2, argv, argvlen);
+	if(rrpl == NULL)
+		return -1;
+	ret = (rrpl->type == REDIS_REPLY_INTEGER && rrpl->integer > 0) ? 1 : 0;
+	freeReplyObject(rrpl);
+	return ret;
+}
 
 /**
  *
@@ -286,6 +395,10 @@ int tps_redis_insert_dialog(tps_data_t *td)
 			 * expiring is disabled - keep the longer lifetime then. */
 			lval = bval;
 		}
+	}
+
+	if(tps_redis_set_initiator(&td->a_callid, &td->a_tag, lval) < 0) {
+		return -1;
 	}
 
 	if(lval == 0) {
@@ -1424,6 +1537,10 @@ int tps_redis_update_dialog(
 	freeReplyObject(rrpl);
 
 	if(dlgexp != 0) {
+		if(tps_redis_set_initiator(&sd->a_callid, &sd->a_tag, dlgexp) < 0) {
+			LM_ERR("failed to extend expire of dialog index\n");
+		}
+
 		argc = 0;
 
 		argv[argc] = "EXPIRE";
@@ -1474,6 +1591,9 @@ int tps_redis_update_dialog(
 		lval = (unsigned long)md->expires;
 		if(lval == 0) {
 			return 0;
+		}
+		if(tps_redis_set_initiator(&sd->a_callid, &sd->a_tag, lval) < 0) {
+			LM_ERR("failed to update expire of dialog index\n");
 		}
 		TPS_REDIS_SET_ARGNV(lval, rp, &rval, argc, argv, argvlen);
 

@@ -26,6 +26,8 @@
 		<column><field>toroute_name</field><type>DB1_STR</type></column>
 		<column><field>req_uri</field><type>DB1_STR</type></column>
 		<column><field>xdata</field><type>DB1_STR</type></column>
+		<column><field>parent_h_id</field><type>DB1_INT</type></column>
+		<column><field>parent_h_entry</field><type>DB1_INT</type></column>
 	</db_table>
 	<!-- Declaration of dialog_vars table-->
 	<db_table id="dialog_vars">

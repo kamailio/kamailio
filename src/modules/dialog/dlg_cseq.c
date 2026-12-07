@@ -589,6 +589,8 @@ int dlg_cseq_msg_received(sr_event_param_t *evp)
 	str *obuf;
 	struct via_body *via;
 	str vcseq;
+	int found = 0;
+	int i;
 
 	obuf = (str *)evp->data;
 	memset(&msg, 0, sizeof(sip_msg_t));
@@ -627,19 +629,22 @@ int dlg_cseq_msg_received(sr_event_param_t *evp)
 				goto done;
 			}
 			vcseq.len++;
+			found = 1;
 			break;
 		}
 		vcseq.len++;
 		vcseq.s--;
 	}
-	LM_DBG("via cseq cookie [%.*s] val [%.*s]\n", vcseq.len, vcseq.s,
-			vcseq.len - 3, vcseq.s + 3);
-	if(vcseq.len - 3 > get_cseq(&msg)->number.len) {
-		/* higher length to update - wrong */
-		LM_DBG("cseq in message (%d) shorter than in via (%d)\n",
-				get_cseq(&msg)->number.len, vcseq.len - 3);
+	if(!found || vcseq.len < 4 || vcseq.len - 3 > get_cseq(&msg)->number.len) {
 		goto done;
 	}
+	for(i = 3; i < vcseq.len; i++) {
+		if(!isdigit((unsigned char)vcseq.s[i])) {
+			goto done;
+		}
+	}
+	LM_DBG("via cseq cookie [%.*s] val [%.*s]\n", vcseq.len, vcseq.s,
+			vcseq.len - 3, vcseq.s + 3);
 	if(vcseq.len - 3 == get_cseq(&msg)->number.len) {
 		/* same length - overwrite in the buffer */
 		memcpy(get_cseq(&msg)->number.s, vcseq.s + 3, vcseq.len - 3);
@@ -861,7 +866,7 @@ done:
 int dlg_register_cseq_callbacks(void)
 {
 	_dlg_cseq_tracking = 1;
-	sr_event_register_cb(SREV_NET_DATA_IN, dlg_cseq_msg_received);
-	sr_event_register_cb(SREV_NET_DATA_OUT, dlg_cseq_msg_sent);
+	sr_event_register_cb(SREV_NET_DATA_IN, dlg_cseq_msg_received, 0);
+	sr_event_register_cb(SREV_NET_DATA_OUT, dlg_cseq_msg_sent, 0);
 	return 0;
 }

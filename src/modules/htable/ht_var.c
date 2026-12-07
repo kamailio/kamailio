@@ -90,7 +90,7 @@ int pv_set_ht_cell(
 			htname.len, htname.s);
 	if((val == NULL) || (val->flags & PV_VAL_NULL)) {
 		/* delete it */
-		if(hpv->ht->dmqreplicate > 0
+		if(hpv->ht->dmqreplicate > 0 && ht_enable_dmq == 1
 				&& ht_dmq_replicate_action(HT_DMQ_DEL_CELL, &hpv->htname,
 						   &htname, 0, NULL, 0, 0)
 						   != 0) {
@@ -249,7 +249,7 @@ int pv_set_ht_cell_expire(
 		if(val->flags & PV_TYPE_INT)
 			isval.n = val->ri;
 	}
-	if(hpv->ht->dmqreplicate > 0
+	if(hpv->ht->dmqreplicate > 0 && ht_enable_dmq == 1
 			&& ht_dmq_replicate_action(HT_DMQ_SET_CELL_EXPIRE, &hpv->htname,
 					   &htname, 0, &isval, 0, 0)
 					   != 0) {
@@ -342,7 +342,7 @@ int pv_get_ht_add(
 		return pv_get_null(msg, param, res);
 
 	/* integer */
-	if(hpv->ht->dmqreplicate > 0) {
+	if(hpv->ht->dmqreplicate > 0 && ht_enable_dmq == 1) {
 		if(ht_dmq_replicate_action(HT_DMQ_SET_CELL, &hpv->htname, &htname, 0,
 				   &htc->value, 1, htc->last_modified)
 				!= 0) {

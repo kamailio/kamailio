@@ -388,7 +388,8 @@ static int pv_version(sip_msg_t *msg, pv_param_t *param, pv_value_t *res)
 
 static int get_desc(str *res, sip_msg_t *msg)
 {
-	static char buf[128];
+	/* the field size: TLS 1.3 appends the group to the description */
+	static char buf[sizeof(((struct tls_extra_data *)0)->ssl_cipher_desc)];
 
 	struct tcp_connection *c;
 	struct tls_extra_data *extra;
@@ -404,8 +405,9 @@ static int get_desc(str *res, sip_msg_t *msg)
 
 	buf[0] = '\0';
 	tls_ssl_cache_lock(extra);
-	strcpy(buf, extra->ssl_cipher_desc);
+	memcpy(buf, extra->ssl_cipher_desc, sizeof(buf));
 	tls_ssl_cache_unlock(extra);
+	buf[sizeof(buf) - 1] = '\0';
 	res->s = buf;
 	res->len = strlen(buf);
 	tcpconn_chld_put(c);

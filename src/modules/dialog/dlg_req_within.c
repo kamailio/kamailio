@@ -216,12 +216,17 @@ void bye_reply_cb(struct cell *t, int type, struct tmcb_params *ps)
 					dlg->tag[DLG_CALLER_LEG].s, dlg->tag[DLG_CALLEE_LEG].len,
 					dlg->tag[DLG_CALLEE_LEG].s);
 		} else if(ret > 0) {
-			LM_WARN("inconsistent dlg timer data on dlg %p [%u:%u] "
-					"with clid '%.*s' and tags '%.*s' '%.*s'\n",
-					dlg, dlg->h_entry, dlg->h_id, dlg->callid.len,
-					dlg->callid.s, dlg->tag[DLG_CALLER_LEG].len,
-					dlg->tag[DLG_CALLER_LEG].s, dlg->tag[DLG_CALLEE_LEG].len,
-					dlg->tag[DLG_CALLEE_LEG].s);
+			/* an expired child call is not in the timer list anymore */
+			if(!((dlg->iflags & DLG_IFLAG_LOCAL_UAC)
+					   && (dlg->dflags & DLG_FLAG_EXPIRED))) {
+				LM_WARN("inconsistent dlg timer data on dlg %p [%u:%u] "
+						"with clid '%.*s' and tags '%.*s' '%.*s'\n",
+						dlg, dlg->h_entry, dlg->h_id, dlg->callid.len,
+						dlg->callid.s, dlg->tag[DLG_CALLER_LEG].len,
+						dlg->tag[DLG_CALLER_LEG].s,
+						dlg->tag[DLG_CALLEE_LEG].len,
+						dlg->tag[DLG_CALLEE_LEG].s);
+			}
 		} else {
 			unref++;
 		}
@@ -665,7 +670,6 @@ int dlg_request_within(struct sip_msg *msg, struct dlg_cell *dlg, int side,
 	uac_req_t uac_r;
 	dlg_t *dialog_info;
 	int result;
-	dlg_iuid_t *iuid = NULL;
 	char rr_set_s[MAX_URI_SIZE];
 	str rr_set = {rr_set_s, 0};
 	str allheaders = {0, 0};
@@ -706,12 +710,6 @@ int dlg_request_within(struct sip_msg *msg, struct dlg_cell *dlg, int side,
 
 	LM_DBG("sending %.*s to %s\n", method->len, method->s,
 			(side == DLG_CALLER_LEG) ? "caller" : "callee");
-
-	iuid = dlg_get_iuid_shm_clone(dlg);
-	if(iuid == NULL) {
-		LM_ERR("failed to create dialog unique id clone\n");
-		goto err;
-	}
 
 	if(hdrs && hdrs->len > 0) {
 		LM_DBG("Extra headers: %.*s\n", STR_FMT(hdrs));

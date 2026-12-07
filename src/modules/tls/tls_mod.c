@@ -585,6 +585,9 @@ static int mod_init(void)
 #endif
 	if(sr_tls_event_callback.s == NULL || sr_tls_event_callback.len <= 0) {
 		tls_lookup_event_routes();
+	} else if(ksr_tcp_main_threads == 2) {
+		LM_WARN("tcp_main_threads=2: tls:connection-out runs in a worker"
+				" after the first send; drop() closes the connection\n");
 	}
 	/*
 	 * register the need to be called post-fork of all children
@@ -646,7 +649,7 @@ int tls_fix_engine_keys(tls_domains_cfg_t *, tls_domain_t *, tls_domain_t *);
  *
  * @return 0 on success, -1 on failure
  */
-int tls_reload_engine_keys(void)
+int tls_reload_engine_keys(tls_domains_cfg_t *cfg)
 {
 #ifdef KSR_SSL_ENGINE
 	if(!strncmp(tls_engine_settings.engine.s, "NONE", 4))
@@ -655,7 +658,7 @@ int tls_reload_engine_keys(void)
 	if(tls_engine_init() < 0)
 		return -1;
 	/* PROC_TCP_MAIN owns the single SSL_CTX */
-	if(tls_fix_engine_keys(*tls_domains_cfg, &srv_defaults, &cli_defaults) < 0)
+	if(tls_fix_engine_keys(cfg, &srv_defaults, &cli_defaults) < 0)
 		return -1;
 	LM_INFO("HSM/engine keys reloaded\n");
 	return 0;
@@ -947,6 +950,10 @@ int mod_register(char *path, int *dlflags, void *p1, void *p2)
 	/* shm is used, be sure it is initialized */
 	if(!shm_initialized() && init_shm() < 0)
 		return -1;
+
+	if(ksr_module_init_before(MOD_NAME, "*") < 0) {
+		return -1;
+	}
 
 	if(tls_pre_init() < 0)
 		return -1;

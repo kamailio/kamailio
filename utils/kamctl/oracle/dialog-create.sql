@@ -22,7 +22,9 @@ CREATE TABLE dialog (
     iflags NUMBER(10) DEFAULT 0 NOT NULL,
     toroute_name VARCHAR2(32),
     req_uri VARCHAR2(255),
-    xdata VARCHAR2(512)
+    xdata VARCHAR2(512),
+    parent_h_id NUMBER(10) DEFAULT 0 NOT NULL,
+    parent_h_entry NUMBER(10) DEFAULT 0 NOT NULL
 );
 
 CREATE OR REPLACE TRIGGER dialog_tr
@@ -35,7 +37,7 @@ BEGIN map2users('dialog'); END;
 /
 CREATE INDEX dialog_hash_idx  ON dialog (hash_entry, hash_id);
 
-INSERT INTO version (table_name, table_version) values ('dialog','7');
+INSERT INTO version (table_name, table_version) values ('dialog','8');
 
 CREATE TABLE dialog_vars (
     id NUMBER(10) PRIMARY KEY,

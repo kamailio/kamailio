@@ -182,7 +182,7 @@ int ki_dmq_process_message_rc(sip_msg_t *msg, int returnval)
 	if(parse_from_header(msg) < 0) {
 		LM_ERR("bad sip message or missing From hdr\n");
 	} else {
-		dmq_node = find_dmq_node_uri(dmq_node_list, &get_from(msg)->uri);
+		dmq_node = find_dmq_node_uri(&get_from(msg)->uri);
 	}
 
 	ret = peer->callback(msg, &peer_response, dmq_node);
@@ -352,7 +352,7 @@ int ki_dmq_do_custom(sip_msg_t *msg, str *peer, str *from, str *body,
 		/* proceed custom message */
 		memset(&peer_response, 0, sizeof(peer_response));
 		/* resolve dmq_node from the from parameter (originating node uri) */
-		dmq_node = find_dmq_node_uri(dmq_node_list, from);
+		dmq_node = find_dmq_node_uri(from);
 		if(found_peer->callback(new_msg, &peer_response, dmq_node) < 0) {
 			LM_ERR("processing failed\n");
 			goto error;

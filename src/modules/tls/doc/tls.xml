@@ -268,12 +268,14 @@ make -C modules/tls extra_defs="-DTLS_WR_DEBUG -DTLS_RD_DEBUG"
 		<para>
 			Event route to be executed when a TLS connection is opened by
 			&kamailio;. If drop() is executed in the event route, then the
-			data is no longer sent over the connection.
+			connection is closed. The route runs once the connection is
+			established, so the message that opened the connection can already
+			be sent.
 		</para>
 		<para>
 			With tcp_main_threads set to 2, the event route is executed in a
-			SIP worker after the TLS handshake and drop() has no effect on the
-			connection.
+			SIP worker after the TLS handshake and the first message is always
+			sent before drop() closes the connection.
 		</para>
 	<example>
 	    <title>Use of <varname>event_route[tls:connection-out]</varname></title>

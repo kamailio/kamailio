@@ -23,8 +23,14 @@
 #ifndef _TCP_MTOPS_
 #define _TCP_MTOPS_
 
+#include <pthread.h>
+
 #define TLS_RD_MBUF_SZ 65536
 #define TLS_WR_MBUF_SZ 65536
+
+/* stack of the threads running TLS reads and writes (modes 1/2): the read
+ * keeps TLS_RD_MBUF_SZ + TLS_WR_MBUF_SZ on the stack */
+#define KSR_TCPX_THREAD_STACK_SZ (2 * 1024 * 1024)
 
 /* pidx sentinel: the caller runs in PROC_TCP_MAIN (io_wait or a mode 2 pool
  * thread); call exec() in place and skip the relay */
@@ -56,5 +62,6 @@ int ksr_tcpx_task_result_recv(tcpx_task_result_t **rtask, int pidx);
 int ksr_tcpx_thread_eresult(tcpx_task_result_t *rtask, int pidx);
 
 unsigned char *ksr_tcpx_thread_wrbuf(int pidx);
+int ksr_tcpx_thread_attr_init(pthread_attr_t *attr);
 
 #endif

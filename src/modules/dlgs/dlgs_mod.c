@@ -139,7 +139,7 @@ static int mod_init(void)
 		return -1;
 	}
 
-	sr_event_register_cb(SREV_SIP_REPLY_OUT, dlgs_sip_reply_out);
+	sr_event_register_cb(SREV_SIP_REPLY_OUT, dlgs_sip_reply_out, 0);
 
 	if(dlgs_init() < 0) {
 		return -1;

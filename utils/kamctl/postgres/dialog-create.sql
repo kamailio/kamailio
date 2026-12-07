@@ -22,12 +22,14 @@ CREATE TABLE dialog (
     iflags INTEGER DEFAULT 0 NOT NULL,
     toroute_name VARCHAR(32),
     req_uri VARCHAR(255) NOT NULL,
-    xdata VARCHAR(512)
+    xdata VARCHAR(512),
+    parent_h_id INTEGER DEFAULT 0 NOT NULL,
+    parent_h_entry INTEGER DEFAULT 0 NOT NULL
 );
 
 CREATE INDEX dialog_hash_idx ON dialog (hash_entry, hash_id);
 
-INSERT INTO version (table_name, table_version) values ('dialog','7');
+INSERT INTO version (table_name, table_version) values ('dialog','8');
 
 CREATE TABLE dialog_vars (
     id SERIAL PRIMARY KEY NOT NULL,

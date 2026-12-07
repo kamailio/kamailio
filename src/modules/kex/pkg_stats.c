@@ -152,7 +152,7 @@ static int pkg_proc_update_stats(sr_event_param_t *evp)
  */
 int register_pkg_proc_stats(void)
 {
-	sr_event_register_cb(SREV_PKG_UPDATE_STATS, pkg_proc_update_stats);
+	sr_event_register_cb(SREV_PKG_UPDATE_STATS, pkg_proc_update_stats, 0);
 	return 0;
 }
 

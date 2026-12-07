@@ -3,15 +3,13 @@
    * README at: https://github.com/devcontainers/templates/tree/main/src/debian
    */
   "name": "Debian",
-  "build": {
-    "cacheFrom": "ghcr.io/kamailio/kamailio-master-devcontainer",
-    "context": "../pkg/kamailio/deb",
-    "dockerfile": "Dockerfile"
-  },
-
+  "image": "ghcr.io/kamailio/pkg-kamailio-docker:master-trixie",
   // Features to add to the dev container. More info: https://containers.dev/features.
   "features": {
     "ghcr.io/wxw-matt/devcontainer-features/command_runner:0": {},
+    "ghcr.io/rocker-org/devcontainer-features/apt-packages:1": {
+      "packages": "clang-format,docbook-xsl,lynx"
+    },
     "ghcr.io/devcontainers/features/github-cli:1": {}
   },
 

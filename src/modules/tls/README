@@ -1894,12 +1894,13 @@ event_route[tm:local-request] {
 13.1. event_route[tls:connection-out]
 
    Event route to be executed when a TLS connection is opened by Kamailio.
-   If drop() is executed in the event route, then the data is no longer
-   sent over the connection.
+   If drop() is executed in the event route, then the connection is
+   closed. The route runs once the connection is established, so the
+   message that opened the connection can already be sent.
 
    With tcp_main_threads set to 2, the event route is executed in a SIP
-   worker after the TLS handshake and drop() has no effect on the
-   connection.
+   worker after the TLS handshake and the first message is always sent
+   before drop() closes the connection.
 
    Example 1.60. Use of event_route[tls:connection-out]
 ...

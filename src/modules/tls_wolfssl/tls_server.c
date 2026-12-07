@@ -519,8 +519,11 @@ static int tls_complete_init(struct tcp_connection *c)
 		srvid = tls_get_connect_server_id(&c->cinfo);
 		dom = tls_lookup_cfg(cfg, TLS_DOMAIN_CLI, &c->rcv.dst_ip,
 				c->rcv.dst_port, sname, srvid);
-		ksr_tls_set_connect_server_id(NULL);
-		ksr_tls_set_connect_server_name(NULL);
+		/* the worker clears the values at tls_h_connect_info_f() */
+		if(!is_tcp_main()) {
+			ksr_tls_set_connect_server_id(NULL);
+			ksr_tls_set_connect_server_name(NULL);
+		}
 	}
 	if(unlikely(c->state < 0)) {
 		BUG("Invalid connection (state %d)\n", c->state);
@@ -578,10 +581,12 @@ static int tls_complete_init(struct tcp_connection *c)
 
 	/* ciphertext goes through the mbufs set by tls_set_mbufs() */
 	tls_bio_mbuf_attach(data->ssl, &data->mbd);
-	c->extra_data = data;
 
 	/* link the extra data struct inside ssl connection*/
 	wolfSSL_set_app_data(data->ssl, data);
+	/* publish last: tls_fix_connection() reads extra_data unlocked */
+	membar_write();
+	c->extra_data = data;
 	return 0;
 
 error:

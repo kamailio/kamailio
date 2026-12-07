@@ -58,6 +58,7 @@
 #include "tls_util.h"
 #include "tls_mod.h"
 #include "tls_init.h"
+#include "tls_bio.h"
 #include "tls_ct_wrq.h"
 #include "tls_cfg.h"
 #include "tls_openssl.h"
@@ -530,6 +531,9 @@ int tls_h_mod_init_f(void)
 	}
 
 	init_ssl_methods();
+	/* build the bio method before fork: mode 2 pool threads share it */
+	if(tls_BIO_mbuf() == NULL)
+		return -1;
 	tls_mod_initialized = 1;
 	return 0;
 }

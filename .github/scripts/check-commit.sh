@@ -98,6 +98,12 @@ check_subject() {
     return
   fi
 
+  # devcontainer
+  if [[ "${prefix}" =~ ^devcontainer$ ]] ; then
+    echo "[${commit}] prefix is devcontainer config, OK[${prefix}]"
+    return
+  fi
+
   fail "[${commit}] unknown prefix:'${prefix}'"
 }
 

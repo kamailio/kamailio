@@ -44,6 +44,8 @@
 #include "tls_rpc.h"
 #include "tls_cfg.h"
 
+#include <pthread.h>
+
 /*
  * packed into a single shm alloc: [ tcpx_task_t | tls_reload_task_t ]
  * input params and result are both carried in tls_reload_task_t so no
@@ -70,7 +72,9 @@ typedef struct tls_reload_task
  *
  * @return 0 on success, -1 on failure with errmsg populated
  */
-static int tls_reload_do(str *config_file, char *errmsg, int errmsg_size)
+static pthread_mutex_t tls_reload_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static int tls_reload_cfg(str *config_file, char *errmsg, int errmsg_size)
 {
 	tls_domains_cfg_t *cfg = NULL;
 
@@ -102,24 +106,36 @@ static int tls_reload_do(str *config_file, char *errmsg, int errmsg_size)
 
 	DBG("TLS configuration successfully loaded");
 
+#ifdef KSR_SSL_COMMON
+	/* load the HSM/engine keys before publishing the new cfg */
+	if(ksr_tcp_main_threads > 0 && tls_reload_engine_keys(cfg) < 0) {
+		snprintf(errmsg, errmsg_size,
+				"HSM/engine key load failed, TLS configuration kept"
+				" (consult server log)");
+		tls_free_cfg(cfg);
+		return -1;
+	}
+#endif /* KSR_SSL_COMMON */
+
 	lock_get(tls_domains_cfg_lock);
 	cfg->next = (*tls_domains_cfg);
 	*tls_domains_cfg = cfg;
 	lock_release(tls_domains_cfg_lock);
 
-#ifdef KSR_SSL_COMMON
-	/* reload HSM/engine keys into the new SSL_CTX.
-	 */
-	if(ksr_tcp_main_threads > 0 && tls_reload_engine_keys() < 0) {
-		snprintf(errmsg, errmsg_size,
-				"TLS config reloaded but HSM/engine key reload failed"
-				" (consult server log)");
-		return -1;
-	}
-#endif /* KSR_SSL_COMMON */
-
 	LM_INFO("TLS configuration reloaded\n");
 	return 0;
+}
+
+/* mode 2: pool threads run reloads; serialize them for the config parser
+ * statics */
+static int tls_reload_do(str *config_file, char *errmsg, int errmsg_size)
+{
+	int ret;
+
+	pthread_mutex_lock(&tls_reload_mutex);
+	ret = tls_reload_cfg(config_file, errmsg, errmsg_size);
+	pthread_mutex_unlock(&tls_reload_mutex);
+	return ret;
 }
 
 /**
@@ -333,9 +349,15 @@ static void tls_list(rpc_t *rpc, void *c)
 					dst_ip, "dst_port", con->rcv.dst_port);
 			if(tls_d) {
 				tls_info = tls_info_buf;
-				/* tls data */
+				/* tls data; try the write lock: under TCPCONN_LOCK, a holder
+				 * can wait for TCPCONN_LOCK (mode 0: tls:connection-out) */
+				if(lock_try(&con->write_lock) != 0) {
+					rpc->struct_add(handle, "sddds", "cipher", tls_info,
+							"ct_wq_size", 0, "enc_rd_buf", 0, "flags",
+							tls_d->flags, "state", "busy");
+					continue;
+				}
 				state = "unknown/error";
-				lock_get(&con->write_lock);
 				switch(tls_d->state) {
 					case S_TLS_NONE:
 						state = "none/init";

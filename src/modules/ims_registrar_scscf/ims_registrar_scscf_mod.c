@@ -99,6 +99,8 @@ char *scscf_user_data_dtd = 0; /* Path to "CxDataType.dtd" */
 char *scscf_user_data_xsd =
 		0; /* Path to "CxDataType_Rel6.xsd" or "CxDataType_Rel7.xsd" */
 int scscf_support_wildcardPSI = 0;
+int sar_on_unreg_expiry =
+		0; /**< send SAR when the profile of an unregistered identity is dropped */
 int store_data_on_dereg =
 		0; /**< should we store SAR data on de-registration  */
 unsigned int send_vs_callid_avp =
@@ -205,6 +207,9 @@ int subscription_min_expires =
 int subscription_max_expires =
 		1000000; /**< maximum subscription expiration time 		*/
 int subscription_expires_range = 0;
+/**< accept reg event subscriptions from the application servers of the
+ * initial filter criteria (3GPP TS 24.229 5.4.2.1.1) */
+int subscription_allow_ifc_as = 1;
 int contact_expires_buffer_percentage =
 		10; /**< percentage we expiry for contact we will substrace from reg response to UE */
 
@@ -325,6 +330,7 @@ static param_export_t params[] = {
 	{"support_wildcardPSI", PARAM_INT, &scscf_support_wildcardPSI},
 	{"scscf_name", PARAM_STR, &scscf_name_str}, //TODO: need to set this to default
 	{"store_profile_dereg", PARAM_INT, &store_data_on_dereg},
+	{"sar_on_unreg_expiry", PARAM_INT, &sar_on_unreg_expiry},
 	{"cxdx_forced_peer", PARAM_STR, &cxdx_forced_peer},
 	{"cxdx_dest_realm", PARAM_STR, &cxdx_dest_realm},
 	{"subscription_default_expires", PARAM_INT, &subscription_default_expires},
@@ -333,6 +339,7 @@ static param_export_t params[] = {
 	{"expires_buffer_percent", PARAM_INT, &contact_expires_buffer_percentage},
 	{"ue_unsubscribe_on_dereg", PARAM_INT, &ue_unsubscribe_on_dereg},
 	{"subscription_expires_range", PARAM_INT, &subscription_expires_range},
+	{"subscription_allow_ifc_as", PARAM_INT, &subscription_allow_ifc_as},
 	{"user_data_always", PARAM_INT, &user_data_always},
 	{"error_reply_code", PARAM_INT, &error_reply_code},
 	{"notification_list_size_threshold", PARAM_INT, &notification_list_size_threshold},

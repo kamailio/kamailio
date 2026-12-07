@@ -578,7 +578,7 @@ int ht_dmq_send_sync(dmq_node_t *node, str *htname)
 	now = time(NULL);
 
 	while(ht != NULL) {
-		if(!ht->dmqreplicate)
+		if(!ht->dmqreplicate && ht_enable_dmq)
 			goto skip;
 
 		if(htname != NULL && htname->len > 0) {

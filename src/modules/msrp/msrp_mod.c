@@ -175,7 +175,7 @@ static int mod_init(void)
 		register_sync_timers(1);
 	}
 
-	sr_event_register_cb(SREV_TCP_MSRP_FRAME, msrp_frame_received);
+	sr_event_register_cb(SREV_TCP_MSRP_FRAME, msrp_frame_received, 0);
 
 	if(!module_loaded("tls")) {
 		LM_WARN("\"tls\" module is not loaded. TLS is mandatory for"

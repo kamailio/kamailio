@@ -217,6 +217,30 @@ modparam("pua", "check_remote_contact", 0)
       </example>
     </section>
 
+    <section id="ims_registrar_scscf.p.subscription_allow_ifc_as">
+      <title>subscription_allow_ifc_as (int)</title>
+
+      <para>If set to 1, can_subscribe_to_reg() also accepts a subscriber
+      whose P-Asserted-Identity is the server name of an application server
+      in the initial filter criteria of the user. 3GPP TS 24.229 5.4.2.1.1
+      lists the application servers of the initial filter criteria that are
+      part of the trust domain among the authorized subscribers. Set it to 0
+      if application servers outside the trust domain are provisioned in the
+      initial filter criteria. The URIs are compared by user, host and port
+      (a missing port is 5060); their parameters are not compared.</para>
+
+      <para><emphasis> Default value is 1. </emphasis></para>
+
+      <example>
+        <title>Set <varname>subscription_allow_ifc_as
+        </varname>parameter</title>
+
+        <programlisting format="linespecific">...
+        modparam("ims_registrar_scscf", "subscription_allow_ifc_as", 0)
+...</programlisting>
+      </example>
+    </section>
+
     <section>
       <title>subscription_min_expires (int)</title>
 
@@ -355,6 +379,29 @@ modparam("pua", "check_remote_contact", 0)
 
         <programlisting format="linespecific">...
         modparam("ims_registrar_scscf", "store_profile_dereg", 1)
+...</programlisting>
+      </example>
+    </section>
+
+    <section>
+      <title>sar_on_unreg_expiry (int)</title>
+
+      <para>When the S-CSCF drops the profile it stored for an unregistered
+      identity (after an UNREGISTERED_USER server assignment, see
+      <varname>unreg_validity</varname> of ims_usrloc_scscf), send a SAR
+      with Server-Assignment-Type ADMINISTRATIVE_DEREGISTRATION, so that the
+      HSS moves the identity to Not Registered and clears the S-CSCF name
+      (3GPP TS 29.228 6.1.2.1). With 0 the profile is dropped without a SAR
+      and the HSS keeps the S-CSCF name assigned to the unregistered
+      identity.</para>
+
+      <para><emphasis> Default value 0.</emphasis></para>
+
+      <example>
+        <title>Set <varname>sar_on_unreg_expiry</varname>parameter</title>
+
+        <programlisting format="linespecific">...
+        modparam("ims_registrar_scscf", "sar_on_unreg_expiry", 1)
 ...</programlisting>
       </example>
     </section>

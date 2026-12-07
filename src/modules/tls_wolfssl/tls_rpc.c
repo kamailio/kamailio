@@ -42,9 +42,13 @@
 #include "tls_rpc.h"
 #include "tls_cfg.h"
 
+#include <pthread.h>
+
 static const char *tls_reload_doc[2] = {"Reload TLS configuration file", 0};
 
-static int tls_reload_do(str *config_file, char *errmsg, int errmsg_size)
+static pthread_mutex_t tls_reload_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static int tls_reload_cfg(str *config_file, char *errmsg, int errmsg_size)
 {
 	tls_domains_cfg_t *cfg = NULL;
 
@@ -76,19 +80,34 @@ static int tls_reload_do(str *config_file, char *errmsg, int errmsg_size)
 
 	DBG("TLS configuration successfully loaded");
 
+	/* load the PKCS#11 keys before publishing the new cfg */
+	if(tls_load_pkcs11_keys(cfg, &srv_defaults, &cli_defaults) < 0) {
+		snprintf(errmsg, errmsg_size,
+				"PKCS#11 key load failed, TLS configuration kept"
+				" (consult server log)");
+		tls_free_cfg(cfg);
+		return -1;
+	}
+
 	lock_get(tls_domains_cfg_lock);
 	cfg->next = (*tls_domains_cfg);
 	*tls_domains_cfg = cfg;
 	lock_release(tls_domains_cfg_lock);
 
-	if(tls_load_pkcs11_keys(*tls_domains_cfg, &srv_defaults, &cli_defaults)
-			< 0) {
-		LM_ERR("failed to load PKCS#11 keys in child process(es)\n");
-		return -1;
-	}
-
 	LM_INFO("TLS configuration reloaded\n");
 	return 0;
+}
+
+/* mode 2: pool threads run reloads; serialize them for the config parser
+ * statics */
+static int tls_reload_do(str *config_file, char *errmsg, int errmsg_size)
+{
+	int ret;
+
+	pthread_mutex_lock(&tls_reload_mutex);
+	ret = tls_reload_cfg(config_file, errmsg, errmsg_size);
+	pthread_mutex_unlock(&tls_reload_mutex);
+	return ret;
 }
 
 typedef struct tls_reload_task
@@ -363,7 +382,7 @@ static void tls_list(rpc_t *rpc, void *c)
 	TCPCONN_LOCK;
 	for(i = 0; i < TCP_ID_HASH_SIZE; i++) {
 		for(con = tcpconn_id_hash[i]; con; con = con->id_next) {
-			if(con->rcv.proto != PROTO_TLS)
+			if(con->rcv.proto != PROTO_TLS && con->rcv.proto != PROTO_WSS)
 				continue;
 			tls_d = con->extra_data;
 			rpc->add(c, "{", &handle);
@@ -406,9 +425,15 @@ static void tls_list(rpc_t *rpc, void *c)
 					dst_ip, "dst_port", con->rcv.dst_port);
 			if(tls_d) {
 				tls_info = tls_d->ssl_cipher_desc;
-				/* tls data */
+				/* tls data; try the write lock: under TCPCONN_LOCK, a holder
+				 * can wait for TCPCONN_LOCK */
+				if(lock_try(&con->write_lock) != 0) {
+					rpc->struct_add(handle, "sdds", "cipher", tls_info,
+							"ct_wq_size", 0, "flags", tls_d->flags, "state",
+							"busy");
+					continue;
+				}
 				state = "unknown/error";
-				lock_get(&con->write_lock);
 				switch(tls_d->state) {
 					case S_TLS_NONE:
 						state = "none/init";

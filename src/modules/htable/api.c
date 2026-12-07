@@ -53,7 +53,7 @@ int ht_api_del_cell(str *hname, str *name)
 	ht = ht_get_table(hname);
 	if(ht == NULL)
 		return -1;
-	if(ht->dmqreplicate > 0
+	if(ht->dmqreplicate > 0 && ht_enable_dmq == 1
 			&& ht_dmq_replicate_action(
 					   HT_DMQ_DEL_CELL, hname, name, 0, NULL, 0, 0)
 					   != 0) {
@@ -86,7 +86,7 @@ int ht_api_add_cell_ival(
 	}
 	if(result != NULL)
 		*result = (int)htc->value.n;
-	if(ht->dmqreplicate > 0
+	if(ht->dmqreplicate > 0 && ht_enable_dmq == 1
 			&& ht_dmq_replicate_action(HT_DMQ_SET_CELL, hname, name, 0,
 					   &htc->value, 1, htc->last_modified)
 					   != 0) {
@@ -105,7 +105,7 @@ int ht_api_set_cell_expire(str *hname, str *name, int type, int_str *val)
 	ht = ht_get_table(hname);
 	if(ht == NULL)
 		return -1;
-	if(ht->dmqreplicate > 0
+	if(ht->dmqreplicate > 0 && ht_enable_dmq == 1
 			&& ht_dmq_replicate_action(
 					   HT_DMQ_SET_CELL_EXPIRE, hname, name, type, val, 0, 0)
 					   != 0) {
@@ -141,7 +141,7 @@ int ht_api_refresh_cell_expire(str *hname, str *name)
 	if(ht->htexpire == 0)
 		return 0;
 	val.n = (long)ht->htexpire;
-	if(ht->dmqreplicate > 0
+	if(ht->dmqreplicate > 0 && ht_enable_dmq == 1
 			&& ht_dmq_replicate_action(
 					   HT_DMQ_SET_CELL_EXPIRE, hname, name, 0, &val, 0, 0)
 					   != 0) {
@@ -173,7 +173,7 @@ int ht_api_rm_cell_re(str *hname, str *sre, int mode)
 	ht = ht_get_table(hname);
 	if(ht == NULL)
 		return -1;
-	if(ht->dmqreplicate > 0) {
+	if(ht->dmqreplicate > 0 && ht_enable_dmq == 1) {
 		isval.s.s = sre->s;
 		isval.s.len = sre->len;
 		if(ht_dmq_replicate_action(

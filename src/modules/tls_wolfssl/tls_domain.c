@@ -695,11 +695,15 @@ static void sr_ssl_ctx_info_callback(const SSL *ssl, int event, int ret)
 	struct tls_extra_data *data = 0;
 	int tls_dbg;
 
+	if(!(event & (SSL_CB_HANDSHAKE_START | SSL_CB_HANDSHAKE_DONE)))
+		return;
+	data = (struct tls_extra_data *)wolfSSL_get_app_data(ssl);
+	if(data == 0)
+		return; /* not (yet) a connection of this module */
+
 	if(event & SSL_CB_HANDSHAKE_START) {
 		tls_dbg = cfg_get(tls, tls_cfg, debug);
 		LOG(tls_dbg, "SSL handshake started\n");
-		if(data == 0)
-			data = (struct tls_extra_data *)wolfSSL_get_app_data(ssl);
 		if(data->flags & F_TLS_CON_HANDSHAKED) {
 			LOG(tls_dbg, "SSL renegotiation initiated by client\n");
 			data->flags |= F_TLS_CON_RENEGOTIATION;
@@ -707,8 +711,6 @@ static void sr_ssl_ctx_info_callback(const SSL *ssl, int event, int ret)
 	}
 	if(event & SSL_CB_HANDSHAKE_DONE) {
 		tls_dbg = cfg_get(tls, tls_cfg, debug);
-		if(data == 0)
-			data = (struct tls_extra_data *)wolfSSL_get_app_data(ssl);
 		LOG(tls_dbg, "SSL handshake done\n");
 		data->flags |= F_TLS_CON_HANDSHAKED;
 	}
@@ -831,6 +833,7 @@ static int tls_ssl_ctx_set_read_ahead(WOLFSSL_CTX *ctx, long val, void *unused)
 static int tls_server_name_cb(SSL *ssl, int *ad, void *private)
 {
 	tls_domain_t *orig_domain, *new_domain;
+	tls_extra_data_t *data;
 	str server_name;
 
 	orig_domain = (tls_domain_t *)private;
@@ -845,7 +848,10 @@ static int tls_server_name_cb(SSL *ssl, int *ad, void *private)
 
 	server_name.len = strlen(server_name.s);
 
-	new_domain = tls_lookup_cfg(*tls_domains_cfg, TLS_DOMAIN_SRV,
+	/* look up in the connection's cfg: it holds a ref across tls.reload */
+	data = (tls_extra_data_t *)wolfSSL_get_app_data(ssl);
+	new_domain = tls_lookup_cfg(
+			(data && data->cfg) ? data->cfg : *tls_domains_cfg, TLS_DOMAIN_SRV,
 			&orig_domain->ip, orig_domain->port, &server_name, 0);
 	if(new_domain == NULL) {
 		LM_DBG("TLS domain for socket [%s:%d] and server_name='%s' "

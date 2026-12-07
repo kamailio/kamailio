@@ -49,6 +49,7 @@
 #include "shm_init.h"
 #include "str_list.h"
 #include "daemonize.h"
+#include "coreparam.h"
 
 #include <sys/stat.h>
 #include <regex.h>
@@ -61,6 +62,15 @@
 
 static struct sr_module *_ksr_modules_list = NULL;
 static str_list_t *_ksr_loadmod_strlist = NULL;
+
+typedef struct ksr_module_init_rule
+{
+	char *before;
+	char *after;
+	struct ksr_module_init_rule *next;
+} ksr_module_init_rule_t;
+
+static ksr_module_init_rule_t *_ksr_module_init_rules = NULL;
 
 
 /*We need to define this symbol on Solaris becuase libcurl relies on libnspr which looks for this symbol.
@@ -107,6 +117,49 @@ response_function *mod_response_cbks = 0;
 
 /* number of usec to wait before initializing a module */
 static unsigned int modinit_delay = 0;
+
+static int ksr_module_init_add_rule(const char *before, const char *after)
+{
+	ksr_module_init_rule_t *rule;
+	size_t before_len;
+	size_t after_len;
+
+	if(before == NULL || after == NULL || before[0] == '\0'
+			|| after[0] == '\0') {
+		LM_ERR("invalid module initialization ordering rule\n");
+		return -1;
+	}
+
+	for(rule = _ksr_module_init_rules; rule; rule = rule->next) {
+		if(strcmp(rule->before, before) == 0 && strcmp(rule->after, after) == 0)
+			return 0;
+	}
+
+	before_len = strlen(before) + 1;
+	after_len = strlen(after) + 1;
+	rule = pkg_malloc(sizeof(*rule) + before_len + after_len);
+	if(rule == NULL) {
+		PKG_MEM_ERROR;
+		return -1;
+	}
+	rule->before = (char *)(rule + 1);
+	rule->after = rule->before + before_len;
+	memcpy(rule->before, before, before_len);
+	memcpy(rule->after, after, after_len);
+	rule->next = _ksr_module_init_rules;
+	_ksr_module_init_rules = rule;
+	return 0;
+}
+
+int ksr_module_init_before(const char *crtmod, const char *posmod)
+{
+	return ksr_module_init_add_rule(crtmod, posmod);
+}
+
+int ksr_module_init_after(const char *crtmod, const char *posmod)
+{
+	return ksr_module_init_add_rule(posmod, crtmod);
+}
 
 unsigned int set_modinit_delay(unsigned int v)
 {
@@ -879,6 +932,7 @@ void *find_param_export(struct sr_module *mod, char *name, modparam_t type_mask,
 void destroy_modules()
 {
 	struct sr_module *t, *foo;
+	ksr_module_init_rule_t *rule, *next_rule;
 
 	_sr_destroy_modules_phase = 1;
 	if(_ksr_shutdown_phase != NULL) {
@@ -908,6 +962,11 @@ void destroy_modules()
 		pkg_free(mod_response_cbks);
 		mod_response_cbks = 0;
 	}
+	for(rule = _ksr_module_init_rules; rule; rule = next_rule) {
+		next_rule = rule->next;
+		pkg_free(rule);
+	}
+	_ksr_module_init_rules = NULL;
 }
 
 
@@ -1031,39 +1090,249 @@ void ksr_module_set_flag(unsigned int flag)
 	ksr_module_init_ptr->modflags |= flag;
 }
 
-/* recursive module initialization; (recursion is used to
- * process the module linear list in the same order in
- * which modules are loaded in config file
-*/
-static int init_mod(struct sr_module *m)
+/* Initialize one module without changing the module list. */
+static int init_mod_one(struct sr_module *m)
 {
 	int ret;
+
+	if(m->exports.init_mod_f) {
+		LM_DBG("%s\n", m->exports.name);
+		ksr_module_init_ptr = m;
+		ret = m->exports.init_mod_f();
+		ksr_module_init_ptr = NULL;
+		if(ret != 0) {
+			LM_ERR("Error while initializing module %s (%s)\n", m->exports.name,
+					m->path);
+			return -1;
+		}
+	}
+	return 0;
+}
+
+/* Recursive traversal restores the configuration-file load order. */
+static int init_mod(struct sr_module *m)
+{
 	if(m) {
 		/* iterate through the list; if error occurs,
 		 * propagate it up the stack
 		 */
 		if(init_mod(m->next) != 0)
 			return -1;
-		if(m->exports.init_mod_f) {
-			LM_DBG("%s\n", m->exports.name);
-			ksr_module_init_ptr = m;
-			ret = m->exports.init_mod_f();
-			ksr_module_init_ptr = NULL;
-			if(ret != 0) {
-				LM_ERR("Error while initializing module %s (%s)\n",
-						m->exports.name, m->path);
-				return -1;
-			} else {
-				/* module correctly initialized */
-				return 0;
-			}
-		}
-		/* no init function -- proceed with success */
-		return 0;
+		return init_mod_one(m);
 	} else {
 		/* end of list */
 		return 0;
 	}
+}
+
+static int ksr_module_init_index(
+		sr_module_t **modules, int module_count, const char *name)
+{
+	int i;
+
+	for(i = 0; i < module_count; i++) {
+		if(strcmp(modules[i]->exports.name, name) == 0)
+			return i;
+	}
+	return -1;
+}
+
+static int ksr_module_init_is_wildcard(const char *name)
+{
+	return name[0] == '*' && name[1] == '\0';
+}
+
+/*
+ * Build a stable topological order for mod_init callbacks. The module list is
+ * deliberately left untouched because its order is also used by other module
+ * lifecycle and lookup operations.
+ *
+ * Return 1 when an order was built, 0 when there are no applicable rules, and
+ * -1 on error.
+ */
+static int ksr_module_init_order(sr_module_t ***ordered, int *ordered_count)
+{
+	ksr_module_init_rule_t *rule;
+	sr_module_t *module;
+	sr_module_t **modules;
+	sr_module_t **result;
+	int *indegree;
+	unsigned char *selected;
+	int module_count;
+	int applicable;
+	int before;
+	int after;
+	int i;
+	int j;
+	int pick;
+
+	*ordered = NULL;
+	*ordered_count = 0;
+	if(_ksr_module_init_rules == NULL)
+		return 0;
+
+	module_count = 0;
+	for(module = _ksr_modules_list; module; module = module->next)
+		module_count++;
+	if(module_count == 0)
+		return 0;
+
+	modules = pkg_malloc(sizeof(*modules) * module_count);
+	result = pkg_malloc(sizeof(*result) * module_count);
+	indegree = pkg_malloc(sizeof(*indegree) * module_count);
+	selected = pkg_malloc(sizeof(*selected) * module_count);
+	if(modules == NULL || result == NULL || indegree == NULL
+			|| selected == NULL) {
+		PKG_MEM_ERROR;
+		if(modules)
+			pkg_free(modules);
+		if(result)
+			pkg_free(result);
+		if(indegree)
+			pkg_free(indegree);
+		if(selected)
+			pkg_free(selected);
+		return -1;
+	}
+
+	i = module_count;
+	for(module = _ksr_modules_list; module; module = module->next)
+		modules[--i] = module;
+	memset(indegree, 0, sizeof(*indegree) * module_count);
+	memset(selected, 0, sizeof(*selected) * module_count);
+
+	applicable = 0;
+	for(rule = _ksr_module_init_rules; rule; rule = rule->next) {
+		if(ksr_module_init_is_wildcard(rule->before)) {
+			after = ksr_module_init_index(modules, module_count, rule->after);
+			if(after < 0) {
+				LM_DBG("ignoring module initialization ordering rule: "
+					   "module %s not loaded\n",
+						rule->after);
+				continue;
+			}
+			indegree[after] += module_count - 1;
+			applicable += module_count - 1;
+			continue;
+		}
+		if(ksr_module_init_is_wildcard(rule->after)) {
+			before = ksr_module_init_index(modules, module_count, rule->before);
+			if(before < 0) {
+				LM_DBG("ignoring module initialization ordering rule: "
+					   "module %s not loaded\n",
+						rule->before);
+				continue;
+			}
+			for(j = 0; j < module_count; j++) {
+				if(j != before)
+					indegree[j]++;
+			}
+			applicable += module_count - 1;
+			continue;
+		}
+		before = ksr_module_init_index(modules, module_count, rule->before);
+		after = ksr_module_init_index(modules, module_count, rule->after);
+		if(before < 0 || after < 0) {
+			LM_DBG("ignoring module initialization ordering rule %s before %s: "
+				   "module not loaded\n",
+					rule->before, rule->after);
+			continue;
+		}
+		indegree[after]++;
+		applicable++;
+	}
+	if(applicable == 0) {
+		pkg_free(selected);
+		pkg_free(indegree);
+		pkg_free(result);
+		pkg_free(modules);
+		return 0;
+	}
+
+	for(i = 0; i < module_count; i++) {
+		pick = -1;
+		for(j = 0; j < module_count; j++) {
+			if(!selected[j] && indegree[j] == 0) {
+				pick = j;
+				break;
+			}
+		}
+		if(pick < 0)
+			break;
+		selected[pick] = 1;
+		result[i] = modules[pick];
+		for(rule = _ksr_module_init_rules; rule; rule = rule->next) {
+			if(ksr_module_init_is_wildcard(rule->before)) {
+				after = ksr_module_init_index(
+						modules, module_count, rule->after);
+				if(after >= 0 && pick != after)
+					indegree[after]--;
+				continue;
+			}
+			if(ksr_module_init_is_wildcard(rule->after)) {
+				before = ksr_module_init_index(
+						modules, module_count, rule->before);
+				if(before == pick) {
+					for(j = 0; j < module_count; j++) {
+						if(j != before)
+							indegree[j]--;
+					}
+				}
+				continue;
+			}
+			before = ksr_module_init_index(modules, module_count, rule->before);
+			after = ksr_module_init_index(modules, module_count, rule->after);
+			if(before == pick && after >= 0)
+				indegree[after]--;
+		}
+	}
+
+	if(i != module_count) {
+		LM_ERR("cyclic module initialization ordering constraints detected\n");
+		for(j = 0; j < module_count; j++) {
+			if(!selected[j])
+				LM_ERR("module blocked by initialization cycle: %s\n",
+						modules[j]->exports.name);
+		}
+		for(rule = _ksr_module_init_rules; rule; rule = rule->next) {
+			if(ksr_module_init_is_wildcard(rule->before)) {
+				after = ksr_module_init_index(
+						modules, module_count, rule->after);
+				if(after >= 0 && !selected[after])
+					LM_ERR("unresolved constraint: %s must initialize after "
+						   "every other module\n",
+							rule->after);
+				continue;
+			}
+			if(ksr_module_init_is_wildcard(rule->after)) {
+				before = ksr_module_init_index(
+						modules, module_count, rule->before);
+				if(before >= 0 && !selected[before])
+					LM_ERR("unresolved constraint: %s must initialize before "
+						   "every other module\n",
+							rule->before);
+				continue;
+			}
+			before = ksr_module_init_index(modules, module_count, rule->before);
+			after = ksr_module_init_index(modules, module_count, rule->after);
+			if(before >= 0 && after >= 0 && !selected[before]
+					&& !selected[after])
+				LM_ERR("unresolved constraint: %s must initialize before %s\n",
+						rule->before, rule->after);
+		}
+		pkg_free(selected);
+		pkg_free(indegree);
+		pkg_free(result);
+		pkg_free(modules);
+		return -1;
+	}
+
+	pkg_free(selected);
+	pkg_free(indegree);
+	pkg_free(modules);
+	*ordered = result;
+	*ordered_count = module_count;
+	return 1;
 }
 
 /*
@@ -1073,12 +1342,37 @@ static int init_mod(struct sr_module *m)
 int init_modules(void)
 {
 	struct sr_module *t;
+	sr_module_t **ordered;
+	int ordered_count;
 	int i;
+	int order_ret;
 
-	if(async_task_init() < 0)
+	if(ksr_coreparam_modinit != 0) {
+		order_ret = ksr_module_init_order(&ordered, &ordered_count);
+	} else {
+		ordered = NULL;
+		ordered_count = 0;
+		order_ret = 0;
+	}
+	if(order_ret < 0)
 		return -1;
 
-	i = init_mod(_ksr_modules_list);
+	if(async_task_init() < 0) {
+		if(ordered)
+			pkg_free(ordered);
+		return -1;
+	}
+
+	if(order_ret == 0) {
+		i = init_mod(_ksr_modules_list);
+	} else {
+		for(i = 0; i < ordered_count; i++) {
+			if(init_mod_one(ordered[i]) != 0)
+				break;
+		}
+		i = (i == ordered_count) ? 0 : -1;
+		pkg_free(ordered);
+	}
 	if(i != 0)
 		return i;
 

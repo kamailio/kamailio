@@ -403,6 +403,11 @@ st/scscf")
 
    Default value is 1800
 
+   When the time is over and the record has no contacts and no
+   subscriptions, the UL_IMPU_UNREG_EXPIRED callbacks are run and the
+   record is deleted. The S-CSCF registrar can use the callback to have
+   the HSS clear the S-CSCF name (its sar_on_unreg_expiry parameter).
+
    Example 1.20. Set unreg_validity parameter
 ...
         modparam("ims_usrloc_scscf", "unreg_validity", 0)

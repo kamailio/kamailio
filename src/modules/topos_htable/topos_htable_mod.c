@@ -93,6 +93,7 @@ static int mod_init(void)
 	_tps_storage_api.update_dialog = tps_htable_update_dialog;
 	_tps_storage_api.clean_dialogs = tps_htable_clean_dialogs;
 	_tps_storage_api.end_dialog = tps_htable_end_dialog;
+	_tps_storage_api.is_initiator = tps_htable_is_initiator;
 
 	if(_tps_api.set_storage_api(&_tps_storage_api) < 0) {
 		LM_ERR("failed to set topos storage api\n");

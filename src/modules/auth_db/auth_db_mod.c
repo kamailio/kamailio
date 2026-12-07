@@ -477,6 +477,10 @@ static sr_kemi_t sr_kemi_auth_db_exports[] = {
  */
 int mod_register(char *path, int *dlflags, void *p1, void *p2)
 {
+	if(ksr_module_init_after("auth_db", "auth") < 0) {
+		return -1;
+	}
+
 	sr_kemi_modules_add(sr_kemi_auth_db_exports);
 	return 0;
 }

@@ -73,13 +73,18 @@ Juha Heinanen
               3.40. enable_pres_sync_dmq (integer)
               3.41. enable_subs_dmq (integer)
               3.42. enable_subs_sync_dmq (integer)
-              3.43. skip_notify_dmq (integer)
-              3.44. default_socket (str)
-              3.45. pres_subs_mode (integer)
-              3.46. delete_same_subs (integer)
-              3.47. timer_mode (integer)
-              3.48. subs_respond_200 (integer)
-              3.49. dmq_peer_id (string)
+              3.43. batch_msg_pres (integer)
+              3.44. batch_msg_subs (integer)
+              3.45. batch_msg_size (integer)
+              3.46. batch_size (integer)
+              3.47. batch_usleep (integer)
+              3.48. skip_notify_dmq (integer)
+              3.49. default_socket (str)
+              3.50. pres_subs_mode (integer)
+              3.51. delete_same_subs (integer)
+              3.52. timer_mode (integer)
+              3.53. subs_respond_200 (integer)
+              3.54. dmq_peer_id (string)
 
         4. Functions
 
@@ -183,23 +188,28 @@ Juha Heinanen
    1.40. Set enable_pres_sync_dmq parameter
    1.41. Set enable_subs_dmq parameter
    1.42. Set enable_subs_sync_dmq parameter
-   1.43. Set skip_notify_dmq parameter
-   1.44. Set default_socket parameter
-   1.45. Set pres_subs_mode parameter
-   1.46. Set delete_same_subs parameter
-   1.47. Set timer_mode parameter
-   1.48. Set subs_respond_200 parameter
-   1.49. Set dmq_peer_id parameter
-   1.50. handle_publish usage
-   1.51. handle_subscribe usage
-   1.52. pres_auth_status usage
-   1.53. pres_has_subscribers usage
-   1.54. pres_refresh_watchers usage
-   1.55. pres_update_watchers usage
-   1.56. $subs(name) usage
-   1.57. $notify_reply(name) usage
-   1.58. $notify_reply(name) usage
-   1.59. Disable innodb_snapshot_isolation for presence
+   1.43. Set batch_msg_pres parameter
+   1.44. Set batch_msg_subs parameter
+   1.45. Set batch_msg_size parameter
+   1.46. Set batch_size parameter
+   1.47. Set batch_usleep parameter
+   1.48. Set skip_notify_dmq parameter
+   1.49. Set default_socket parameter
+   1.50. Set pres_subs_mode parameter
+   1.51. Set delete_same_subs parameter
+   1.52. Set timer_mode parameter
+   1.53. Set subs_respond_200 parameter
+   1.54. Set dmq_peer_id parameter
+   1.55. handle_publish usage
+   1.56. handle_subscribe usage
+   1.57. pres_auth_status usage
+   1.58. pres_has_subscribers usage
+   1.59. pres_refresh_watchers usage
+   1.60. pres_update_watchers usage
+   1.61. $subs(name) usage
+   1.62. $notify_reply(name) usage
+   1.63. $notify_reply(name) usage
+   1.64. Disable innodb_snapshot_isolation for presence
    2.1. presence_api_t structure
 
 Chapter 1. Admin Guide
@@ -256,13 +266,18 @@ Chapter 1. Admin Guide
         3.40. enable_pres_sync_dmq (integer)
         3.41. enable_subs_dmq (integer)
         3.42. enable_subs_sync_dmq (integer)
-        3.43. skip_notify_dmq (integer)
-        3.44. default_socket (str)
-        3.45. pres_subs_mode (integer)
-        3.46. delete_same_subs (integer)
-        3.47. timer_mode (integer)
-        3.48. subs_respond_200 (integer)
-        3.49. dmq_peer_id (string)
+        3.43. batch_msg_pres (integer)
+        3.44. batch_msg_subs (integer)
+        3.45. batch_msg_size (integer)
+        3.46. batch_size (integer)
+        3.47. batch_usleep (integer)
+        3.48. skip_notify_dmq (integer)
+        3.49. default_socket (str)
+        3.50. pres_subs_mode (integer)
+        3.51. delete_same_subs (integer)
+        3.52. timer_mode (integer)
+        3.53. subs_respond_200 (integer)
+        3.54. dmq_peer_id (string)
 
    4. Functions
 
@@ -388,13 +403,18 @@ Chapter 1. Admin Guide
    3.40. enable_pres_sync_dmq (integer)
    3.41. enable_subs_dmq (integer)
    3.42. enable_subs_sync_dmq (integer)
-   3.43. skip_notify_dmq (integer)
-   3.44. default_socket (str)
-   3.45. pres_subs_mode (integer)
-   3.46. delete_same_subs (integer)
-   3.47. timer_mode (integer)
-   3.48. subs_respond_200 (integer)
-   3.49. dmq_peer_id (string)
+   3.43. batch_msg_pres (integer)
+   3.44. batch_msg_subs (integer)
+   3.45. batch_msg_size (integer)
+   3.46. batch_size (integer)
+   3.47. batch_usleep (integer)
+   3.48. skip_notify_dmq (integer)
+   3.49. default_socket (str)
+   3.50. pres_subs_mode (integer)
+   3.51. delete_same_subs (integer)
+   3.52. timer_mode (integer)
+   3.53. subs_respond_200 (integer)
+   3.54. dmq_peer_id (string)
 
 3.1. db_url(str)
 
@@ -1045,18 +1065,83 @@ modparam("presence", "enable_subs_dmq", 1)
 modparam("presence", "enable_subs_sync_dmq", 1)
 ...
 
-3.43. skip_notify_dmq (integer)
+3.43. batch_msg_pres (integer)
+
+   Maximum number of presentities a full DMQ sync puts in one message.
+   Batching is off at 1, the maximum is 150. All DMQ nodes must support
+   batched messages.
+
+   Default value is 1.
+
+   Example 1.43. Set batch_msg_pres parameter
+...
+modparam("presence", "batch_msg_pres", 150)
+...
+
+3.44. batch_msg_subs (integer)
+
+   Maximum number of subscriptions a full DMQ sync puts in one message.
+   Batching is off at 1, the maximum is 150. All DMQ nodes must support
+   batched messages.
+
+   Default value is 1.
+
+   Example 1.44. Set batch_msg_subs parameter
+...
+modparam("presence", "batch_msg_subs", 150)
+...
+
+3.45. batch_msg_size (integer)
+
+   Size in bytes after which a batched full DMQ sync message is sent, even
+   with fewer items than batch_msg_pres or batch_msg_subs. The maximum is
+   60000. A batched message can be a few KB larger than this value, and
+   the receiving nodes must accept it: set the core parameters
+   msg_recv_max_size and, for TCP, tcp_rd_buf_size high enough, for
+   example to 65536.
+
+   Default value is 60000.
+
+   Example 1.45. Set batch_msg_size parameter
+...
+modparam("presence", "batch_msg_size", 60000)
+...
+
+3.46. batch_size (integer)
+
+   Number of messages a full DMQ sync sends before it sleeps batch_usleep,
+   between hash table slots. Pacing is off unless both are above 0.
+
+   Default value is 0.
+
+   Example 1.46. Set batch_size parameter
+...
+modparam("presence", "batch_size", 10)
+...
+
+3.47. batch_usleep (integer)
+
+   Microseconds a full DMQ sync sleeps after each batch_size messages.
+
+   Default value is 0.
+
+   Example 1.47. Set batch_usleep parameter
+...
+modparam("presence", "batch_usleep", 25000)
+...
+
+3.48. skip_notify_dmq (integer)
 
    Skip sending Notify messages if presentity was received by DMQ.
 
    Default value is 0.
 
-   Example 1.43. Set skip_notify_dmq parameter
+   Example 1.48. Set skip_notify_dmq parameter
 ...
 modparam("presence", "skip_notify_dmq", 1)
 ...
 
-3.44. default_socket (str)
+3.49. default_socket (str)
 
    Default socket name to rewrite socket info in subcription that was
    received by DMQ.
@@ -1064,12 +1149,12 @@ modparam("presence", "skip_notify_dmq", 1)
    By default is not defined. Socket info will be original value from DMQ
    message.
 
-   Example 1.44. Set default_socket parameter
+   Example 1.49. Set default_socket parameter
 ...
 modparam("presence", "default_socket", "udp:192.168.0.125:5060")
 ...
 
-3.45. pres_subs_mode (integer)
+3.50. pres_subs_mode (integer)
 
    Allow disabling cloning subscription structure for pv $subs(...),
    saving the pkg memory and copy operations for all its fields. If 1 the
@@ -1077,35 +1162,35 @@ modparam("presence", "default_socket", "udp:192.168.0.125:5060")
 
    Default value is 1.
 
-   Example 1.45. Set pres_subs_mode parameter
+   Example 1.50. Set pres_subs_mode parameter
 ...
 modparam("presence", "pres_subs_mode", 0)
 ...
 
-3.46. delete_same_subs (integer)
+3.51. delete_same_subs (integer)
 
    Enable deleting of subscriptions with the same presence uri and callid.
 
    Default value is 0 (disabled behavior).
 
-   Example 1.46. Set delete_same_subs parameter
+   Example 1.51. Set delete_same_subs parameter
 ...
 modparam("presence", "delete_same_subs", 1)
 ...
 
-3.47. timer_mode (integer)
+3.52. timer_mode (integer)
 
    Specify what timer process to be used. If set to 0, the core main timer
    is used. If set to 1, the core secondary timer is used.
 
    Default value is 1.
 
-   Example 1.47. Set timer_mode parameter
+   Example 1.52. Set timer_mode parameter
 ...
 modparam("presence", "timer_mode", 0)
 ...
 
-3.48. subs_respond_200 (integer)
+3.53. subs_respond_200 (integer)
 
    Specify the response code for accepted SUBSCRIBE requests. If set to 0,
    "202 Accepted" will be returned (default behaviour till version 5.5).
@@ -1114,12 +1199,12 @@ modparam("presence", "timer_mode", 0)
 
    Default value is 1.
 
-   Example 1.48. Set subs_respond_200 parameter
+   Example 1.53. Set subs_respond_200 parameter
 ...
 modparam("presence", "subs_respond_200", 0)
 ...
 
-3.49. dmq_peer_id (string)
+3.54. dmq_peer_id (string)
 
    The DMQ peer identifier for presence replication. This allows
    customizing the peer name used in DMQ communication, which can be
@@ -1127,7 +1212,7 @@ modparam("presence", "subs_respond_200", 0)
 
    Default value is “presence”.
 
-   Example 1.49. Set dmq_peer_id parameter
+   Example 1.54. Set dmq_peer_id parameter
 ...
 modparam("presence", "dmq_peer_id", "presence_6.1.1")
 ...
@@ -1161,7 +1246,7 @@ modparam("presence", "dmq_peer_id", "presence_6.1.1")
 
    The module sends an appropriate stateless reply in all cases.
 
-   Example 1.50. handle_publish usage
+   Example 1.55. handle_publish usage
 ...
         if(is_method("PUBLISH"))
         {
@@ -1192,7 +1277,7 @@ modparam("presence", "dmq_peer_id", "presence_6.1.1")
 
    The module sends an appropriate stateless reply in all cases.
 
-   Example 1.51. handle_subscribe usage
+   Example 1.56. handle_subscribe usage
 ...
 if(method=="SUBSCRIBE")
     handle_subscribe();
@@ -1211,7 +1296,7 @@ if(method=="SUBSCRIBE")
 
    This function can be used from REQUEST_ROUTE.
 
-   Example 1.52. pres_auth_status usage
+   Example 1.57. pres_auth_status usage
 ...
 if (method=="MESSAGE") {
     pres_auth_status("$fu", $ru");
@@ -1229,7 +1314,7 @@ if (method=="MESSAGE") {
 
    This function can be used from ANY_ROUTE.
 
-   Example 1.53. pres_has_subscribers usage
+   Example 1.58. pres_has_subscribers usage
 ...
 if(pres_has_subscribers($var(uri), "message-summary"))
     # do something...;
@@ -1259,7 +1344,7 @@ if(pres_has_subscribers($var(uri), "message-summary"))
 
    This function can be used from ANY_ROUTE.
 
-   Example 1.54. pres_refresh_watchers usage
+   Example 1.59. pres_refresh_watchers usage
 ...
 pres_refresh_watchers("sip:test@kamailio.org", "presence", 1);
 ...
@@ -1277,7 +1362,7 @@ pres_refresh_watchers("sip:test@kamailio.org", "presence", 1);
 
    This function can be used from ANY_ROUTE.
 
-   Example 1.55. pres_update_watchers usage
+   Example 1.60. pres_update_watchers usage
 ...
 pres_update_watchers("sip:test@kamailio.org", "presence");
 ...
@@ -1473,7 +1558,7 @@ kamctl rpc presence.watcher_list basic sip:alice@sipserver.com
      * flags
      * user_agent
 
-   Example 1.56. $subs(name) usage
+   Example 1.61. $subs(name) usage
 ...
 if(handle_subscription())
 {
@@ -1489,7 +1574,7 @@ if(handle_subscription())
 
    The “attr” can be any pseudo var that accesses attributes of msg
 
-   Example 1.57. $notify_reply(name) usage
+   Example 1.62. $notify_reply(name) usage
 ...
 event_route[presence:notify-reply]
 {
@@ -1505,7 +1590,7 @@ event_route[presence:notify-reply]
 
    Fired after notify reply is received or timeout.
 
-   Example 1.58. $notify_reply(name) usage
+   Example 1.63. $notify_reply(name) usage
 ...
 event_route[presence:notify-reply]
 {
@@ -1540,7 +1625,7 @@ event_route[presence:notify-reply]
    only with servers that have this variable, otherwise the connection
    fails.
 
-   Example 1.59. Disable innodb_snapshot_isolation for presence
+   Example 1.64. Disable innodb_snapshot_isolation for presence
 ...
 # my.cnf
 [kamailio-presence]

@@ -201,6 +201,12 @@ void dlg_terminated(struct dlg_cell *dlg, int type, unsigned int termcode,
 			LM_DBG("reason header is [%.*s]\n", h->body.len, h->body.s);
 			s_reason = h->body;
 		}
+	} else if(_params->rpl == FAKED_REPLY) {
+		/* tm's own final reply: a BYE this side sent that timed out or
+		 * could not be sent at all */
+		LM_DBG("Reply is a local one\n");
+		s_reason.s = "local BYE failure";
+		s_reason.len = sizeof("local BYE failure") - 1;
 	} else if(_params->rpl) {
 		LM_DBG("Reply is [%d - %.*s]\n",
 				_params->rpl->first_line.u.reply.statuscode,

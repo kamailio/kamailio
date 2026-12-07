@@ -38,6 +38,7 @@
 #include <sys/types.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/ioctl.h> /* FIONREAD: a PROXY v2 header past the peek buffer */
 
 #include <unistd.h>
 #include <stdlib.h> /* for abort() */
@@ -268,6 +269,8 @@ int tcp_http11_continue(struct tcp_connection *c, char *headers_end)
 	/* check for Expect header */
 	if(str_casesearch_strz(&msg, "Expect: 100-continue") != NULL) {
 		init_dst_from_rcv(&dst, &c->rcv);
+		/* send on c: rcv.proto_reserved1 is 0 until the first request is in */
+		dst.id = c->id;
 		if(tcp_send(&dst, 0, HTTP11CONTINUE, HTTP11CONTINUE_LEN) < 0) {
 			LM_ERR("HTTP/1.1 continue failed\n");
 		}
@@ -1140,6 +1143,27 @@ int tcp_read_headers(
 				p++;
 				break;
 
+			case H_HTTP11_CHUNK_TRAILER:
+				/* chunk_size: 0 at the start of a line, 1 inside a line */
+				switch(*p) {
+					case '\r':
+						break;
+					case '\n':
+						if(r->chunk_size == 0) {
+							/* empty line: end of the request */
+							r->state = H_HTTP11_CHUNK_FINISH;
+							r->flags |= F_TCP_REQ_COMPLETE;
+							p++;
+							goto skip;
+						}
+						r->chunk_size = 0;
+						break;
+					default:
+						r->chunk_size = 1;
+				}
+				p++;
+				break;
+
 			case H_HTTP11_CHUNK_SIZE:
 				switch(*p) {
 					case '0':
@@ -1188,10 +1212,8 @@ int tcp_read_headers(
 						r->state = H_HTTP11_CHUNK_BODY;
 						r->bytes_to_go = r->chunk_size;
 						if(r->bytes_to_go == 0) {
-							r->state = H_HTTP11_CHUNK_FINISH;
-							r->flags |= F_TCP_REQ_COMPLETE;
-							p++;
-							goto skip;
+							/* last chunk: read the trailers up to an empty line */
+							r->state = H_HTTP11_CHUNK_TRAILER;
 						}
 						break;
 					default:
@@ -1442,6 +1464,7 @@ static int tcp_read_ws(struct tcp_connection *c, rd_conn_flags_t *read_flags)
 		if((p[pos] & 0xff) != 0 || (p[pos + 1] & 0xff) != 0
 				|| (p[pos + 2] & 0xff) != 0 || (p[pos + 3] & 0xff) != 0) {
 			LM_WARN("advertised length is too large (more than 2^32)\n");
+			r->error = TCP_REQ_BAD_LEN;
 			goto skip;
 		}
 		len = ((p[pos + 4] & 0xff) << 24) | ((p[pos + 5] & 0xff) << 16)
@@ -1460,6 +1483,7 @@ static int tcp_read_ws(struct tcp_connection *c, rd_conn_flags_t *read_flags)
 	if(len >= r->b_size) {
 		LM_WARN("advertised length (%u) greater than buffer size (%u)\n", len,
 				r->b_size);
+		r->error = TCP_REQ_BAD_LEN;
 		goto skip;
 	}
 	/* Now check the whole message has been received */
@@ -1782,9 +1806,40 @@ int receive_tcp_msg(char *tcpbuf, unsigned int len,
  *    2 when the data does not start with a PROXY header
  *    3 when no data is available yet (the caller retries on the next POLLIN)
  */
+/* PROXY v2: the largest header accepted (16 bytes + address block + TLVs) */
+#define KSR_PROXY_V2_MAX 2048
+
+/* consume a PROXY header of size bytes from fd: the first bsize bytes into
+ * buf, the rest (v2 TLVs) dropped. Returns 0, -1 on error */
+static int tcpconn_haproxy_consume(
+		int fd, void *buf, unsigned int bsize, unsigned int size)
+{
+	char tlvs[256];
+	unsigned int n;
+	int bytes;
+
+	n = (size < bsize) ? size : bsize;
+	bytes = recv(fd, buf, n, 0);
+	if(bytes != (int)n) {
+		LM_ERR("short read consuming the PROXY header (%d of %u bytes): %s\n",
+				bytes, size, (bytes < 0) ? strerror(errno) : "");
+		return -1;
+	}
+	for(size -= n; size > 0; size -= bytes) {
+		n = (size < sizeof(tlvs)) ? size : sizeof(tlvs);
+		bytes = recv(fd, tlvs, n, 0);
+		if(bytes <= 0) {
+			LM_ERR("short read consuming the PROXY v2 TLVs (%u bytes left)\n",
+					size);
+			return -1;
+		}
+	}
+	return 0;
+}
+
 int tcpconn_read_haproxy(struct tcp_connection *c)
 {
-	int bytes, fd, retval = 0;
+	int bytes, fd, avail, retval = 0;
 	uint32_t size, port;
 	char *p, *end;
 	struct ip_addr src, dst, *src_ip, *dst_ip;
@@ -1872,14 +1927,25 @@ int tcpconn_read_haproxy(struct tcp_connection *c)
 		LM_DBG("received PROXY protocol v2 header\n");
 		size = 16 + ntohs(hdr.v2.len);
 
-		if(bytes < size) {
-			return -1; /* truncated or too large header */
+		if(size > KSR_PROXY_V2_MAX) {
+			LM_ERR("PROXY v2 header too long (%u bytes)\n", size);
+			return -1;
+		}
+		/* TLVs past the peek buffer: the address block is in hdr; the
+		 * whole header must be in the socket buffer (one balancer send) */
+		if(bytes < size
+				&& (size <= sizeof(hdr) || ioctl(fd, FIONREAD, &avail) < 0
+						|| avail < (int)size)) {
+			return -1; /* truncated header */
 		}
 
 		switch(hdr.v2.ver_cmd & 0xF) {
 			case 0x01: /* PROXY command */
 				switch(hdr.v2.fam) {
 					case 0x11: /* TCPv4 */
+						/* the header length must cover the address block */
+						if(ntohs(hdr.v2.len) < sizeof(hdr.v2.addr.ip4))
+							return -1;
 						src_ip->af = AF_INET;
 						src_ip->len = 4;
 						src_ip->u.addr32[0] = hdr.v2.addr.ip4.src_addr;
@@ -1893,6 +1959,9 @@ int tcpconn_read_haproxy(struct tcp_connection *c)
 						goto done;
 
 					case 0x21: /* TCPv6 */
+						/* the header length must cover the address block */
+						if(ntohs(hdr.v2.len) < sizeof(hdr.v2.addr.ip6))
+							return -1;
 						src_ip->af = AF_INET6;
 						src_ip->len = 16;
 						memcpy(src_ip->u.addr, hdr.v2.addr.ip6.src_addr, 16);
@@ -1903,6 +1972,10 @@ int tcpconn_read_haproxy(struct tcp_connection *c)
 						memcpy(dst_ip->u.addr, hdr.v2.addr.ip6.dst_addr, 16);
 						dst_port = htons(hdr.v2.addr.ip6.dst_port);
 
+						goto done;
+
+					case 0x00: /* AF_UNSPEC: keep the connection addresses */
+						retval = 1;
 						goto done;
 
 					default: /* unsupported protocol */
@@ -2006,16 +2079,8 @@ int tcpconn_read_haproxy(struct tcp_connection *c)
 	}
 
 done:
-	bytes = recv(fd, &hdr, size, 0);
-	if(bytes == -1) {
-		LM_ERR("failed to consume PROXY header: %s\n", strerror(errno));
+	if(tcpconn_haproxy_consume(fd, &hdr, sizeof(hdr), size) < 0)
 		return -1;
-	}
-	if(bytes != (int)size) {
-		LM_ERR("short read consuming the PROXY header (%d of %u bytes)\n",
-				bytes, size);
-		return -1;
-	}
 	if(retval == 0)
 		tcpconn_set_proxied_addr(c, &src, src_port, &dst, dst_port);
 	return retval;
@@ -2176,8 +2241,10 @@ again:
 		LM_DBG("receiving msg(%p, %d)\n", req->start,
 				(int)(req->parsed - req->start));
 #endif
-		/* rcv.bind_address should always be !=0 */
-		bind_address = con->rcv.bind_address;
+		/* rcv.bind_address should always be !=0
+		 * mode 2: set in the worker; this is a pool thread */
+		if(ksr_tcp_main_threads != 2)
+			bind_address = con->rcv.bind_address;
 
 		con->rcv.proto_reserved1 = con->id; /* copy the id */
 		c = *req->parsed; /* ugly hack: zero term the msg & save the
@@ -2237,8 +2304,10 @@ again:
 			} else
 #endif
 					if(ksr_tcp_main_threads == 2)
+				/* mode 2: keep the MSRP flag of a frame with Content-Length */
 				ret = tcp_reactor_dispatch_msg(req->start,
-						req->parsed - req->start, req->flags & F_TCP_REQ_HEP3,
+						req->parsed - req->start,
+						req->flags & (F_TCP_REQ_HEP3 | F_TCP_REQ_MSRP_FRAME),
 						&con->rcv);
 			else
 				ret = receive_tcp_msg(
@@ -2271,9 +2340,18 @@ again:
 #ifdef EXTRA_DEBUG
 			LM_DBG("preparing for new request, kept %ld bytes\n", size);
 #endif
+			/* mode 2: a message parked on a full dispatch socket: stop here;
+			 * the read job after its resume parses the rest. The read
+			 * deadline stops meanwhile (the resume restarts it) */
+			if(unlikely(tcp_reactor_dispatch_parked())) {
+				req->tvrstart.tv_sec = 0;
+				req->tvrstart.tv_usec = 0;
+				goto end_req;
+			}
 			/*if we still have some unparsed bytes, try to parse them too*/
 			goto again;
-		} else if(unlikely(con->state == S_CONN_EOF)) {
+		} else if(unlikely(con->state == S_CONN_EOF)
+				  && !tcp_reactor_dispatch_parked()) {
 			LM_DBG("EOF after reading complete request ([%s]:%u -> [%s]:%u)\n",
 					ip_addr2a(&con->rcv.src_ip), con->rcv.src_port,
 					ip_addr2a(&con->rcv.dst_ip), con->rcv.dst_port);
@@ -2343,8 +2421,9 @@ static ticks_t tcpconn_read_timeout(ticks_t t, struct timer_ln *tl, void *data)
 
 /* mode 2 worker: copy the message (SIP, HEP3 or MSRP) out of its exact-size shm
  * task into a pkg buffer of at least BUF_SIZE+1 bytes: in-place rewriters
- * (received route, textopsx, topoh, ...) grow the message up to BUF_SIZE. The buffer is kept per worker and resized on
- * demand: a worker handles one message at a time. Returns NULL on pkg OOM. */
+ * (received route, textopsx, topoh, ...) grow the message up to BUF_SIZE.
+ * The buffer is kept per worker and resized on demand: a worker handles one
+ * message at a time. Returns NULL on pkg OOM. */
 static char *tcp_reactor_rcv_copy(tcp_reactor_task_t *task)
 {
 	static char *buf = NULL;
@@ -2563,6 +2642,7 @@ inline static int handle_io(struct fd_map *fm, short events, int idx)
 			{
 				int rmret;
 				char *rbuf = tcp_reactor_rcv_copy(task);
+				bind_address = task->rcv.bind_address; /* as a mode 0 reader */
 				if(unlikely(rbuf == NULL))
 					rmret = -1;
 				else if(unlikely(task->flags & F_TCP_REQ_HEP3))

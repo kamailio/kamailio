@@ -55,7 +55,7 @@ struct module_exports exports = {
 
 static int mod_init(void)
 {
-	if(sr_event_register_cb(SREV_STUN_IN, stun_msg_receive) != 0) {
+	if(sr_event_register_cb(SREV_STUN_IN, stun_msg_receive, 0) != 0) {
 		LM_ERR("registering STUN receive call-back\n");
 		return -1;
 	}
