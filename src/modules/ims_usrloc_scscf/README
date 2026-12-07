@@ -399,7 +399,10 @@ st/scscf")
 
 3.20. unreg_validity (int)
 
-   Default validity time in seconds for unregister assignment to SCSCF
+   Validity time in seconds for an unregistered assignment to the S-CSCF.
+   A cached unregistered profile without contacts or subscribers is
+   retained until this time expires. An explicit RTR invalidation removes
+   the profile independently of this lifetime.
 
    Default value is 1800
 
