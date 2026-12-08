@@ -1156,14 +1156,12 @@ struct rtpp_node *get_rtpp_node(struct rtpp_set *rtpp_list, str *url)
 struct rtpp_set *get_rtpp_set(unsigned int set_id, unsigned int create_new)
 {
 	struct rtpp_set *rtpp_list;
-	unsigned int my_current_id = 0;
 	int new_list;
 
-	my_current_id = set_id;
 	/*search for the current_id*/
 	lock_get(rtpp_set_list->rset_head_lock);
 	rtpp_list = rtpp_set_list ? rtpp_set_list->rset_first : 0;
-	while(rtpp_list != 0 && rtpp_list->id_set != my_current_id)
+	while(rtpp_list != 0 && rtpp_list->id_set != set_id)
 		rtpp_list = rtpp_list->rset_next;
 
 	if(rtpp_list == NULL
@@ -1172,11 +1170,11 @@ struct rtpp_set *get_rtpp_set(unsigned int set_id, unsigned int create_new)
 		if(!rtpp_list) {
 			lock_release(rtpp_set_list->rset_head_lock);
 			LM_ERR("no shm memory left to create new rtpengine set %u\n",
-					my_current_id);
+					set_id);
 			return NULL;
 		}
 		memset(rtpp_list, 0, sizeof(struct rtpp_set));
-		rtpp_list->id_set = my_current_id;
+		rtpp_list->id_set = set_id;
 		rtpp_list->rset_lock = lock_alloc();
 		if(!rtpp_list->rset_lock) {
 			lock_release(rtpp_set_list->rset_head_lock);
@@ -1210,7 +1208,7 @@ struct rtpp_set *get_rtpp_set(unsigned int set_id, unsigned int create_new)
 		rtpp_set_list->rset_last = rtpp_list;
 		rtpp_set_count++;
 
-		if(my_current_id == setid_default) {
+		if(set_id == setid_default) {
 			default_rtpp_set = rtpp_list;
 		}
 	}
