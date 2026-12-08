@@ -2797,6 +2797,107 @@ static int rtpp_resize_socks(unsigned int num)
 }
 
 
+static int rtpp_make_udp_socket(struct rtpp_node *pnode)
+{
+	/*
+	 * This is UDP or UDP6. Detect host and port; lookup host;
+	 * do connect() in order to specify peer address
+	 */
+	char *hostname =
+			(char *)pkg_malloc(sizeof(char) * (strlen(pnode->rn_address) + 1));
+	if(hostname == NULL) {
+		LM_ERR("no more pkg memory\n");
+
+		return -1;
+	}
+	strcpy(hostname, pnode->rn_address);
+
+	char *cp = strrchr(hostname, ':');
+	if(cp != NULL) {
+		*cp = '\0';
+		cp++;
+	}
+	if(cp == NULL || *cp == '\0')
+		cp = CPORT;
+
+	char *hp;
+	if(pnode->rn_umode == RNU_UDP6) {
+		hp = strrchr(hostname, ']');
+		if(hp != NULL)
+			*hp = '\0';
+
+		hp = hostname;
+		if(*hp == '[')
+			hp++;
+	} else {
+		hp = hostname;
+	}
+
+	struct addrinfo hints, *res;
+	memset(&hints, 0, sizeof(hints));
+	hints.ai_flags = 0;
+	hints.ai_family = (pnode->rn_umode == RNU_UDP6) ? AF_INET6 : AF_INET;
+	hints.ai_socktype = SOCK_DGRAM;
+	int n;
+	if((n = getaddrinfo(hp, cp, &hints, &res)) != 0) {
+		LM_ERR("%s\n", gai_strerror(n));
+		pkg_free(hostname);
+
+		return -1;
+	}
+	pkg_free(hostname);
+
+	int fd = socket(
+			(pnode->rn_umode == RNU_UDP6) ? AF_INET6 : AF_INET, SOCK_DGRAM, 0);
+	if(fd == -1) {
+		LM_ERR("can't create socket\n");
+		freeaddrinfo(res);
+
+		return -1;
+	}
+
+#ifdef IP_MTU_DISCOVER
+	int ip_mtu_discover = IP_PMTUDISC_DONT;
+	if(setsockopt(fd, IPPROTO_IP, IP_MTU_DISCOVER, &ip_mtu_discover,
+			   sizeof(ip_mtu_discover)))
+		LM_WARN("Failed enable set MTU discovery socket option\n");
+#endif
+
+	if((0 <= control_cmd_tos) && (control_cmd_tos < 256)) {
+		unsigned char tos = control_cmd_tos;
+		if(pnode->rn_umode == RNU_UDP6) {
+			if(setsockopt(fd, IPPROTO_IPV6, IPV6_TCLASS, &control_cmd_tos,
+					   sizeof(control_cmd_tos)))
+				LM_WARN("Failed to set IPv6 TOS socket option\n");
+
+		} else {
+			if(setsockopt(fd, IPPROTO_IP, IP_TOS, &tos, sizeof(tos)))
+				LM_WARN("Failed to set IPv4 TOS socket option\n");
+		}
+	}
+
+	if(bind_force_send_ip(pnode->idx) == -1) {
+		LM_ERR("can't bind socket\n");
+		close(fd);
+		freeaddrinfo(res);
+
+		return -1;
+	}
+
+	if(connect(fd, res->ai_addr, res->ai_addrlen) == -1) {
+		LM_ERR("can't connect to a RTPEngine instance\n");
+		close(fd);
+		freeaddrinfo(res);
+
+		return -1;
+	}
+
+	freeaddrinfo(res);
+
+	return fd;
+}
+
+
 #define rtpe_reload_lock_get(plock)             \
 	do {                                        \
 		if(rtpp_db_url.s != NULL && lmode != 0) \
@@ -2824,14 +2925,9 @@ static int rtpp_resize_socks(unsigned int num)
  */
 static int build_rtpp_socks(int lmode, int rtest)
 {
-	int n, i;
-	char *cp;
-	struct addrinfo hints, *res;
+	int i;
 	struct rtpp_set *rtpp_list;
 	struct rtpp_node *pnode;
-#ifdef IP_MTU_DISCOVER
-	int ip_mtu_discover = IP_PMTUDISC_DONT;
-#endif
 
 	if(_rtpe_list_vernum_local == _rtpe_list_version->vernum) {
 		/* same version for the list of rtpengines */
@@ -2859,9 +2955,6 @@ static int build_rtpp_socks(int lmode, int rtest)
 			if(!pnode->rn_displayed)
 				continue;
 
-			char *hostname;
-			char *hp;
-
 			if(pnode->rn_umode == RNU_WS || pnode->rn_umode == RNU_WSS)
 				goto rptest;
 
@@ -2873,67 +2966,9 @@ static int build_rtpp_socks(int lmode, int rtest)
 				continue;
 			}
 
-			/*
-			 * This is UDP or UDP6. Detect host and port; lookup host;
-			 * do connect() in order to specify peer address
-			 */
-			hostname = (char *)pkg_malloc(
-					sizeof(char) * (strlen(pnode->rn_address) + 1));
-			if(hostname == NULL) {
-				LM_ERR("no more pkg memory\n");
+			rtpp_socks[pnode->idx] = rtpp_make_udp_socket(pnode);
 
-				/* retry later */
-				_rtpe_list_version->vernum += 1;
-				_rtpe_list_version->vertime = time(NULL);
-
-				continue;
-			}
-			strcpy(hostname, pnode->rn_address);
-
-			cp = strrchr(hostname, ':');
-			if(cp != NULL) {
-				*cp = '\0';
-				cp++;
-			}
-			if(cp == NULL || *cp == '\0')
-				cp = CPORT;
-
-			if(pnode->rn_umode == RNU_UDP6) {
-				hp = strrchr(hostname, ']');
-				if(hp != NULL)
-					*hp = '\0';
-
-				hp = hostname;
-				if(*hp == '[')
-					hp++;
-			} else {
-				hp = hostname;
-			}
-
-			memset(&hints, 0, sizeof(hints));
-			hints.ai_flags = 0;
-			hints.ai_family =
-					(pnode->rn_umode == RNU_UDP6) ? AF_INET6 : AF_INET;
-			hints.ai_socktype = SOCK_DGRAM;
-			if((n = getaddrinfo(hp, cp, &hints, &res)) != 0) {
-				LM_ERR("%s\n", gai_strerror(n));
-				pkg_free(hostname);
-
-				/* retry later */
-				_rtpe_list_version->vernum += 1;
-				_rtpe_list_version->vertime = time(NULL);
-
-				continue;
-			}
-			pkg_free(hostname);
-
-			rtpp_socks[pnode->idx] =
-					socket((pnode->rn_umode == RNU_UDP6) ? AF_INET6 : AF_INET,
-							SOCK_DGRAM, 0);
 			if(rtpp_socks[pnode->idx] == -1) {
-				LM_ERR("can't create socket\n");
-				freeaddrinfo(res);
-
 				/* retry later */
 				_rtpe_list_version->vernum += 1;
 				_rtpe_list_version->vertime = time(NULL);
@@ -2941,55 +2976,6 @@ static int build_rtpp_socks(int lmode, int rtest)
 				continue;
 			}
 
-#ifdef IP_MTU_DISCOVER
-			if(setsockopt(rtpp_socks[pnode->idx], IPPROTO_IP, IP_MTU_DISCOVER,
-					   &ip_mtu_discover, sizeof(ip_mtu_discover)))
-				LM_WARN("Failed enable set MTU discovery socket option\n");
-#endif
-
-			if((0 <= control_cmd_tos) && (control_cmd_tos < 256)) {
-				unsigned char tos = control_cmd_tos;
-				if(pnode->rn_umode == RNU_UDP6) {
-					if(setsockopt(rtpp_socks[pnode->idx], IPPROTO_IPV6,
-							   IPV6_TCLASS, &control_cmd_tos,
-							   sizeof(control_cmd_tos)))
-						LM_WARN("Failed to set IPv6 TOS socket option\n");
-
-				} else {
-					if(setsockopt(rtpp_socks[pnode->idx], IPPROTO_IP, IP_TOS,
-							   &tos, sizeof(tos)))
-						LM_WARN("Failed to set IPv4 TOS socket option\n");
-				}
-			}
-
-			if(bind_force_send_ip(pnode->idx) == -1) {
-				LM_ERR("can't bind socket\n");
-				close(rtpp_socks[pnode->idx]);
-				rtpp_socks[pnode->idx] = -1;
-				freeaddrinfo(res);
-
-				/* retry later */
-				_rtpe_list_version->vernum += 1;
-				_rtpe_list_version->vertime = time(NULL);
-
-				continue;
-			}
-
-			if(connect(rtpp_socks[pnode->idx], res->ai_addr, res->ai_addrlen)
-					== -1) {
-				LM_ERR("can't connect to a RTPEngine instance\n");
-				close(rtpp_socks[pnode->idx]);
-				rtpp_socks[pnode->idx] = -1;
-				freeaddrinfo(res);
-
-				/* retry later */
-				_rtpe_list_version->vernum += 1;
-				_rtpe_list_version->vertime = time(NULL);
-
-				continue;
-			}
-
-			freeaddrinfo(res);
 		rptest:
 			if(rtest)
 				pnode->rn_disabled = rtpp_test(pnode, 0, 1);
