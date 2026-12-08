@@ -24,6 +24,7 @@
  */
 
 #include <stdio.h>
+#include <stdarg.h>
 #include <string.h>
 #include <stdlib.h>
 #include <sys/types.h>
@@ -834,6 +835,28 @@ error:
 	return -1;
 }
 
+static int xcaps_directory_append(str *directory, const char *fmt, ...)
+{
+	va_list args;
+	int written;
+	int remaining;
+
+	if(directory->len < 0 || directory->len >= xcaps_buf.len)
+		goto overflow;
+	remaining = xcaps_buf.len - directory->len;
+	va_start(args, fmt);
+	written = vsnprintf(directory->s + directory->len, remaining, fmt, args);
+	va_end(args);
+	if(written < 0 || written >= remaining)
+		goto overflow;
+	directory->len += written;
+	return 0;
+
+overflow:
+	LM_ERR("xcap directory buffer overflow\n");
+	return -1;
+}
+
 static int xcaps_get_directory(
 		struct sip_msg *msg, str *user, str *domain, str *directory)
 {
@@ -884,10 +907,11 @@ static int xcaps_get_directory(
 	directory->s = xcaps_buf.s;
 	directory->len = 0;
 
-	directory->len += snprintf(directory->s + directory->len,
-			xcaps_buf.len - directory->len,
-			"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n"
-			"<xcap-directory xmlns=\"urn:oma:xml:xdm:xcap-directory\">\r\n");
+	if(xcaps_directory_append(directory,
+			   "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n"
+			   "<xcap-directory xmlns=\"urn:oma:xml:xdm:xcap-directory\">\r\n")
+			< 0)
+		goto error;
 
 	rows = RES_ROWS(db_res);
 	for(i = 0; i < RES_ROW_N(db_res); i++) {
@@ -895,8 +919,8 @@ static int xcaps_get_directory(
 
 		if(cur_type != VAL_INT(&values[doc_type_col])) {
 			if(cur_type != 0) {
-				directory->len += snprintf(directory->s + directory->len,
-						xcaps_buf.len - directory->len, "</folder>\r\n");
+				if(xcaps_directory_append(directory, "</folder>\r\n") < 0)
+					goto error;
 			}
 			cur_type = VAL_INT(&values[doc_type_col]);
 
@@ -914,33 +938,36 @@ static int xcaps_get_directory(
 				goto error;
 			}
 
-			directory->len += snprintf(directory->s + directory->len,
-					xcaps_buf.len - directory->len,
-					"<folder auid=\"%.*s\">\r\n", auid_string.len,
-					auid_string.s);
+			if(xcaps_directory_append(directory, "<folder auid=\"%.*s\">\r\n",
+					   auid_string.len, auid_string.s)
+					< 0)
+				goto error;
 		}
 
 		switch(xcaps_directory_scheme) {
 			case -1:
-				directory->len += snprintf(directory->s + directory->len,
-						xcaps_buf.len - directory->len, "<entry uri=\"%s://",
-						msg->rcv.proto == PROTO_TLS ? "https" : "http");
+				if(xcaps_directory_append(directory, "<entry uri=\"%s://",
+						   msg->rcv.proto == PROTO_TLS ? "https" : "http")
+						< 0)
+					goto error;
 				break;
 			case 0:
-				directory->len += snprintf(directory->s + directory->len,
-						xcaps_buf.len - directory->len, "<entry uri=\"http://");
+				if(xcaps_directory_append(directory, "<entry uri=\"http://")
+						< 0)
+					goto error;
 				break;
 			case 1:
-				directory->len += snprintf(directory->s + directory->len,
-						xcaps_buf.len - directory->len,
-						"<entry uri=\"https://");
+				if(xcaps_directory_append(directory, "<entry uri=\"https://")
+						< 0)
+					goto error;
 				break;
 		}
 
 		if(xcaps_directory_hostname.len > 0) {
-			directory->len += snprintf(directory->s + directory->len,
-					xcaps_buf.len - directory->len, "%.*s",
-					xcaps_directory_hostname.len, xcaps_directory_hostname.s);
+			if(xcaps_directory_append(directory, "%.*s",
+					   xcaps_directory_hostname.len, xcaps_directory_hostname.s)
+					< 0)
+				goto error;
 		} else {
 			if(parse_headers(msg, HDR_EOH_F, 0) < 0) {
 				LM_ERR("error parsing headers\n");
@@ -956,9 +983,10 @@ static int xcaps_get_directory(
 			}
 
 			if(server_name.len > 0) {
-				directory->len += snprintf(directory->s + directory->len,
-						xcaps_buf.len - directory->len, "%.*s", server_name.len,
-						server_name.s);
+				if(xcaps_directory_append(
+						   directory, "%.*s", server_name.len, server_name.s)
+						< 0)
+					goto error;
 			} else {
 				server_name.s = pkg_malloc(IP6_MAX_STR_SIZE + 6);
 				if(!server_name.s) {
@@ -967,27 +995,31 @@ static int xcaps_get_directory(
 				}
 				server_name.len = ip_addr2sbuf(
 						&msg->rcv.dst_ip, server_name.s, IP6_MAX_STR_SIZE);
-				directory->len += snprintf(directory->s + directory->len,
-						xcaps_buf.len - directory->len, "%.*s:%d",
-						server_name.len, server_name.s, msg->rcv.dst_port);
+				if(xcaps_directory_append(directory, "%.*s:%d", server_name.len,
+						   server_name.s, msg->rcv.dst_port)
+						< 0) {
+					pkg_free(server_name.s);
+					goto error;
+				}
 				pkg_free(server_name.s);
 				server_name.s = 0;
 				server_name.len = 0;
 			}
 		}
 
-		directory->len += snprintf(directory->s + directory->len,
-				xcaps_buf.len - directory->len, "%s\" etag=\"%s\"/>\r\n",
-				VAL_STRING(&values[doc_uri_col]),
-				VAL_STRING(&values[etag_col]));
+		if(xcaps_directory_append(directory, "%s\" etag=\"%s\"/>\r\n",
+				   VAL_STRING(&values[doc_uri_col]),
+				   VAL_STRING(&values[etag_col]))
+				< 0)
+			goto error;
 	}
 
 	if(cur_type != 0) {
-		directory->len += snprintf(directory->s + directory->len,
-				xcaps_buf.len - directory->len, "</folder>\r\n");
+		if(xcaps_directory_append(directory, "</folder>\r\n") < 0)
+			goto error;
 	}
-	directory->len += snprintf(directory->s + directory->len,
-			xcaps_buf.len - directory->len, "</xcap-directory>");
+	if(xcaps_directory_append(directory, "</xcap-directory>") < 0)
+		goto error;
 
 	if(db_res != NULL)
 		xcaps_dbf.free_result(xcaps_db, db_res);
