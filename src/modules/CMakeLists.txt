@@ -131,7 +131,7 @@ function(register_module_docs module_name group_name)
   endif()
 
   # Without add_subdirectory() for building the module, this directory is not created
-  # but the text doc command redirects its output into it so create it either way.
+  # but the markdown doc command writes its output into it, so create it either way.
   file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${module_name}")
   docs_add_module("${group_name}" "${module_name}")
   set_property(GLOBAL APPEND PROPERTY ALL_MODULE_DOC_TARGETS "${module_name}_doc")
@@ -141,7 +141,7 @@ endfunction()
 # dependencies to them.
 add_custom_target(
   kamailio_docs_readme
-  COMMENT "Generating modules readme. Note: This will overwrite REAMDEs found in source tree"
+  COMMENT "Generating modules readme. Note: This will overwrite README.md files found in source tree"
 )
 
 add_custom_target(kamailio_docs_man COMMENT "Generating man pages")

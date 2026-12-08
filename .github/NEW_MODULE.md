@@ -57,12 +57,12 @@ cmake --build build --target <name>
 
 ## Document the module
 
-Write the module documentation as docbook XML, the format that the build turns into the module `README`, in `src/modules/<name>/doc/`, following [Document new features](CONTRIBUTING.md#document-new-features):
+Write the module documentation as docbook XML, the format that the build turns into the module `README.md`, in `src/modules/<name>/doc/`, following [Document new features](CONTRIBUTING.md#document-new-features):
 
 1. Create `<name>.xml` as the main docbook file. It can include other files, either one `<name>_admin.xml` or separate files such as `<name>_params.xml` and `<name>_functions.xml`.
 2. Document every module parameter, function and remote procedure call (RPC) command.
 3. Create `doc/Makefile` with the three lines shown below.
-4. Generate the `README` with the commands in [Document new features](CONTRIBUTING.md#document-new-features) and commit it once with the XML files.
+4. Generate the `README.md` with the commands in [Document new features](CONTRIBUTING.md#document-new-features) and commit it once with the XML files.
 
 The `doc/Makefile` of [src/modules/statsc/doc/](../src/modules/statsc/doc/) is a complete example:
 
