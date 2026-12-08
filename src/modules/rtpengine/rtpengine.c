@@ -2829,7 +2829,6 @@ static int build_rtpp_socks(int lmode, int rtest)
 	struct addrinfo hints, *res;
 	struct rtpp_set *rtpp_list;
 	struct rtpp_node *pnode;
-	unsigned int current_rtpp_no;
 #ifdef IP_MTU_DISCOVER
 	int ip_mtu_discover = IP_PMTUDISC_DONT;
 #endif
@@ -2842,10 +2841,6 @@ static int build_rtpp_socks(int lmode, int rtest)
 		return 0;
 	}
 
-	rtpe_reload_lock_get(rtpp_no_lock);
-	current_rtpp_no = *rtpp_no;
-	rtpe_reload_lock_release(rtpp_no_lock);
-
 	// close current sockets
 	for(i = 0; i < rtpp_socks_size; i++) {
 		if(rtpp_socks[i] >= 0) {
@@ -2854,9 +2849,6 @@ static int build_rtpp_socks(int lmode, int rtest)
 		}
 	}
 
-	if(rtpp_resize_socks(current_rtpp_no))
-		return -1;
-
 	rtpe_reload_lock_get(&rtpp_set_list->rset_head_lock);
 	_rtpe_list_vernum_local = _rtpe_list_version->vernum;
 	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != 0;
@@ -2864,14 +2856,22 @@ static int build_rtpp_socks(int lmode, int rtest)
 
 		rtpe_reload_lock_get(&rtpp_list->rset_lock);
 		for(pnode = rtpp_list->rn_first; pnode != 0; pnode = pnode->rn_next) {
-			if(!pnode->rn_displayed) {
+			if(!pnode->rn_displayed)
 				continue;
-			}
+
 			char *hostname;
 			char *hp;
 
 			if(pnode->rn_umode == RNU_WS || pnode->rn_umode == RNU_WSS)
 				goto rptest;
+
+			if(rtpp_resize_socks(pnode->idx + 1)) {
+				/* retry later */
+				_rtpe_list_version->vernum += 1;
+				_rtpe_list_version->vertime = time(NULL);
+
+				continue;
+			}
 
 			/*
 			 * This is UDP or UDP6. Detect host and port; lookup host;
