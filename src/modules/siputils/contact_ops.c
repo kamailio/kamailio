@@ -287,7 +287,7 @@ int encode2format(str uri, struct uri_format *format)
 		if(start - pos < 4)
 			return -3;
 		start = start - 3;
-		end = strchr(start, '>');
+		end = memchr(start, '>', string + uri.len - start);
 		if(end == NULL)
 			return -4; /* must be a match to < */
 	} else			   /* we do not have  <> */
