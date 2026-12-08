@@ -5,23 +5,69 @@
 #include "../../core/dprint.h"
 #include "../../core/mem/shm_mem.h"
 #include "../../core/timer.h"
+#include "../../core/rand/cryptorand.h"
 
 
 static struct rtpengine_hash_table *rtpengine_hash_table;
 
-/* from sipwise rtpengine */
+#define ROTL64(x, b) (((x) << (b)) | ((x) >> (64 - (b))))
+
+static void sipround(uint64_t v[4])
+{
+	v[0] += v[1];
+	v[1] = ROTL64(v[1], 13);
+	v[1] ^= v[0];
+	v[0] = ROTL64(v[0], 32);
+	v[2] += v[3];
+	v[3] = ROTL64(v[3], 16);
+	v[3] ^= v[2];
+	v[0] += v[3];
+	v[3] = ROTL64(v[3], 21);
+	v[3] ^= v[0];
+	v[2] += v[1];
+	v[1] = ROTL64(v[1], 17);
+	v[1] ^= v[2];
+	v[2] = ROTL64(v[2], 32);
+}
+
+/* SipHash-2-4, https://github.com/veorq/SipHash */
+static uint64_t siphash24(str s, const uint64_t key[2])
+{
+	const unsigned char *p = (const unsigned char *)s.s;
+	uint64_t v[4] = {0x736f6d6570736575ULL ^ key[0],
+			0x646f72616e646f6dULL ^ key[1], 0x6c7967656e657261ULL ^ key[0],
+			0x7465646279746573ULL ^ key[1]};
+	uint64_t m;
+	int i, n;
+
+	for(n = s.len; n >= 8; n -= 8, p += 8) {
+		m = (uint64_t)p[0] | ((uint64_t)p[1] << 8) | ((uint64_t)p[2] << 16)
+			| ((uint64_t)p[3] << 24) | ((uint64_t)p[4] << 32)
+			| ((uint64_t)p[5] << 40) | ((uint64_t)p[6] << 48)
+			| ((uint64_t)p[7] << 56);
+		v[3] ^= m;
+		sipround(v);
+		sipround(v);
+		v[0] ^= m;
+	}
+	m = (uint64_t)s.len << 56;
+	for(i = 0; i < n; i++)
+		m |= (uint64_t)p[i] << (8 * i);
+	v[3] ^= m;
+	sipround(v);
+	sipround(v);
+	v[0] ^= m;
+	v[2] ^= 0xff;
+	for(i = 0; i < 4; i++)
+		sipround(v);
+
+	return v[0] ^ v[1] ^ v[2] ^ v[3];
+}
+
+/* keyed with a random secret, so clients cannot predict a call-id's row */
 static unsigned int str_hash(str s)
 {
-	unsigned int ret = 5381;
-	str it = s;
-
-	while(it.len > 0) {
-		ret = (ret << 5) + ret + *it.s;
-		it.s++;
-		it.len--;
-	}
-
-	return ret % rtpengine_hash_table->size;
+	return siphash24(s, rtpengine_hash_table->key) % rtpengine_hash_table->size;
 }
 
 /* rtpengine hash API */
@@ -46,6 +92,10 @@ int rtpengine_hash_table_init(int size)
 	}
 	memset(rtpengine_hash_table, 0, sizeof(struct rtpengine_hash_table));
 	rtpengine_hash_table->size = hash_table_size;
+	rtpengine_hash_table->key[0] =
+			((uint64_t)cryptorand() << 32) | cryptorand();
+	rtpengine_hash_table->key[1] =
+			((uint64_t)cryptorand() << 32) | cryptorand();
 
 	// init hashtable row_locks
 	rtpengine_hash_table->row_locks =
