@@ -1,5 +1,6 @@
 option(DOCS_XSL_VAIDATION "Docbook document validation" OFF)
 option(DOCS_NOCATALOG "ON: Use standard catalog from OS | OFF: Use custom catalog " OFF)
+option(DOCS_HTML_PANDOC "Generate the HTML documentation with pandoc instead of docbook XSL" OFF)
 
 set(DOCS_SOURCES
     "index.html"
@@ -62,6 +63,13 @@ set(DOCS_PANDOC_FLAGS
     CACHE STRING "Pandoc README.md generator flags"
 )
 
+# Set pandoc flags for generating HTML files (DOCS_HTML_PANDOC) and allow user
+# defined
+set(DOCS_PANDOC_HTML_FLAGS
+    --from=docbook --to=html5 --standalone
+    CACHE STRING "Pandoc HTML generator flags"
+)
+
 # Function to add a module docs entry
 function(docs_add_module group_name module_name)
   # message(STATUS "Adding documentation for module ${MODULE_NAME}")
@@ -117,18 +125,36 @@ function(docs_add_module group_name module_name)
     COMMENT "Copying README.md file to source tree for ${module_name}"
   )
 
-  add_custom_command(
-    OUTPUT ${DOCS_OUTPUT_DIR}/${module_name}.html
-    COMMAND
-      # HTML version
-      ${CMAKE_COMMAND} -E env XML_CATALOG_FILES=${CATALOG} ${XSLTPROC_EXECUTABLE}
-      ${DOCS_XSLTPROC_FLAGS} --xinclude --stringparam base.dir ${DOCS_OUTPUT_DIR} --stringparam
-      root.filename ${module_name} --stringparam html.stylesheet ${DOCS_HTML_CSS} --stringparam
-      html.ext ".html" ${SINGLE_HTML_XSL} ${module_name}.xml
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${module_name}/doc/${module_name}.xml ${SINGLE_HTML_XSL}
-    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${module_name}/doc
-    COMMENT "Generating html documentation for ${module_name}"
-  )
+  if(DOCS_HTML_PANDOC)
+    # HTML version generated with pandoc, same preprocessing and lua filter as
+    # for the README.md
+    add_custom_command(
+      OUTPUT ${DOCS_OUTPUT_DIR}/${module_name}.html
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${DOCS_OUTPUT_DIR}
+      COMMAND
+        ${CMAKE_COMMAND} -E env XML_CATALOG_FILES=${CATALOG} ${XSLTPROC_EXECUTABLE}
+        ${DOCS_XSLTPROC_FLAGS} --xinclude ${README_MD_XSL} ${module_name}.xml | ${PANDOC_EXECUTABLE}
+        ${DOCS_PANDOC_HTML_FLAGS} --css=${DOCS_HTML_CSS} --lua-filter=${README_MD_LUA}
+        --output=${DOCS_OUTPUT_DIR}/${module_name}.html
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${module_name}/doc/${module_name}.xml ${README_MD_XSL}
+              ${README_MD_LUA}
+      WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${module_name}/doc
+      COMMENT "Generating html documentation with pandoc for ${module_name}"
+    )
+  else()
+    add_custom_command(
+      OUTPUT ${DOCS_OUTPUT_DIR}/${module_name}.html
+      COMMAND
+        # HTML version
+        ${CMAKE_COMMAND} -E env XML_CATALOG_FILES=${CATALOG} ${XSLTPROC_EXECUTABLE}
+        ${DOCS_XSLTPROC_FLAGS} --xinclude --stringparam base.dir ${DOCS_OUTPUT_DIR} --stringparam
+        root.filename ${module_name} --stringparam html.stylesheet ${DOCS_HTML_CSS} --stringparam
+        html.ext ".html" ${SINGLE_HTML_XSL} ${module_name}.xml
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${module_name}/doc/${module_name}.xml ${SINGLE_HTML_XSL}
+      WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${module_name}/doc
+      COMMENT "Generating html documentation for ${module_name}"
+    )
+  endif()
 endfunction()
 
 function(docs_install_module module_name group_name)
