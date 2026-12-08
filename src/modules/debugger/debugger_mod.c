@@ -662,7 +662,6 @@ static int w_dbg_sip_msg(struct sip_msg *msg, char *level, char *facility)
 
 	if(obuf.len >= BUF_SIZE) {
 		LM_ERR("new buffer overflow (%d)\n", obuf.len);
-		pkg_free(obuf.s);
 		goto error;
 	}
 	/* Calculate allocation size to match the message plus lumps length */
