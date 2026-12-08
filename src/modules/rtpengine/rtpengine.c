@@ -339,7 +339,6 @@ static unsigned int setid_default = DEFAULT_RTPP_SET_ID;
 
 static char **rtpp_strings = 0;
 static int rtpp_sets = 0; /*used in rtpengine_set_store()*/
-static int rtpp_set_count = 0;
 static unsigned int current_msg_id = (unsigned int)-1;
 /* RTPEngine balancing list */
 static struct rtpp_set_head *rtpp_set_list = 0;
@@ -1208,7 +1207,6 @@ struct rtpp_set *get_rtpp_set(unsigned int set_id, unsigned int create_new)
 		}
 
 		rtpp_set_list->rset_last = rtpp_list;
-		rtpp_set_count++;
 
 		if(set_id == setid_default) {
 			default_rtpp_set = rtpp_list;
