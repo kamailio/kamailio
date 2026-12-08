@@ -84,6 +84,11 @@ readme_xsl ?= $(docbook_dir)/readme.xsl
 readme_md_xsl ?= $(docbook_dir)/readme.md.xsl
 readme_md_lua ?= $(docbook_dir)/readme.md.lua
 
+# The tool used to generate the HTML documentation: docbook (docbook XSL
+# stylesheets, html.xsl) or pandoc (the same stylesheet and lua filter as for
+# the README.md, output as a standalone HTML5 file).
+html_generator ?= docbook
+
 # Use this configuration variable to enable or disable docbook document
 # validation before the build system converts the document into another
 # format.
@@ -118,6 +123,7 @@ xmllint  ?= xmllint
 
 lynx_flags     ?= -nolist
 pandoc_flags   ?= --from=docbook --to=gfm --wrap=none
+pandoc_html_flags ?= --from=docbook --to=html5 --standalone
 dia_args       ?=
 xsltproc_flags ?=
 xmllint_flags  ?= --xinclude --postvalid --noout
@@ -162,6 +168,14 @@ readme README README.md: ../README.md
         $(readme_md_xsl) $< | $(pandoc) $(pandoc_flags) \
 		--lua-filter=$(readme_md_lua) --output=$@
 
+ifeq ($(html_generator),pandoc)
+$(output_dir)/%.html: %.xml %.d $(readme_md_xsl) $(readme_md_lua) $(all_deps)
+	$(XMLCATALOGX) $(xsltproc) $(xsltproc_flags) \
+		--xinclude \
+        $(readme_md_xsl) $< | $(pandoc) $(pandoc_html_flags) \
+		$(addprefix --css=,$(html_css)) \
+		--lua-filter=$(readme_md_lua) --output=$@
+else
 $(output_dir)/%.html: %.xml %.d $(single_html_xsl) $(all_deps)
 	$(XMLCATALOGX) $(xsltproc) $(xsltproc_flags) \
         --xinclude \
@@ -170,6 +184,7 @@ $(output_dir)/%.html: %.xml %.d $(single_html_xsl) $(all_deps)
         --stringparam html.stylesheet "$(html_css)" \
         --stringparam html.ext ".html" \
         $(single_html_xsl) $<
+endif
 
 
 $(output_dir)/%.txt: %.xml %.d $(txt_xsl) $(all_deps)
