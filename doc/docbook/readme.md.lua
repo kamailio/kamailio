@@ -14,12 +14,21 @@
   - code blocks are always fenced
   - notes and warnings become GitHub alerts
   - relative image paths are made relative to the module directory
+
+  The same filter is used to generate the HTML documentation of a module
+  with pandoc (-t html5 --standalone). In that case the headings keep the
+  GitHub anchors as ids, code blocks, tables and figures are left to the
+  HTML writer, notes and warnings become div elements with the docbook
+  element name as class, and the image paths are not changed.
 ]]
 
 local stringify = pandoc.utils.stringify
 
--- the README.md is in the module directory, the images are in doc/
-local image_prefix = 'doc/'
+local html = FORMAT:match('html') ~= nil
+
+-- the README.md is in the module directory, the images are in doc/, next
+-- to the generated HTML file
+local image_prefix = html and '' or 'doc/'
 
 -- number of heading levels shown in the table of contents, counted from
 -- the chapter level
@@ -133,8 +142,19 @@ local function tighten(l)
 	return l
 end
 
+local alert_titles = {
+	note = 'Note',
+	tip = 'Tip',
+	important = 'Important',
+	warning = 'Warning',
+	caution = 'Caution',
+}
+
 local blocks_filter = {
 	CodeBlock = function(cb)
+		if html then
+			return nil
+		end
 		local fence = fence_for(cb.text)
 		local text = cb.text:gsub('%s+$', '')
 		local lang = cb.classes[1] or ''
@@ -147,6 +167,10 @@ local blocks_filter = {
 		-- docbook titles of notes, formal paragraphs, ... become bold text
 		if class == 'title' or class == 'formalpara-title' then
 			return pandoc.Para({ pandoc.Strong(stringify(content)) })
+		end
+		if alert_types[class] and html then
+			content:insert(1, pandoc.Para({ pandoc.Strong(alert_titles[class]) }))
+			return pandoc.Div(content, pandoc.Attr('', { class }))
 		end
 		if alert_types[class] then
 			-- the alert marker must be on the line before the text
@@ -173,7 +197,7 @@ local blocks_filter = {
 	-- gfm tables have no caption, put it after the table
 	Table = function(tbl)
 		local caption = stringify(tbl.caption.long)
-		if caption == '' then
+		if html or caption == '' then
 			return nil
 		end
 		tbl.caption = { long = pandoc.Blocks({}) }
@@ -181,6 +205,9 @@ local blocks_filter = {
 	end,
 
 	Figure = function(fig)
+		if html then
+			return nil
+		end
 		local blocks = pandoc.List()
 		fig.content:walk({
 			Image = function(img)
@@ -257,17 +284,23 @@ function Pandoc(doc)
 	blocks = blocks:walk(strip_ids)
 	blocks = blocks:walk({
 		Header = function(h)
-			h.attr = pandoc.Attr()
+			h.attr = pandoc.Attr(html and h.attributes['md-anchor'] or '')
 			return h
 		end,
 	})
 	blocks = blocks:walk(blocks_filter)
 
+	-- the html writer needs ids on the headings that GitHub generates itself
+	local function heading_id(text)
+		return html and github_slug(text) or ''
+	end
+
 	-- title, authors and copyright, toc, content
 	local out = pandoc.List()
 	local title = stringify(doc.meta.title or '')
 	if title ~= '' then
-		out:insert(pandoc.Header(1, pandoc.Inlines(doc.meta.title)))
+		out:insert(pandoc.Header(1, pandoc.Inlines(doc.meta.title),
+			pandoc.Attr(heading_id(title))))
 	end
 	local first_header
 	for i, b in ipairs(blocks) do
@@ -281,12 +314,17 @@ function Pandoc(doc)
 		out:insert(blocks[i])
 	end
 	if #toc.content > 0 then
-		out:insert(pandoc.Header(2, 'Table of Contents'))
+		out:insert(pandoc.Header(2, 'Table of Contents',
+			pandoc.Attr(heading_id('Table of Contents'))))
 		out:extend(pandoc.Blocks({ toc }):walk(strip_ids))
 	end
 	for i = first_header, #blocks do
 		out:insert(blocks[i])
 	end
 
-	return pandoc.Pandoc(out, pandoc.Meta({}))
+	local meta = pandoc.Meta({})
+	if html and title ~= '' then
+		meta.pagetitle = title
+	end
+	return pandoc.Pandoc(out, meta)
 end
