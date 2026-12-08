@@ -534,6 +534,11 @@ tls_domains_cfg_t *tls_load_config(str *filename)
 	cfg_section_parser(parser, ksr_tls_parse_domain, NULL);
 	if(sr_cfg_parse(parser))
 		goto error;
+	/* ksr_tls_parse_domain() checks a domain when the next one starts,
+	 * so the last domain of the file has to be checked here */
+	if(_ksr_tls_domain != NULL
+			&& ksr_tls_domain_duplicated(_ksr_tls_cfg, _ksr_tls_domain))
+		goto error;
 	_ksr_tls_domain = NULL;
 	cfg_parser_close(parser);
 	if(file_path)
