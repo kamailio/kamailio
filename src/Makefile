@@ -471,12 +471,12 @@ install-$(1): modules.lst $$($(1)_dst)
 install-$(1)-doc: modules.lst $(doc_prefix)/$(doc_dir)$(1)
 	@for r in $($(1)_basenames) "" ; do \
 		if [ -n "$$$$r" -a -r $(1)/"$$$$r/Makefile" ]; then \
-			if [ -f $(1)/"$$$$r"/README ]; then \
+			if [ -f $(1)/"$$$$r"/README.md ]; then \
 				$$(call try_err,\
-					$(INSTALL_TOUCH) $(doc_prefix)/$(doc_dir)$(1)/README."$$$$r" ); \
+					$(INSTALL_TOUCH) $(doc_prefix)/$(doc_dir)$(1)/README."$$$$r".md ); \
 				$$(call try_err,\
-					$(INSTALL_DOC)  $(1)/"$$$$r"/README  \
-									$(doc_prefix)/$(doc_dir)$(1)/README."$$$$r" ); \
+					$(INSTALL_DOC)  $(1)/"$$$$r"/README.md  \
+									$(doc_prefix)/$(doc_dir)$(1)/README."$$$$r".md ); \
 			fi ; \
 		fi ; \
 	done; true

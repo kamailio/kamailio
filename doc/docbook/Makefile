@@ -77,6 +77,13 @@ txt_xsl ?= $(docbook_dir)/txt.xsl
 # have list of examples in READMES, etc.)
 readme_xsl ?= $(docbook_dir)/readme.xsl
 
+# The module README.md is generated with pandoc. The docbook document is first
+# preprocessed by this stylesheet (xinclude, title, authors, copyright) and the
+# pandoc output is then adjusted by the lua filter (headings, table of
+# contents, links, code blocks, notes).
+readme_md_xsl ?= $(docbook_dir)/readme.md.xsl
+readme_md_lua ?= $(docbook_dir)/readme.md.lua
+
 # Use this configuration variable to enable or disable docbook document
 # validation before the build system converts the document into another
 # format.
@@ -104,11 +111,13 @@ catalog  ?= $(docbook_dir)/catalog.xml
 nocatalog ?= yes
 
 lynx     ?= lynx
+pandoc   ?= pandoc
 dia      ?= dia
 xsltproc ?= xsltproc
 xmllint  ?= xmllint
 
 lynx_flags     ?= -nolist
+pandoc_flags   ?= --from=docbook --to=gfm --wrap=none
 dia_args       ?=
 xsltproc_flags ?=
 xmllint_flags  ?= --xinclude --postvalid --noout
@@ -136,16 +145,22 @@ txt_files = $(addprefix $(output_dir)/, $(addsuffix .txt,\
 			$(basename $(txt_docs))))
 txt_deps = $(addsuffix .d, $(basename $(txt_docs)))
 
+md_files = $(addprefix $(output_dir)/, $(addsuffix .md,\
+			$(basename $(readme_docs))))
+
 readme_deps = $(addsuffix .d, $(basename $(readme_docs)))
 
 html xhtml single_html single_xhtml: $(html_files)
 txt text plaintext: $(txt_files)
-readme README: ../README
+md markdown: $(md_files)
+readme README README.md: ../README.md
 
-../README: $(readme_docs) $(readme_deps) $(readme_xsl) $(all_deps)
+../README.md: $(readme_docs) $(readme_deps) $(readme_md_xsl) $(readme_md_lua) \
+		$(all_deps)
 	$(XMLCATALOGX) $(xsltproc) $(xsltproc_flags) \
 		--xinclude \
-        $(readme_xsl) $< | $(lynx) $(lynx_flags) -stdin -dump > $@
+        $(readme_md_xsl) $< | $(pandoc) $(pandoc_flags) \
+		--lua-filter=$(readme_md_lua) --output=$@
 
 $(output_dir)/%.html: %.xml %.d $(single_html_xsl) $(all_deps)
 	$(XMLCATALOGX) $(xsltproc) $(xsltproc_flags) \
@@ -161,6 +176,12 @@ $(output_dir)/%.txt: %.xml %.d $(txt_xsl) $(all_deps)
 	$(XMLCATALOGX) $(xsltproc) $(xsltproc_flags) \
 		--xinclude \
         $(txt_xsl) $< | $(lynx) $(lynx_flags) -stdin -dump > $@
+
+$(output_dir)/%.md: %.xml %.d $(readme_md_xsl) $(readme_md_lua) $(all_deps)
+	$(XMLCATALOGX) $(xsltproc) $(xsltproc_flags) \
+		--xinclude \
+        $(readme_md_xsl) $< | $(pandoc) $(pandoc_flags) \
+		--lua-filter=$(readme_md_lua) --output=$@
 
 %.png: %.dia $(all_dep)
 	$(dia) $(dia_flags) -t png -e $@ $<
@@ -178,7 +199,7 @@ check: $(docs) $(html_docs) $(txt_docs) $(readme_docs)
 
 .PHONY: clean
 clean:
-	-@rm -f $(html_files) $(txt_files)
+	-@rm -f $(html_files) $(txt_files) $(md_files)
 
 
 .PHONY: proper realclean distclean maintainer-clean

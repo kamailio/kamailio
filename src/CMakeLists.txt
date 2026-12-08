@@ -79,13 +79,19 @@ endif()
 option(BUILD_DOC "Build documentation in the default target" OFF)
 # Readme file and man page
 find_program(XSLTPROC_EXECUTABLE xsltproc QUIET)
-find_program(LYNX_EXECUTABLE lynx QUIET)
+# Used only to generate the modules README.md files (kamailio_docs_readme)
+find_program(PANDOC_EXECUTABLE pandoc QUIET)
+if(NOT PANDOC_EXECUTABLE)
+  message(STATUS "pandoc not found, the kamailio_docs_readme target will not be able to "
+                 "generate the modules README.md files."
+  )
+endif()
 
-if(BUILD_DOC AND (NOT XSLTPROC_EXECUTABLE OR NOT LYNX_EXECUTABLE))
+if(BUILD_DOC AND NOT XSLTPROC_EXECUTABLE)
   message(
     WARNING
-      "BUILD_DOC set to ON but xsltproc or lynx not found and are required for doc generation.
-      Disabling documentation and man page generation in the default target. Install missing tools and re-run CMake configuration.
+      "BUILD_DOC set to ON but xsltproc was not found and is required for doc generation.
+      Disabling documentation and man page generation in the default target. Install xsltproc and re-run CMake configuration.
       You can safely ignore this warning."
   )
   set(BUILD_DOC OFF)
