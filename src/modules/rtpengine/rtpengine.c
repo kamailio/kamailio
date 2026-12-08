@@ -4130,7 +4130,7 @@ static void rtpengine_ping_nodes_udp_parallel(
 {
 	struct rtpe_ping_ctx *ctx = NULL;
 	struct pollfd *fds = NULL;
-	char recv_buf[0x10000]; /* 64KB - pong replies are small */
+	char recv_buf[128];
 	char *ck;
 	int udp_count = 0;
 	int idx, j, n, len, pending;
