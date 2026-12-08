@@ -2909,7 +2909,7 @@ char *generate_res_buf_from_sip_res(
 	/* note: no send sock*/
 
 	if(process_lumps(msg, msg->add_rm, new_buf, &offset, new_len + 1, &s_offset,
-			   0, FLAG_MSG_ALL)
+			   0, FLAG_MSG_ALL | ((mode & BUILD_DRYRUN) ? FLAG_MSG_DRYRUN : 0))
 			< 0) {
 		LM_ERR("failed to process add_rm lumps\n");
 		pkg_free(new_buf);
@@ -2917,7 +2917,8 @@ char *generate_res_buf_from_sip_res(
 	}
 
 	if(process_lumps(msg, msg->body_lumps, new_buf, &offset, new_len + 1,
-			   &s_offset, 0, FLAG_MSG_ALL)
+			   &s_offset, 0,
+			   FLAG_MSG_ALL | ((mode & BUILD_DRYRUN) ? FLAG_MSG_DRYRUN : 0))
 			< 0) {
 		LM_ERR("failed to process body_lumps\n");
 		pkg_free(new_buf);
