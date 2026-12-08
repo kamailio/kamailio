@@ -176,6 +176,13 @@
 		specify an IPv4/IPv6 UDP socket or a websocket URI.
 		</para>
 		<para>
+		Control messages over udp:, udp6: and ws:// sockets are sent in clear
+		text, and the module accepts a reply when it starts with the cookie of
+		the request. A host that sees this traffic can therefore forge a reply,
+		for example one with a different &sdp;. It is recommended to reach the
+		&rtp; proxy over the loopback interface or a private network.
+		</para>
+		<para>
 		<emphasis>
 			Default value is <quote>NONE</quote> (disabled).
 		</emphasis>
