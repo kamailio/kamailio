@@ -697,10 +697,7 @@ static int w_dbg_sip_msg(struct sip_msg *msg, char *level, char *facility)
 
 	if(ret < 0) {
 		LM_ERR("buffer overflow prevented during header lumps processing\n");
-		pkg_free(hdr_lumps);
-		pkg_free(bdy_lumps);
-		pkg_free(obuf.s);
-		return -1;
+		goto error;
 	}
 	new_buf_offs = 0;
 	ret = process_lumps(msg, msg->body_lumps, bdy_lumps, &new_buf_offs,
@@ -708,10 +705,7 @@ static int w_dbg_sip_msg(struct sip_msg *msg, char *level, char *facility)
 
 	if(ret < 0) {
 		LM_ERR("buffer overflow prevented during body lumps processing\n");
-		pkg_free(hdr_lumps);
-		pkg_free(bdy_lumps);
-		pkg_free(obuf.s);
-		return -1;
+		goto error;
 	}
 	/* do the print */
 	if(_dbg_sip_msg_cline < 0) {
