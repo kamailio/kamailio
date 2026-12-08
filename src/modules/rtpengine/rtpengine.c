@@ -793,10 +793,6 @@ int rtpengine_delete_node_all()
 {
 	struct rtpp_set *rtpp_list;
 
-	if(!rtpp_set_list) {
-		return 1;
-	}
-
 	lock_get(rtpp_set_list->rset_head_lock);
 	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != NULL;
 			rtpp_list = rtpp_list->rset_next) {
@@ -1161,7 +1157,7 @@ struct rtpp_set *get_rtpp_set(unsigned int set_id, unsigned int create_new)
 
 	/*search for the current_id*/
 	lock_get(rtpp_set_list->rset_head_lock);
-	rtpp_list = rtpp_set_list ? rtpp_set_list->rset_first : 0;
+	rtpp_list = rtpp_set_list->rset_first;
 	while(rtpp_list != 0 && rtpp_list->id_set != set_id)
 		rtpp_list = rtpp_list->rset_next;
 
@@ -2141,11 +2137,6 @@ static int rtpengine_rpc_iterate(rpc_t *rpc, void *ctx, const str *rtpp_url,
 		return -1;
 	}
 
-	if(!rtpp_set_list) {
-		rpc->fault(ctx, 404, "Instance not found (no sets loaded)");
-		return -1;
-	}
-
 	/* found a matching all - show all rtpp */
 	if(strncmp("all", rtpp_url->s, 3) == 0) {
 		found = RPC_FOUND_ALL;
@@ -2486,24 +2477,22 @@ static int mod_init(void)
 	}
 
 	/* initialize the list of set; mod_destroy does shm_free() if fail */
+	rtpp_set_list = shm_malloc(sizeof(struct rtpp_set_head));
 	if(!rtpp_set_list) {
-		rtpp_set_list = shm_malloc(sizeof(struct rtpp_set_head));
-		if(!rtpp_set_list) {
-			LM_ERR("no shm memory left to create list of proxysets\n");
-			return -1;
-		}
-		memset(rtpp_set_list, 0, sizeof(struct rtpp_set_head));
+		LM_ERR("no shm memory left to create list of proxysets\n");
+		return -1;
+	}
+	memset(rtpp_set_list, 0, sizeof(struct rtpp_set_head));
 
-		rtpp_set_list->rset_head_lock = lock_alloc();
-		if(!rtpp_set_list->rset_head_lock) {
-			LM_ERR("no shm memory left to create list of proxysets lock\n");
-			return -1;
-		}
+	rtpp_set_list->rset_head_lock = lock_alloc();
+	if(!rtpp_set_list->rset_head_lock) {
+		LM_ERR("no shm memory left to create list of proxysets lock\n");
+		return -1;
+	}
 
-		if(lock_init(rtpp_set_list->rset_head_lock) == 0) {
-			LM_ERR("could not init lock sets for rtpengine list\n");
-			return -1;
-		}
+	if(lock_init(rtpp_set_list->rset_head_lock) == 0) {
+		LM_ERR("could not init lock sets for rtpengine list\n");
+		return -1;
 	}
 
 	if(rtpp_db_url.s == NULL) {
@@ -3079,9 +3068,6 @@ static int mos_label_stats_parse(struct minmax_mos_label_stats *mmls)
 static int child_init(int rank)
 {
 	pid_t mypid = 0;
-
-	if(!rtpp_set_list)
-		return 0;
 
 	/* do not init sockets for PROC_INIT */
 	if(rank == PROC_INIT) {
@@ -4714,11 +4700,6 @@ static struct rtpp_set *select_rtpp_set(unsigned int id_set)
 
 	struct rtpp_set *rtpp_list;
 	/*is it a valid set_id?*/
-
-	if(!rtpp_set_list) {
-		LM_ERR("no rtpp_set_list\n");
-		return 0;
-	}
 
 	lock_get(rtpp_set_list->rset_head_lock);
 	if(!rtpp_set_list->rset_first) {
