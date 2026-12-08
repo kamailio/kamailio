@@ -768,12 +768,12 @@ int rtpengine_delete_node_set(struct rtpp_set *rtpp_list)
 {
 	struct rtpp_node *rtpp_node;
 
-	lock_get(rtpp_list->rset_lock);
+	lock_get(&rtpp_list->rset_lock);
 	for(rtpp_node = rtpp_list->rn_first; rtpp_node != NULL;
 			rtpp_node = rtpp_node->rn_next) {
 		rtpengine_delete_node(rtpp_node);
 	}
-	lock_release(rtpp_list->rset_lock);
+	lock_release(&rtpp_list->rset_lock);
 
 	return 1;
 }
@@ -793,12 +793,12 @@ int rtpengine_delete_node_all()
 {
 	struct rtpp_set *rtpp_list;
 
-	lock_get(rtpp_set_list->rset_head_lock);
+	lock_get(&rtpp_set_list->rset_head_lock);
 	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != NULL;
 			rtpp_list = rtpp_list->rset_next) {
 		rtpengine_delete_node_set(rtpp_list);
 	}
-	lock_release(rtpp_set_list->rset_head_lock);
+	lock_release(&rtpp_set_list->rset_head_lock);
 
 	return 1;
 }
@@ -1126,16 +1126,16 @@ struct rtpp_node *get_rtpp_node(struct rtpp_set *rtpp_list, str *url)
 		return NULL;
 	}
 
-	lock_get(rtpp_list->rset_lock);
+	lock_get(&rtpp_list->rset_lock);
 	rtpp_node = rtpp_list->rn_first;
 	while(rtpp_node) {
 		if(str_strcmp(&rtpp_node->rn_url, url) == 0) {
-			lock_release(rtpp_list->rset_lock);
+			lock_release(&rtpp_list->rset_lock);
 			return rtpp_node;
 		}
 		rtpp_node = rtpp_node->rn_next;
 	}
-	lock_release(rtpp_list->rset_lock);
+	lock_release(&rtpp_list->rset_lock);
 
 	return NULL;
 }
@@ -1156,7 +1156,7 @@ struct rtpp_set *get_rtpp_set(unsigned int set_id, unsigned int create_new)
 	int new_list;
 
 	/*search for the current_id*/
-	lock_get(rtpp_set_list->rset_head_lock);
+	lock_get(&rtpp_set_list->rset_head_lock);
 	rtpp_list = rtpp_set_list->rset_first;
 	while(rtpp_list != 0 && rtpp_list->id_set != set_id)
 		rtpp_list = rtpp_list->rset_next;
@@ -1165,26 +1165,16 @@ struct rtpp_set *get_rtpp_set(unsigned int set_id, unsigned int create_new)
 			&& create_new) { /*if a new id_set : add a new set of rtpp*/
 		rtpp_list = shm_malloc(sizeof(struct rtpp_set));
 		if(!rtpp_list) {
-			lock_release(rtpp_set_list->rset_head_lock);
+			lock_release(&rtpp_set_list->rset_head_lock);
 			LM_ERR("no shm memory left to create new rtpengine set %u\n",
 					set_id);
 			return NULL;
 		}
 		memset(rtpp_list, 0, sizeof(struct rtpp_set));
 		rtpp_list->id_set = set_id;
-		rtpp_list->rset_lock = lock_alloc();
-		if(!rtpp_list->rset_lock) {
-			lock_release(rtpp_set_list->rset_head_lock);
-			LM_ERR("no shm memory left to create rtpengine set lock\n");
-			shm_free(rtpp_list);
-			rtpp_list = NULL;
-			return NULL;
-		}
-		if(lock_init(rtpp_list->rset_lock) == 0) {
-			lock_release(rtpp_set_list->rset_head_lock);
+		if(lock_init(&rtpp_list->rset_lock) == 0) {
+			lock_release(&rtpp_set_list->rset_head_lock);
 			LM_ERR("could not init rtpengine set lock\n");
-			lock_dealloc((void *)rtpp_list->rset_lock);
-			rtpp_list->rset_lock = NULL;
 			shm_free(rtpp_list);
 			rtpp_list = NULL;
 			return NULL;
@@ -1208,7 +1198,7 @@ struct rtpp_set *get_rtpp_set(unsigned int set_id, unsigned int create_new)
 			default_rtpp_set = rtpp_list;
 		}
 	}
-	lock_release(rtpp_set_list->rset_head_lock);
+	lock_release(&rtpp_set_list->rset_head_lock);
 
 	return rtpp_list;
 }
@@ -1219,11 +1209,11 @@ int get_rtpp_set_id_by_node(struct rtpp_node *node)
 	struct rtpp_node *crt_rtpp;
 	int res = -1;
 
-	lock_get(rtpp_set_list->rset_head_lock);
+	lock_get(&rtpp_set_list->rset_head_lock);
 	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != NULL;
 			rtpp_list = rtpp_list->rset_next) {
 
-		lock_get(rtpp_list->rset_lock);
+		lock_get(&rtpp_list->rset_lock);
 		for(crt_rtpp = rtpp_list->rn_first; crt_rtpp != NULL;
 				crt_rtpp = crt_rtpp->rn_next) {
 
@@ -1231,13 +1221,13 @@ int get_rtpp_set_id_by_node(struct rtpp_node *node)
 				break;
 			}
 		}
-		lock_release(rtpp_list->rset_lock);
+		lock_release(&rtpp_list->rset_lock);
 		if(crt_rtpp != NULL) {
 			res = rtpp_list->id_set;
 			break;
 		}
 	}
-	lock_release(rtpp_set_list->rset_head_lock);
+	lock_release(&rtpp_set_list->rset_head_lock);
 
 	return res;
 }
@@ -1406,13 +1396,13 @@ int add_rtpengine_socks(struct rtpp_set *rtpp_list, char *rtpengine,
 		/* If node found in set, update it */
 		rtpp_node = get_rtpp_node(rtpp_list, &pnode->rn_url);
 
-		lock_get(rtpp_list->rset_lock);
+		lock_get(&rtpp_list->rset_lock);
 		if(rtpp_node) {
 			rtpp_node->rn_disabled = pnode->rn_disabled;
 			rtpp_node->rn_displayed = pnode->rn_displayed;
 			rtpp_node->rn_recheck_ticks = pnode->rn_recheck_ticks;
 			rtpp_node->rn_weight = pnode->rn_weight;
-			lock_release(rtpp_list->rset_lock);
+			lock_release(&rtpp_list->rset_lock);
 			lock_release(rtpp_no_lock);
 
 			shm_free(pnode->rn_url.s);
@@ -1433,7 +1423,7 @@ int add_rtpengine_socks(struct rtpp_set *rtpp_list, char *rtpengine,
 
 		rtpp_list->rn_last = pnode;
 		rtpp_list->rtpp_node_count++;
-		lock_release(rtpp_list->rset_lock);
+		lock_release(&rtpp_list->rset_lock);
 
 		*rtpp_no = *rtpp_no + 1;
 		lock_release(rtpp_no_lock);
@@ -2142,11 +2132,11 @@ static int rtpengine_rpc_iterate(rpc_t *rpc, void *ctx, const str *rtpp_url,
 		found = RPC_FOUND_ALL;
 	}
 
-	lock_get(rtpp_set_list->rset_head_lock);
+	lock_get(&rtpp_set_list->rset_head_lock);
 	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != NULL;
 			rtpp_list = rtpp_list->rset_next) {
 
-		lock_get(rtpp_list->rset_lock);
+		lock_get(&rtpp_list->rset_lock);
 		for(crt_rtpp = rtpp_list->rn_first; crt_rtpp != NULL;
 				crt_rtpp = crt_rtpp->rn_next) {
 
@@ -2172,12 +2162,12 @@ static int rtpengine_rpc_iterate(rpc_t *rpc, void *ctx, const str *rtpp_url,
 				}
 			}
 		}
-		lock_release(rtpp_list->rset_lock);
+		lock_release(&rtpp_list->rset_lock);
 
 		if(err)
 			break;
 	}
-	lock_release(rtpp_set_list->rset_head_lock);
+	lock_release(&rtpp_set_list->rset_head_lock);
 
 	if(err)
 		return -1;
@@ -2484,13 +2474,7 @@ static int mod_init(void)
 	}
 	memset(rtpp_set_list, 0, sizeof(struct rtpp_set_head));
 
-	rtpp_set_list->rset_head_lock = lock_alloc();
-	if(!rtpp_set_list->rset_head_lock) {
-		LM_ERR("no shm memory left to create list of proxysets lock\n");
-		return -1;
-	}
-
-	if(lock_init(rtpp_set_list->rset_head_lock) == 0) {
+	if(lock_init(&rtpp_set_list->rset_head_lock) == 0) {
 		LM_ERR("could not init lock sets for rtpengine list\n");
 		return -1;
 	}
@@ -2863,12 +2847,12 @@ static int build_rtpp_socks(int lmode, int rtest)
 	}
 	memset(rtpp_socks, -1, sizeof(int) * (rtpp_socks_size + 1));
 
-	rtpe_reload_lock_get(rtpp_set_list->rset_head_lock);
+	rtpe_reload_lock_get(&rtpp_set_list->rset_head_lock);
 	_rtpe_list_vernum_local = _rtpe_list_version->vernum;
 	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != 0;
 			rtpp_list = rtpp_list->rset_next) {
 
-		rtpe_reload_lock_get(rtpp_list->rset_lock);
+		rtpe_reload_lock_get(&rtpp_list->rset_lock);
 		for(pnode = rtpp_list->rn_first; pnode != 0; pnode = pnode->rn_next) {
 			if(!pnode->rn_displayed) {
 				continue;
@@ -3004,9 +2988,9 @@ static int build_rtpp_socks(int lmode, int rtest)
 			if(rtest)
 				pnode->rn_disabled = rtpp_test(pnode, 0, 1);
 		}
-		rtpe_reload_lock_release(rtpp_list->rset_lock);
+		rtpe_reload_lock_release(&rtpp_list->rset_lock);
 	}
-	rtpe_reload_lock_release(rtpp_set_list->rset_head_lock);
+	rtpe_reload_lock_release(&rtpp_set_list->rset_head_lock);
 
 	return 0;
 }
@@ -4353,10 +4337,10 @@ static void rtpengine_ping_check_timer(unsigned int ticks, void *param)
 
 	/* Make a local copy of nodes, under locks */
 	LM_DBG("Copy %d nodes to pkg...\n", total_nodes);
-	lock_get(rtpp_set_list->rset_head_lock);
+	lock_get(&rtpp_set_list->rset_head_lock);
 	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != NULL;
 			rtpp_list = rtpp_list->rset_next) {
-		lock_get(rtpp_list->rset_lock);
+		lock_get(&rtpp_list->rset_lock);
 		for(crt_rtpp = rtpp_list->rn_first;
 				crt_rtpp != NULL && idx < total_nodes;
 				crt_rtpp = crt_rtpp->rn_next, idx++) {
@@ -4370,16 +4354,16 @@ static void rtpengine_ping_check_timer(unsigned int ticks, void *param)
 			if(!nodes[idx].rn_address || !nodes[idx].rn_url.s) {
 				LM_WARN("Skip timer ping. Not enough pkg for node url or "
 						"address!\n");
-				lock_release(rtpp_list->rset_lock);
-				lock_release(rtpp_set_list->rset_head_lock);
+				lock_release(&rtpp_list->rset_lock);
+				lock_release(&rtpp_set_list->rset_head_lock);
 				goto free_nodes;
 			}
 			strcpy(nodes[idx].rn_address, crt_rtpp->rn_address);
 			strcpy(nodes[idx].rn_url.s, crt_rtpp->rn_url.s);
 		}
-		lock_release(rtpp_list->rset_lock);
+		lock_release(&rtpp_list->rset_lock);
 	}
-	lock_release(rtpp_set_list->rset_head_lock);
+	lock_release(&rtpp_set_list->rset_head_lock);
 
 	/* Ping UDP nodes in parallel, no locks */
 	rtpengine_ping_nodes_udp_parallel(nodes, total_nodes);
@@ -4402,10 +4386,10 @@ static void rtpengine_ping_check_timer(unsigned int ticks, void *param)
 
 	/* Update nodes, under locks */
 	LM_DBG("Update nodes...\n");
-	lock_get(rtpp_set_list->rset_head_lock);
+	lock_get(&rtpp_set_list->rset_head_lock);
 	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != NULL;
 			rtpp_list = rtpp_list->rset_next) {
-		lock_get(rtpp_list->rset_lock);
+		lock_get(&rtpp_list->rset_lock);
 		for(crt_rtpp = rtpp_list->rn_first; crt_rtpp != NULL;
 				crt_rtpp = crt_rtpp->rn_next) {
 			/* Skip not needed node */
@@ -4434,9 +4418,9 @@ static void rtpengine_ping_check_timer(unsigned int ticks, void *param)
 				}
 			}
 		}
-		lock_release(rtpp_list->rset_lock);
+		lock_release(&rtpp_list->rset_lock);
 	}
-	lock_release(rtpp_set_list->rset_head_lock);
+	lock_release(&rtpp_set_list->rset_head_lock);
 
 free_nodes:
 	/* Free local copy of nodes, no locks */
@@ -4701,10 +4685,10 @@ static struct rtpp_set *select_rtpp_set(unsigned int id_set)
 	struct rtpp_set *rtpp_list;
 	/*is it a valid set_id?*/
 
-	lock_get(rtpp_set_list->rset_head_lock);
+	lock_get(&rtpp_set_list->rset_head_lock);
 	if(!rtpp_set_list->rset_first) {
 		LM_ERR("no rtpp_set_list->rset_first\n");
-		lock_release(rtpp_set_list->rset_head_lock);
+		lock_release(&rtpp_set_list->rset_head_lock);
 		return 0;
 	}
 
@@ -4715,7 +4699,7 @@ static struct rtpp_set *select_rtpp_set(unsigned int id_set)
 	if(!rtpp_list) {
 		LM_ERR(" script error-invalid id_set to be selected\n");
 	}
-	lock_release(rtpp_set_list->rset_head_lock);
+	lock_release(&rtpp_set_list->rset_head_lock);
 
 	return rtpp_list;
 }
@@ -4758,7 +4742,7 @@ retry:
 	LM_DBG("sum is = %u\n", sum);
 	weight_sum = 0;
 
-	lock_get(active_rtpp_set->rset_lock);
+	lock_get(&active_rtpp_set->rset_lock);
 	for(node = active_rtpp_set->rn_first; node != NULL; node = node->rn_next) {
 		/* Select only between displayed machines */
 		if(!node->rn_displayed) {
@@ -4776,7 +4760,7 @@ retry:
 			weight_sum += node->rn_weight;
 		}
 	}
-	lock_release(active_rtpp_set->rset_lock);
+	lock_release(&active_rtpp_set->rset_lock);
 
 	/* No proxies? Force all to be redetected, if not yet */
 	if(weight_sum == 0) {
@@ -4790,7 +4774,7 @@ retry:
 
 		was_forced = 1;
 
-		lock_get(active_rtpp_set->rset_lock);
+		lock_get(&active_rtpp_set->rset_lock);
 		for(node = active_rtpp_set->rn_first; node != NULL;
 				node = node->rn_next) {
 			/* Select only between displayed machines */
@@ -4800,7 +4784,7 @@ retry:
 
 			node->rn_disabled = rtpp_test(node, 1, 1);
 		}
-		lock_release(active_rtpp_set->rset_lock);
+		lock_release(&active_rtpp_set->rset_lock);
 
 		goto retry;
 	}
@@ -4811,7 +4795,7 @@ retry:
 	/*
 	 * Scan proxy list and decrease until appropriate proxy is found.
 	 */
-	lock_get(active_rtpp_set->rset_lock);
+	lock_get(&active_rtpp_set->rset_lock);
 	for(node = active_rtpp_set->rn_first; node != NULL; node = node->rn_next) {
 		/* Select only between displayed machines */
 		if(!node->rn_displayed) {
@@ -4828,27 +4812,27 @@ retry:
 
 		/* Found machine */
 		if(sumcut < node->rn_weight) {
-			lock_release(active_rtpp_set->rset_lock);
+			lock_release(&active_rtpp_set->rset_lock);
 			goto found;
 		}
 
 		/* Update sumcut if enabled machine */
 		sumcut -= node->rn_weight;
 	}
-	lock_release(active_rtpp_set->rset_lock);
+	lock_release(&active_rtpp_set->rset_lock);
 
 	/* No node list */
 	return NULL;
 
 found:
 	if(do_test) {
-		lock_get(active_rtpp_set->rset_lock);
+		lock_get(&active_rtpp_set->rset_lock);
 		node->rn_disabled = rtpp_test(node, node->rn_disabled, 0);
 		if(node->rn_disabled) {
-			lock_release(active_rtpp_set->rset_lock);
+			lock_release(&active_rtpp_set->rset_lock);
 			goto retry;
 		}
-		lock_release(active_rtpp_set->rset_lock);
+		lock_release(&active_rtpp_set->rset_lock);
 	}
 
 	/* return selected node */
@@ -5498,14 +5482,14 @@ static int set_rtpengine_set_n(
 	}
 	current_msg_id = msg->id;
 
-	lock_get((*out)->rset_lock);
+	lock_get(&(*out)->rset_lock);
 	node = (*out)->rn_first;
 	while(node != NULL) {
 		if(node->rn_disabled == 0)
 			nb_active_nodes++;
 		node = node->rn_next;
 	}
-	lock_release((*out)->rset_lock);
+	lock_release(&(*out)->rset_lock);
 
 	if(nb_active_nodes > 0) {
 		LM_DBG("rtpp: selected proxy set ID %d with %d active nodes.\n",
