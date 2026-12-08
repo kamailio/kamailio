@@ -388,6 +388,7 @@ void resume_ro_session_ontimeout(
 			ro_session_unlock(ro_session_table, ro_session_entry);
 
 			ro_kill_call(i_req->ro_session, NULL);
+			unref_ro_session(i_req->ro_session, 1, 1);
 			call_terminated = 1;
 		} else {
 			LM_DBG("No more credit for user - letting call run out of money in "
@@ -451,9 +452,11 @@ void ro_session_ontimeout(struct ro_tl *tl)
 	//	}
 
 
-	if(ro_session->is_final_allocation) {
+	if(ro_session->is_final_allocation
+			&& ro_session->event_type != delayed_delete) {
 		now = get_current_time_micro();
-		used_secs = now - ro_session->last_event_timestamp;
+		used_secs =
+				rint((now - ro_session->last_event_timestamp) / (float)1000000);
 		if((ro_session->reserved_secs - used_secs) > 0) {
 			update_ro_timer(&ro_session->ro_tl,
 					(ro_session->reserved_secs - used_secs));
@@ -548,5 +551,6 @@ void ro_session_ontimeout(struct ro_tl *tl)
 	}
 
 	ro_kill_call(ro_session, &default_out_of_credit_hdrs);
+	unref_ro_session(ro_session, 1, 1);
 	return;
 }
