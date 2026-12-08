@@ -85,6 +85,7 @@ int xcap_parse_uri(str *huri, str *xroot, xcap_uri_t *xuri)
 	str s;
 	char *p;
 	int i;
+	int query_pos = -1;
 
 	if(huri == NULL || xuri == NULL || huri->s == NULL) {
 		LM_ERR("invalid parameters\n");
@@ -124,6 +125,8 @@ int xcap_parse_uri(str *huri, str *xroot, xcap_uri_t *xuri)
 			else
 				return -1;
 		} else {
+			if(*p == '?' && query_pos < 0)
+				query_pos = i;
 			xuri->buf[i] = *p;
 		}
 		i++;
@@ -131,6 +134,13 @@ int xcap_parse_uri(str *huri, str *xroot, xcap_uri_t *xuri)
 	xuri->uri.s = xuri->buf;
 	xuri->uri.len = i;
 	xuri->uri.s[xuri->uri.len] = '\0';
+	if(query_pos >= 0) {
+		p = xuri->uri.s + query_pos;
+		xuri->query.s = p + 1;
+		xuri->query.len = xuri->uri.s + xuri->uri.len - xuri->query.s;
+		xuri->uri.len = p - xuri->uri.s;
+		*p = '\0';
+	}
 
 	xuri->nss = strstr(xuri->uri.s, XCAP_NSS);
 
@@ -342,6 +352,17 @@ int xcaps_xpath_get(str *inbuf, str *xpaths, str *outbuf)
 				xmlFree(keyword);
 				keyword = NULL;
 			}
+		} else if(nodes->nodeTab[i]->type == XML_NAMESPACE_DECL) {
+			const xmlChar *href = ((xmlNsPtr)nodes->nodeTab[i])->href;
+			if(href != NULL) {
+				pos = p + strlen((const char *)href);
+				if(pos >= end) {
+					LM_ERR("output buffer overflow\n");
+					goto error;
+				}
+				strcpy(p, (const char *)href);
+				p = pos;
+			}
 		} else {
 			if(nodes->nodeTab[i]->content != NULL) {
 				pos = p + strlen((char *)nodes->nodeTab[i]->content);
@@ -398,6 +419,208 @@ error:
 	outbuf->len = 0;
 	outbuf->s[outbuf->len] = '\0';
 	return -1;
+}
+
+int xcaps_is_ns_selector(str *selector)
+{
+	static const char suffix[] = "/namespace::*";
+	return selector != NULL && selector->s != NULL
+		   && selector->len > (int)sizeof(suffix) - 1
+		   && memcmp(selector->s + selector->len - sizeof(suffix) + 1, suffix,
+					  sizeof(suffix) - 1)
+					  == 0;
+}
+
+/* Return the namespace bindings in scope for the selected element. */
+int xcaps_xpath_get_ns(str *inbuf, str *xpaths, str *query, str *outbuf)
+{
+	xmlDocPtr doc = NULL;
+	xmlDocPtr result = NULL;
+	xmlXPathContextPtr ctx = NULL;
+	xmlXPathObjectPtr obj = NULL;
+	xmlNodePtr node = NULL;
+	xmlNodePtr root = NULL;
+	xmlNsPtr *bindings = NULL;
+	xmlNsPtr ns;
+	xmlBufferPtr buffer = NULL;
+	char *selector = NULL;
+	char *expression = NULL;
+	char *q;
+	char *closing;
+	char *equals;
+	const xmlChar *default_ns = NULL;
+	int i;
+	int j;
+	int start;
+	char quote;
+	int ret = -1;
+	int length;
+
+	outbuf->s = NULL;
+	outbuf->len = 0;
+	if(!xcaps_is_ns_selector(xpaths))
+		return -1;
+
+	length = xpaths->len - (int)sizeof("/namespace::*") + 1;
+	selector = pkg_malloc(length + 1);
+	if(selector == NULL) {
+		PKG_MEM_ERROR;
+		goto done;
+	}
+	memcpy(selector, xpaths->s, length);
+	selector[length] = '\0';
+	doc = xmlParseMemory(inbuf->s, inbuf->len);
+	if(doc == NULL)
+		goto done;
+	if(xmlDocGetRootElement(doc) == NULL)
+		goto done;
+	ctx = xmlXPathNewContext(doc);
+	if(ctx == NULL)
+		goto done;
+	if(xmlDocGetRootElement(doc)->ns != NULL)
+		default_ns = xmlDocGetRootElement(doc)->ns->href;
+	/* The query component contains XPointer xmlns() bindings. */
+	if(query != NULL && query->s != NULL) {
+		q = query->s;
+		while(*q != '\0') {
+			if(strncmp(q, "xmlns(", 6) != 0) {
+				/* Unknown XPointer schemes do not affect the bindings. */
+				closing = strchr(q, ')');
+				if(closing == NULL) {
+					ret = 1;
+					goto done;
+				}
+				q = closing + 1;
+				continue;
+			}
+			q += 6;
+			closing = strchr(q, ')');
+			equals = strchr(q, '=');
+			if(closing == NULL || equals == NULL || equals > closing) {
+				ret = 1;
+				goto done;
+			}
+			*equals = '\0';
+			*closing = '\0';
+			if(q == equals)
+				default_ns = (const xmlChar *)(equals + 1);
+			else if(xmlXPathRegisterNs(ctx, (const xmlChar *)q,
+							(const xmlChar *)(equals + 1))
+					< 0) {
+				ret = 1;
+				goto done;
+			}
+			q = closing + 1;
+		}
+	}
+	/* Unprefixed XCAP element steps use the default document namespace. */
+	if(default_ns != NULL) {
+		if(xmlXPathRegisterNs(ctx, BAD_CAST "xcaps_default_ns", default_ns) < 0)
+			goto done;
+		expression = pkg_malloc((length + 1) * 18);
+		if(expression == NULL) {
+			PKG_MEM_ERROR;
+			goto done;
+		}
+		for(i = 0, j = 0; i < length;) {
+			start = i;
+			while(i < length && selector[i] != '/' && selector[i] != '[')
+				i++;
+			if(i > start && selector[start] != '*'
+					&& memchr(selector + start, ':', i - start) == NULL) {
+				memcpy(expression + j, "xcaps_default_ns:", 17);
+				j += 17;
+			}
+			memcpy(expression + j, selector + start, i - start);
+			j += i - start;
+			if(i < length && selector[i] == '[') {
+				start = i;
+				quote = 0;
+				while(i < length) {
+					if(quote == 0
+							&& (selector[i] == '\'' || selector[i] == '"'))
+						quote = selector[i];
+					else if(quote != 0 && selector[i] == quote)
+						quote = 0;
+					else if(quote == 0 && selector[i] == ']')
+						break;
+					i++;
+				}
+				if(i < length)
+					i++;
+				memcpy(expression + j, selector + start, i - start);
+				j += i - start;
+			}
+			if(i < length && selector[i] == '/')
+				expression[j++] = selector[i++];
+		}
+		expression[j] = '\0';
+	}
+	obj = xmlXPathEvalExpression(
+			(const xmlChar *)(expression != NULL ? expression : selector), ctx);
+	if(obj == NULL || obj->type != XPATH_NODESET || obj->nodesetval == NULL
+			|| obj->nodesetval->nodeNr != 1 || obj->nodesetval->nodeTab == NULL
+			|| obj->nodesetval->nodeTab[0] == NULL
+			|| obj->nodesetval->nodeTab[0]->type != XML_ELEMENT_NODE) {
+		ret = 1;
+		goto done;
+	}
+	node = obj->nodesetval->nodeTab[0];
+	bindings = xmlGetNsList(doc, node);
+	result = xmlNewDoc(BAD_CAST "1.0");
+	if(result == NULL)
+		goto done;
+	root = xmlNewDocNode(result, NULL, node->name, NULL);
+	if(root == NULL)
+		goto done;
+	xmlDocSetRootElement(result, root);
+	if(bindings != NULL) {
+		for(i = 0; bindings[i] != NULL; i++) {
+			/* The implicit xml binding is omitted from the XCAP fragment. */
+			if(bindings[i]->prefix != NULL
+					&& xmlStrEqual(bindings[i]->prefix, BAD_CAST "xml"))
+				continue;
+			ns = xmlNewNs(root, bindings[i]->href, bindings[i]->prefix);
+			if(ns == NULL)
+				goto done;
+			if(node->ns != NULL
+					&& xmlStrEqual(node->ns->prefix, bindings[i]->prefix)
+					&& xmlStrEqual(node->ns->href, bindings[i]->href))
+				xmlSetNs(root, ns);
+		}
+	}
+	buffer = xmlBufferCreate();
+	if(buffer == NULL || xmlNodeDump(buffer, result, root, 0, 0) < 0)
+		goto done;
+	length = (int)xmlBufferLength(buffer);
+	outbuf->s = pkg_malloc(length + 1);
+	if(outbuf->s == NULL) {
+		PKG_MEM_ERROR;
+		goto done;
+	}
+	memcpy(outbuf->s, xmlBufferContent(buffer), length);
+	outbuf->s[length] = '\0';
+	outbuf->len = length;
+	ret = 0;
+
+done:
+	if(buffer != NULL)
+		xmlBufferFree(buffer);
+	if(bindings != NULL)
+		xmlFree(bindings);
+	if(obj != NULL)
+		xmlXPathFreeObject(obj);
+	if(ctx != NULL)
+		xmlXPathFreeContext(ctx);
+	if(result != NULL)
+		xmlFreeDoc(result);
+	if(doc != NULL)
+		xmlFreeDoc(doc);
+	if(selector != NULL)
+		pkg_free(selector);
+	if(expression != NULL)
+		pkg_free(expression);
+	return ret;
 }
 
 /**

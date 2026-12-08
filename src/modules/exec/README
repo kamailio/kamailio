@@ -101,8 +101,10 @@ Chapter 1. Admin Guide
    malicious input, then remote attackers may abuse the exec functions to
    execute arbitrary code. Specifically, this may result in OS command
    injection. In such cases, input validation is required to prevent the
-   vulnerability. The following is an example of how input validation and
-   exec module functions may be used together to prevent exploitation:
+   vulnerability. This applies also to input to functions from SIP message
+   content, like the URI or the complete SIP message. The following is an
+   example of how input validation and exec module functions may be used
+   together to prevent exploitation:
 ...
 if !($rU =~ "^[0-9]{1,15}$") {
         xlog("Malformed R-URI username: '$rU'\n");

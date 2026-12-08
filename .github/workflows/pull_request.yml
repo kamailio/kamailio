@@ -54,7 +54,7 @@ jobs:
           path: source
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: ${{ needs.depth-value.outputs.pr_depth }}
-      - uses: awalsh128/cache-apt-pkgs-action@v2.0.0
+      - uses: awalsh128/cache-apt-pkgs-action@v2.0.3
         with:
           packages: cmake-format
       - name: Run scripts/check-cmake-format.sh

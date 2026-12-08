@@ -39,7 +39,8 @@ int init_spi_gen(uint32_t spi_start_val, uint32_t spi_range,
 int clean_spi_list();
 int destroy_spi_gen();
 uint32_t acquire_spi(uint32_t *spi_cid, uint32_t *spi_sid, uint16_t *cport,
-		uint16_t *sport, uint16_t avoid_a, uint16_t avoid_b);
+		uint16_t *sport, uint16_t avoid_a, uint16_t avoid_b, uint32_t ue_spi_c,
+		uint32_t ue_spi_s);
 // Whether the port ranges leave, for any pair acquire_spi() hands out, ports
 // for another pair apart from it
 int spi_ports_apart(uint32_t sport_start_val, uint32_t cport_start_val,

@@ -82,6 +82,7 @@
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netdb.h>
+#include <limits.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -569,6 +570,268 @@ static inline int lump_check_opt(
 	return 0; /* false */
 }
 
+typedef struct lump_writer
+{
+	char *buf;
+	size_t capacity;
+	unsigned int *offset;
+} lump_writer_t;
+
+typedef struct lump_endpoint
+{
+	struct socket_info *socket;
+	str *address;
+	str *port;
+	int port_no;
+	int proto;
+	int actual_proto;
+	int af;
+#ifdef USE_COMP
+	int comp;
+#endif
+} lump_endpoint_t;
+
+static inline int lump_writer_ensure(lump_writer_t *writer, size_t len)
+{
+	size_t offset = *writer->offset;
+
+	if(offset > writer->capacity || len > writer->capacity - offset
+			|| len > UINT_MAX - *writer->offset) {
+		LM_ERR("lump data exceeds buffer (%zu+%zu/%zu)\n", offset, len,
+				writer->capacity);
+		return -1;
+	}
+	return 0;
+}
+
+static inline int lump_writer_append(
+		lump_writer_t *writer, const char *data, size_t len)
+{
+	if(lump_writer_ensure(writer, len) < 0) {
+		return -1;
+	}
+	memcpy(writer->buf + *writer->offset, data, len);
+	*writer->offset += len;
+	return 0;
+}
+
+static inline void lump_init_recv_endpoint(
+		struct sip_msg *msg, lump_endpoint_t *endpoint)
+{
+	memset(endpoint, 0, sizeof(*endpoint));
+	endpoint->socket = msg->rcv.bind_address;
+	endpoint->actual_proto = msg->rcv.proto;
+#ifdef USE_COMP
+	endpoint->comp = msg->rcv.comp;
+#endif
+	if(endpoint->socket == NULL) {
+		return;
+	}
+
+	if(endpoint->socket->useinfo.name.len > 0) {
+		endpoint->address = &endpoint->socket->useinfo.name;
+		endpoint->af = endpoint->socket->useinfo.af;
+		if(endpoint->socket->useinfo.port_no > 0) {
+			endpoint->port = &endpoint->socket->useinfo.port_no_str;
+			endpoint->port_no = endpoint->socket->useinfo.port_no;
+		}
+	} else {
+		endpoint->address = &endpoint->socket->address_str;
+		endpoint->af = endpoint->socket->address.af;
+		endpoint->port = &endpoint->socket->port_no_str;
+		endpoint->port_no = endpoint->socket->port_no;
+	}
+	endpoint->proto = (endpoint->socket->useinfo.proto != PROTO_NONE)
+							  ? endpoint->socket->useinfo.proto
+							  : endpoint->socket->proto;
+}
+
+static inline void lump_init_send_endpoint(struct sip_msg *msg,
+		struct dest_info *send_info, lump_endpoint_t *endpoint)
+{
+	memset(endpoint, 0, sizeof(*endpoint));
+	if(send_info) {
+		endpoint->socket = send_info->send_sock;
+		endpoint->actual_proto = send_info->proto;
+#ifdef USE_COMP
+		endpoint->comp = send_info->comp;
+#endif
+	}
+	if(endpoint->socket && endpoint->socket->useinfo.name.len > 0) {
+		endpoint->address = &endpoint->socket->useinfo.name;
+		endpoint->af = endpoint->socket->useinfo.af;
+		if(endpoint->socket->useinfo.port_no > 0) {
+			endpoint->port = &endpoint->socket->useinfo.port_no_str;
+		}
+	} else {
+		if(msg->set_global_address.len) {
+			endpoint->address = &msg->set_global_address;
+		} else if(endpoint->socket) {
+			endpoint->address = &endpoint->socket->address_str;
+		}
+		if(endpoint->socket) {
+			endpoint->af = endpoint->socket->address.af;
+		}
+		if(msg->set_global_port.len) {
+			endpoint->port = &msg->set_global_port;
+		} else if(endpoint->socket && endpoint->socket->port_no != SIP_PORT) {
+			endpoint->port = &endpoint->socket->port_no_str;
+		}
+	}
+	if(endpoint->socket) {
+		endpoint->proto = (endpoint->socket->useinfo.proto != PROTO_NONE)
+								  ? endpoint->socket->useinfo.proto
+								  : endpoint->socket->proto;
+	}
+}
+
+static inline int lump_proto_value(int proto, int actual_proto, int allow_ws,
+		const char **value, size_t *len)
+{
+	switch(proto) {
+		case PROTO_NONE:
+		case PROTO_UDP:
+			*value = "udp";
+			*len = 3;
+			return 0;
+		case PROTO_TCP:
+			if(actual_proto == PROTO_WS) {
+				*value = "ws";
+				*len = 2;
+			} else {
+				*value = "tcp";
+				*len = 3;
+			}
+			return 0;
+		case PROTO_TLS:
+			if(actual_proto == PROTO_WS || actual_proto == PROTO_WSS) {
+				*value = "ws";
+				*len = 2;
+			} else {
+				*value = "tls";
+				*len = 3;
+			}
+			return 0;
+		case PROTO_WS:
+		case PROTO_WSS:
+			if(allow_ws) {
+				*value = "ws";
+				*len = 2;
+				return 0;
+			}
+			break;
+		case PROTO_SCTP:
+			*value = "sctp";
+			*len = 4;
+			return 0;
+	}
+	LM_CRIT("unknown proto %d\n", proto);
+	return -1;
+}
+
+static inline size_t lump_proto_len(int proto, int actual_proto, int allow_ws)
+{
+	const char *value;
+	size_t len;
+
+	return (lump_proto_value(proto, actual_proto, allow_ws, &value, &len) < 0)
+				   ? 0
+				   : len;
+}
+
+static inline size_t lump_transport_len(int proto, int actual_proto)
+{
+	const char *value;
+	size_t len;
+
+	if(proto == PROTO_NONE || proto == PROTO_UDP) {
+		return 0;
+	}
+	if(lump_proto_value(proto, actual_proto, 1, &value, &len) < 0) {
+		return 0;
+	}
+	return TRANSPORT_PARAM_LEN + len;
+}
+
+static inline int lump_writer_append_proto(
+		lump_writer_t *writer, int proto, int actual_proto, int allow_ws)
+{
+	const char *value;
+	size_t len;
+
+	if(lump_proto_value(proto, actual_proto, allow_ws, &value, &len) < 0) {
+		return 0;
+	}
+	return lump_writer_append(writer, value, len);
+}
+
+static inline int lump_writer_append_transport(
+		lump_writer_t *writer, int proto, int actual_proto)
+{
+	const char *value;
+	size_t len;
+
+	if(proto == PROTO_NONE || proto == PROTO_UDP) {
+		return 0;
+	}
+	if(lump_proto_value(proto, actual_proto, 1, &value, &len) < 0) {
+		return 0;
+	}
+	if(lump_writer_ensure(writer, TRANSPORT_PARAM_LEN + len) < 0) {
+		return -1;
+	}
+	memcpy(writer->buf + *writer->offset, TRANSPORT_PARAM, TRANSPORT_PARAM_LEN);
+	*writer->offset += TRANSPORT_PARAM_LEN;
+	memcpy(writer->buf + *writer->offset, value, len);
+	*writer->offset += len;
+	return 0;
+}
+
+#ifdef USE_COMP
+static inline size_t lump_comp_len(int comp)
+{
+	switch(comp) {
+		case COMP_NONE:
+			return 0;
+		case COMP_SIGCOMP:
+			return COMP_PARAM_LEN + SIGCOMP_NAME_LEN;
+		case COMP_SERGZ:
+			return COMP_PARAM_LEN + SERGZ_NAME_LEN;
+	}
+	LM_CRIT("unknown comp %d\n", comp);
+	return 0;
+}
+
+static inline int lump_writer_append_comp(lump_writer_t *writer, int comp)
+{
+	const char *value;
+	size_t len;
+
+	switch(comp) {
+		case COMP_NONE:
+			return 0;
+		case COMP_SIGCOMP:
+			value = SIGCOMP_NAME;
+			len = SIGCOMP_NAME_LEN;
+			break;
+		case COMP_SERGZ:
+			value = SERGZ_NAME;
+			len = SERGZ_NAME_LEN;
+			break;
+		default:
+			LM_CRIT("unknown comp %d\n", comp);
+			return 0;
+	}
+	if(lump_writer_ensure(writer, COMP_PARAM_LEN + len) < 0) {
+		return -1;
+	}
+	memcpy(writer->buf + *writer->offset, COMP_PARAM, COMP_PARAM_LEN);
+	*writer->offset += COMP_PARAM_LEN;
+	memcpy(writer->buf + *writer->offset, value, len);
+	*writer->offset += len;
+	return 0;
+}
+#endif
 
 /* computes the "unpacked" len of a lump list,
    code moved from build_req_from_req */
@@ -589,38 +852,13 @@ static inline int lumps_len(
 	int recv_proto_id = PROTO_NONE;
 	int recv_af = 0;
 	struct socket_info *send_sock;
+	lump_endpoint_t recv_endpoint;
+	lump_endpoint_t send_endpoint;
 
 
 #ifdef USE_COMP
-#define RCVCOMP_LUMP_LEN                                  \
-	/* add;comp=xxx */                                    \
-	switch(msg->rcv.comp) {                               \
-		case COMP_NONE:                                   \
-			break;                                        \
-		case COMP_SIGCOMP:                                \
-			new_len += COMP_PARAM_LEN + SIGCOMP_NAME_LEN; \
-			break;                                        \
-		case COMP_SERGZ:                                  \
-			new_len += COMP_PARAM_LEN + SERGZ_NAME_LEN;   \
-			break;                                        \
-		default:                                          \
-			LM_CRIT("unknown comp %d\n", msg->rcv.comp);  \
-	}
-
-#define SENDCOMP_LUMP_LEN                                  \
-	/* add;comp=xxx */                                     \
-	switch(send_info->comp) {                              \
-		case COMP_NONE:                                    \
-			break;                                         \
-		case COMP_SIGCOMP:                                 \
-			new_len += COMP_PARAM_LEN + SIGCOMP_NAME_LEN;  \
-			break;                                         \
-		case COMP_SERGZ:                                   \
-			new_len += COMP_PARAM_LEN + SERGZ_NAME_LEN;    \
-			break;                                         \
-		default:                                           \
-			LM_CRIT("unknown comp %d\n", send_info->comp); \
-	}
+#define RCVCOMP_LUMP_LEN new_len += lump_comp_len(recv_endpoint.comp);
+#define SENDCOMP_LUMP_LEN new_len += lump_comp_len(send_endpoint.comp);
 #else
 #define RCVCOMP_LUMP_LEN
 #define SENDCOMP_LUMP_LEN
@@ -647,30 +885,8 @@ static inline int lumps_len(
 			break;                                                           \
 		case SUBST_RCV_PROTO:                                                \
 			if(msg->rcv.bind_address) {                                      \
-				switch(msg->rcv.bind_address->proto) {                       \
-					case PROTO_NONE:                                         \
-					case PROTO_UDP:                                          \
-						new_len += 3;                                        \
-						break;                                               \
-					case PROTO_TCP:                                          \
-					case PROTO_TLS:                                          \
-						switch(msg->rcv.proto) {                             \
-							case PROTO_WS:                                   \
-							case PROTO_WSS:                                  \
-								new_len += 2;                                \
-								break;                                       \
-							default:                                         \
-								new_len += 3;                                \
-								break;                                       \
-						}                                                    \
-						break;                                               \
-					case PROTO_SCTP:                                         \
-						new_len += 4;                                        \
-						break;                                               \
-					default:                                                 \
-						LM_CRIT("unknown proto %d\n",                        \
-								msg->rcv.bind_address->proto);               \
-				}                                                            \
+				new_len += lump_proto_len(msg->rcv.bind_address->proto,      \
+						recv_endpoint.actual_proto, 0);                      \
 			} else {                                                         \
 				LM_CRIT("null bind_address (SUBST_RCV_PROTO)\n");            \
 			};                                                               \
@@ -688,34 +904,8 @@ static inline int lumps_len(
 					/* add :port_no */                                       \
 					new_len += 1 + recv_port_str->len;                       \
 				}                                                            \
-				/*add;transport=xxx*/                                        \
-				switch(recv_proto_id) {                                      \
-					case PROTO_NONE:                                         \
-					case PROTO_UDP:                                          \
-						break; /* udp is the default */                      \
-					case PROTO_TCP:                                          \
-					case PROTO_TLS:                                          \
-						switch(msg->rcv.proto) {                             \
-							case PROTO_WS:                                   \
-							case PROTO_WSS:                                  \
-								new_len += TRANSPORT_PARAM_LEN + 2;          \
-								break;                                       \
-							default:                                         \
-								new_len += TRANSPORT_PARAM_LEN + 3;          \
-								break;                                       \
-						}                                                    \
-						break;                                               \
-					case PROTO_WS:                                           \
-					case PROTO_WSS:                                          \
-						new_len += TRANSPORT_PARAM_LEN + 2;                  \
-						break;                                               \
-					case PROTO_SCTP:                                         \
-						new_len += TRANSPORT_PARAM_LEN + 4;                  \
-						break;                                               \
-					default:                                                 \
-						LM_CRIT("unknown proto %d (SUBST_RCV_ALL)\n",        \
-								msg->rcv.bind_address->proto);               \
-				}                                                            \
+				new_len += lump_transport_len(                               \
+						recv_proto_id, recv_endpoint.actual_proto);          \
 				if((subst_l)->u.subst == SUBST_RCV_ALL_EX                    \
 						&& msg->rcv.bind_address->sockname.len > 0) {        \
 					new_len += SOCKNAME_PARAM_LEN                            \
@@ -751,30 +941,8 @@ static inline int lumps_len(
 			break;                                                           \
 		case SUBST_SND_PROTO:                                                \
 			if(send_sock) {                                                  \
-				switch(send_sock->proto) {                                   \
-					case PROTO_NONE:                                         \
-					case PROTO_UDP:                                          \
-						new_len += 3;                                        \
-						break;                                               \
-					case PROTO_TCP:                                          \
-					case PROTO_TLS:                                          \
-						switch(send_info->proto) {                           \
-							case PROTO_WS:                                   \
-							case PROTO_WSS:                                  \
-								new_len += 2;                                \
-								break;                                       \
-							default:                                         \
-								new_len += 3;                                \
-								break;                                       \
-						}                                                    \
-						break;                                               \
-					case PROTO_SCTP:                                         \
-						new_len += 4;                                        \
-						break;                                               \
-					default:                                                 \
-						LM_CRIT("unknown proto %d (SUBST_SND_PROTO)\n",      \
-								send_sock->proto);                           \
-				}                                                            \
+				new_len += lump_proto_len(                                   \
+						send_sock->proto, send_endpoint.actual_proto, 0);    \
 			} else {                                                         \
 				LM_CRIT("null send_sock (SUBST_SND_PROTO)\n");               \
 			};                                                               \
@@ -792,34 +960,8 @@ static inline int lumps_len(
 					/* add :port_no */                                       \
 					new_len += 1 + send_port_str->len;                       \
 				}                                                            \
-				/*add;transport=xxx*/                                        \
-				switch(send_proto_id) {                                      \
-					case PROTO_NONE:                                         \
-					case PROTO_UDP:                                          \
-						break; /* udp is the default */                      \
-					case PROTO_TCP:                                          \
-					case PROTO_TLS:                                          \
-						switch(send_info->proto) {                           \
-							case PROTO_WS:                                   \
-							case PROTO_WSS:                                  \
-								new_len += TRANSPORT_PARAM_LEN + 2;          \
-								break;                                       \
-							default:                                         \
-								new_len += TRANSPORT_PARAM_LEN + 3;          \
-								break;                                       \
-						}                                                    \
-						break;                                               \
-					case PROTO_WS:                                           \
-					case PROTO_WSS:                                          \
-						new_len += TRANSPORT_PARAM_LEN + 2;                  \
-						break;                                               \
-					case PROTO_SCTP:                                         \
-						new_len += TRANSPORT_PARAM_LEN + 4;                  \
-						break;                                               \
-					default:                                                 \
-						LM_CRIT("unknown proto %d (SUBST_SND_ALL)\n",        \
-								send_sock->proto);                           \
-				}                                                            \
+				new_len += lump_transport_len(                               \
+						send_proto_id, send_endpoint.actual_proto);          \
 				if((subst_l)->u.subst == SUBST_SND_ALL_EX                    \
 						&& send_sock->sockname.len > 0) {                    \
 					new_len += SOCKNAME_PARAM_LEN + send_sock->sockname.len; \
@@ -840,67 +982,20 @@ static inline int lumps_len(
 			LM_CRIT("unknown subst type %d\n", (subst_l)->u.subst);          \
 	}
 
-	if(send_info) {
-		send_sock = send_info->send_sock;
-	} else {
-		send_sock = 0;
-	};
+	lump_init_recv_endpoint(msg, &recv_endpoint);
+	lump_init_send_endpoint(msg, send_info, &send_endpoint);
+	send_sock = send_endpoint.socket;
+	send_address_str = send_endpoint.address;
+	send_port_str = send_endpoint.port;
+	send_proto_id = send_endpoint.proto;
+	send_af = send_endpoint.af;
+	recv_address_str = recv_endpoint.address;
+	recv_port_str = recv_endpoint.port;
+	recv_port_no = recv_endpoint.port_no;
+	recv_proto_id = recv_endpoint.proto;
+	recv_af = recv_endpoint.af;
 	s_offset = 0;
 	new_len = 0;
-	/* init send_address_str & send_port_str */
-	if(send_sock && send_sock->useinfo.name.len > 0) {
-		send_address_str = &(send_sock->useinfo.name);
-		send_af = send_sock->useinfo.af;
-	} else if(msg->set_global_address.len) {
-		send_address_str = &(msg->set_global_address);
-		if(send_sock) {
-			send_af = send_sock->address.af;
-		}
-	} else if(send_sock) {
-		send_address_str = &(send_sock->address_str);
-		send_af = send_sock->address.af;
-	}
-	if(send_sock && send_sock->useinfo.name.len > 0) {
-		if(send_sock->useinfo.port_no > 0) {
-			send_port_str = &(send_sock->useinfo.port_no_str);
-		}
-	} else if(msg->set_global_port.len) {
-		send_port_str = &(msg->set_global_port);
-	} else if(send_sock) {
-		if(send_sock->port_no != SIP_PORT) {
-			send_port_str = &(send_sock->port_no_str);
-		}
-	}
-	if(send_sock) {
-		if(send_sock->useinfo.proto != PROTO_NONE)
-			send_proto_id = send_sock->useinfo.proto;
-		else
-			send_proto_id = send_sock->proto;
-	}
-	/* init recv_address_str, recv_port_str & recv_port_no */
-	if(msg->rcv.bind_address) {
-		if(msg->rcv.bind_address->useinfo.name.len > 0) {
-			recv_address_str = &(msg->rcv.bind_address->useinfo.name);
-			recv_af = msg->rcv.bind_address->useinfo.af;
-		} else {
-			recv_address_str = &(msg->rcv.bind_address->address_str);
-			recv_af = msg->rcv.bind_address->address.af;
-		}
-		if(msg->rcv.bind_address->useinfo.name.len > 0) {
-			if(msg->rcv.bind_address->useinfo.port_no > 0) {
-				recv_port_str = &(msg->rcv.bind_address->useinfo.port_no_str);
-				recv_port_no = msg->rcv.bind_address->useinfo.port_no;
-			}
-		} else {
-			recv_port_str = &(msg->rcv.bind_address->port_no_str);
-			recv_port_no = msg->rcv.bind_address->port_no;
-		}
-		if(msg->rcv.bind_address->useinfo.proto != PROTO_NONE) {
-			recv_proto_id = msg->rcv.bind_address->useinfo.proto;
-		} else {
-			recv_proto_id = msg->rcv.bind_address->proto;
-		}
-	}
 
 	for(t = lumps; t; t = t->next) {
 		if(t->flags & LUMPFLAG_APPLIED) {
@@ -995,16 +1090,17 @@ static inline int lumps_len(
 /* another helper functions, adds/Removes the lump,
 	code moved form build_req_from_req  */
 
-void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
-		unsigned int *new_buf_offs, unsigned int *orig_offs,
+int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
+		unsigned int *new_buf_offs, size_t max_len, unsigned int *orig_offs,
 		struct dest_info *send_info, int flag)
 {
 	struct lump *t;
 	struct lump *r;
 	char *orig;
 	int size;
-	int offset;
+	unsigned int offset;
 	int s_offset;
+	lump_writer_t writer;
 	str *send_address_str = NULL;
 	str *send_port_str = NULL;
 	int send_proto_id = PROTO_NONE;
@@ -1015,49 +1111,43 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 	int recv_proto_id = PROTO_NONE;
 	int recv_af = 0;
 	struct socket_info *send_sock;
+	lump_endpoint_t recv_endpoint;
+	lump_endpoint_t send_endpoint;
+
+#define LUMP_WRITER_ENSURE(_len)                            \
+	do {                                                    \
+		if(lump_writer_ensure(&writer, (size_t)(_len)) < 0) \
+			return -1;                                      \
+	} while(0)
+#define LUMP_WRITER_APPEND(_data, _len)                              \
+	do {                                                             \
+		if(lump_writer_append(&writer, (_data), (size_t)(_len)) < 0) \
+			return -1;                                               \
+	} while(0)
+#define LUMP_WRITER_PROTO(_proto, _actual, _allow_ws)                          \
+	do {                                                                       \
+		if(lump_writer_append_proto(&writer, (_proto), (_actual), (_allow_ws)) \
+				< 0)                                                           \
+			return -1;                                                         \
+	} while(0)
+#define LUMP_WRITER_TRANSPORT(_proto, _actual)                             \
+	do {                                                                   \
+		if(lump_writer_append_transport(&writer, (_proto), (_actual)) < 0) \
+			return -1;                                                     \
+	} while(0)
 
 #ifdef USE_COMP
-#define RCVCOMP_PARAM_ADD                                             \
-	/* add ;comp=xxxx */                                              \
-	switch(msg->rcv.comp) {                                           \
-		case COMP_NONE:                                               \
-			break;                                                    \
-		case COMP_SIGCOMP:                                            \
-			memcpy(new_buf + offset, COMP_PARAM, COMP_PARAM_LEN);     \
-			offset += COMP_PARAM_LEN;                                 \
-			memcpy(new_buf + offset, SIGCOMP_NAME, SIGCOMP_NAME_LEN); \
-			offset += SIGCOMP_NAME_LEN;                               \
-			break;                                                    \
-		case COMP_SERGZ:                                              \
-			memcpy(new_buf + offset, COMP_PARAM, COMP_PARAM_LEN);     \
-			offset += COMP_PARAM_LEN;                                 \
-			memcpy(new_buf + offset, SERGZ_NAME, SERGZ_NAME_LEN);     \
-			offset += SERGZ_NAME_LEN;                                 \
-			break;                                                    \
-		default:                                                      \
-			LM_CRIT("unknown comp %d\n", msg->rcv.comp);              \
-	}
+#define RCVCOMP_PARAM_ADD                                            \
+	do {                                                             \
+		if(lump_writer_append_comp(&writer, recv_endpoint.comp) < 0) \
+			return -1;                                               \
+	} while(0);
 
-#define SENDCOMP_PARAM_ADD                                            \
-	/* add ;comp=xxxx */                                              \
-	switch(send_info->comp) {                                         \
-		case COMP_NONE:                                               \
-			break;                                                    \
-		case COMP_SIGCOMP:                                            \
-			memcpy(new_buf + offset, COMP_PARAM, COMP_PARAM_LEN);     \
-			offset += COMP_PARAM_LEN;                                 \
-			memcpy(new_buf + offset, SIGCOMP_NAME, SIGCOMP_NAME_LEN); \
-			offset += SIGCOMP_NAME_LEN;                               \
-			break;                                                    \
-		case COMP_SERGZ:                                              \
-			memcpy(new_buf + offset, COMP_PARAM, COMP_PARAM_LEN);     \
-			offset += COMP_PARAM_LEN;                                 \
-			memcpy(new_buf + offset, SERGZ_NAME, SERGZ_NAME_LEN);     \
-			offset += SERGZ_NAME_LEN;                                 \
-			break;                                                    \
-		default:                                                      \
-			LM_CRIT("unknown comp %d\n", msg->rcv.comp);              \
-	}
+#define SENDCOMP_PARAM_ADD                                           \
+	do {                                                             \
+		if(lump_writer_append_comp(&writer, send_endpoint.comp) < 0) \
+			return -1;                                               \
+	} while(0);
 #else
 #define RCVCOMP_PARAM_ADD
 #define SENDCOMP_PARAM_ADD
@@ -1068,13 +1158,16 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 		case SUBST_RCV_IP:                                                     \
 			if(msg->rcv.bind_address && STR_WITHVAL(recv_address_str)) {       \
 				if(recv_af == AF_INET6) {                                      \
+					LUMP_WRITER_ENSURE(1);                                     \
 					new_buf[offset] = '[';                                     \
 					offset++;                                                  \
 				}                                                              \
+				LUMP_WRITER_ENSURE(recv_address_str->len);                     \
 				memcpy(new_buf + offset, recv_address_str->s,                  \
 						recv_address_str->len);                                \
 				offset += recv_address_str->len;                               \
 				if(recv_af == AF_INET6) {                                      \
+					LUMP_WRITER_ENSURE(1);                                     \
 					new_buf[offset] = ']';                                     \
 					offset++;                                                  \
 				}                                                              \
@@ -1085,6 +1178,7 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 			break;                                                             \
 		case SUBST_RCV_PORT:                                                   \
 			if(STR_WITHVAL(recv_port_str)) {                                   \
+				LUMP_WRITER_ENSURE(recv_port_str->len);                        \
 				memcpy(new_buf + offset, recv_port_str->s,                     \
 						recv_port_str->len);                                   \
 				offset += recv_port_str->len;                                  \
@@ -1100,9 +1194,11 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 						&& (memchr(recv_address_str->s, ':',                   \
 									recv_address_str->len)                     \
 								!= NULL)) {                                    \
+					LUMP_WRITER_ENSURE(1);                                     \
 					new_buf[offset] = '[';                                     \
 					offset++;                                                  \
 				}                                                              \
+				LUMP_WRITER_ENSURE(recv_address_str->len);                     \
 				memcpy(new_buf + offset, recv_address_str->s,                  \
 						recv_address_str->len);                                \
 				offset += recv_address_str->len;                               \
@@ -1110,67 +1206,26 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 						&& (memchr(recv_address_str->s, ':',                   \
 									recv_address_str->len)                     \
 								!= NULL)) {                                    \
+					LUMP_WRITER_ENSURE(1);                                     \
 					new_buf[offset] = ']';                                     \
 					offset++;                                                  \
 				}                                                              \
 				/* :port */                                                    \
 				if(recv_port_no != SIP_PORT && STR_WITHVAL(recv_port_str)) {   \
+					LUMP_WRITER_ENSURE(1);                                     \
 					new_buf[offset] = ':';                                     \
 					offset++;                                                  \
+					LUMP_WRITER_ENSURE(recv_port_str->len);                    \
 					memcpy(new_buf + offset, recv_port_str->s,                 \
 							recv_port_str->len);                               \
 					offset += recv_port_str->len;                              \
 				}                                                              \
-				switch(recv_proto_id) {                                        \
-					case PROTO_NONE:                                           \
-					case PROTO_UDP:                                            \
-						break; /* nothing to do, udp is default*/              \
-					case PROTO_TCP:                                            \
-						memcpy(new_buf + offset, TRANSPORT_PARAM,              \
-								TRANSPORT_PARAM_LEN);                          \
-						offset += TRANSPORT_PARAM_LEN;                         \
-						if(msg->rcv.proto == PROTO_WS) {                       \
-							memcpy(new_buf + offset, "ws", 2);                 \
-							offset += 2;                                       \
-						} else {                                               \
-							memcpy(new_buf + offset, "tcp", 3);                \
-							offset += 3;                                       \
-						}                                                      \
-						break;                                                 \
-					case PROTO_TLS:                                            \
-						memcpy(new_buf + offset, TRANSPORT_PARAM,              \
-								TRANSPORT_PARAM_LEN);                          \
-						offset += TRANSPORT_PARAM_LEN;                         \
-						if(msg->rcv.proto == PROTO_WS                          \
-								|| msg->rcv.proto == PROTO_WSS) {              \
-							memcpy(new_buf + offset, "ws", 2);                 \
-							offset += 2;                                       \
-						} else {                                               \
-							memcpy(new_buf + offset, "tls", 3);                \
-							offset += 3;                                       \
-						}                                                      \
-						break;                                                 \
-					case PROTO_WS:                                             \
-					case PROTO_WSS:                                            \
-						memcpy(new_buf + offset, TRANSPORT_PARAM,              \
-								TRANSPORT_PARAM_LEN);                          \
-						offset += TRANSPORT_PARAM_LEN;                         \
-						memcpy(new_buf + offset, "ws", 2);                     \
-						offset += 2;                                           \
-						break;                                                 \
-					case PROTO_SCTP:                                           \
-						memcpy(new_buf + offset, TRANSPORT_PARAM,              \
-								TRANSPORT_PARAM_LEN);                          \
-						offset += TRANSPORT_PARAM_LEN;                         \
-						memcpy(new_buf + offset, "sctp", 4);                   \
-						offset += 4;                                           \
-						break;                                                 \
-					default:                                                   \
-						LM_CRIT("unknown proto %d\n",                          \
-								msg->rcv.bind_address->proto);                 \
-				}                                                              \
+				LUMP_WRITER_TRANSPORT(                                         \
+						recv_proto_id, recv_endpoint.actual_proto);            \
 				if((subst_l)->u.subst == SUBST_RCV_ALL_EX                      \
 						&& msg->rcv.bind_address->sockname.len > 0) {          \
+					LUMP_WRITER_ENSURE(SOCKNAME_PARAM_LEN                      \
+									   + msg->rcv.bind_address->sockname.len); \
 					memcpy(new_buf + offset, SOCKNAME_PARAM,                   \
 							SOCKNAME_PARAM_LEN);                               \
 					offset += SOCKNAME_PARAM_LEN;                              \
@@ -1188,6 +1243,8 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 		case SUBST_RCV_SOCKNAME:                                               \
 			if(msg->rcv.bind_address                                           \
 					&& msg->rcv.bind_address->sockname.len > 0) {              \
+				LUMP_WRITER_ENSURE(SOCKNAME_PARAM_LEN                          \
+								   + msg->rcv.bind_address->sockname.len);     \
 				memcpy(new_buf + offset, SOCKNAME_PARAM, SOCKNAME_PARAM_LEN);  \
 				offset += SOCKNAME_PARAM_LEN;                                  \
 				memcpy(new_buf + offset, msg->rcv.bind_address->sockname.s,    \
@@ -1198,13 +1255,16 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 		case SUBST_SND_IP:                                                     \
 			if(send_sock) {                                                    \
 				if((send_af == AF_INET6) && (send_address_str->s[0] != '[')) { \
+					LUMP_WRITER_ENSURE(1);                                     \
 					new_buf[offset] = '[';                                     \
 					offset++;                                                  \
 				}                                                              \
+				LUMP_WRITER_ENSURE(send_address_str->len);                     \
 				memcpy(new_buf + offset, send_address_str->s,                  \
 						send_address_str->len);                                \
 				offset += send_address_str->len;                               \
 				if((send_af == AF_INET6) && (send_address_str->s[0] != '[')) { \
+					LUMP_WRITER_ENSURE(1);                                     \
 					new_buf[offset] = ']';                                     \
 					offset++;                                                  \
 				}                                                              \
@@ -1214,6 +1274,7 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 			break;                                                             \
 		case SUBST_SND_PORT:                                                   \
 			if(STR_WITHVAL(send_port_str)) {                                   \
+				LUMP_WRITER_ENSURE(send_port_str->len);                        \
 				memcpy(new_buf + offset, send_port_str->s,                     \
 						send_port_str->len);                                   \
 				offset += send_port_str->len;                                  \
@@ -1229,9 +1290,11 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 						&& (memchr(send_address_str->s, ':',                   \
 									send_address_str->len)                     \
 								!= NULL)) {                                    \
+					LUMP_WRITER_ENSURE(1);                                     \
 					new_buf[offset] = '[';                                     \
 					offset++;                                                  \
 				}                                                              \
+				LUMP_WRITER_ENSURE(send_address_str->len);                     \
 				memcpy(new_buf + offset, send_address_str->s,                  \
 						send_address_str->len);                                \
 				offset += send_address_str->len;                               \
@@ -1239,66 +1302,26 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 						&& (memchr(send_address_str->s, ':',                   \
 									send_address_str->len)                     \
 								!= NULL)) {                                    \
+					LUMP_WRITER_ENSURE(1);                                     \
 					new_buf[offset] = ']';                                     \
 					offset++;                                                  \
 				}                                                              \
 				/* :port */                                                    \
 				if(STR_WITHVAL(send_port_str)) {                               \
+					LUMP_WRITER_ENSURE(1);                                     \
 					new_buf[offset] = ':';                                     \
 					offset++;                                                  \
+					LUMP_WRITER_ENSURE(send_port_str->len);                    \
 					memcpy(new_buf + offset, send_port_str->s,                 \
 							send_port_str->len);                               \
 					offset += send_port_str->len;                              \
 				}                                                              \
-				switch(send_proto_id) {                                        \
-					case PROTO_NONE:                                           \
-					case PROTO_UDP:                                            \
-						break; /* nothing to do, udp is default*/              \
-					case PROTO_TCP:                                            \
-						memcpy(new_buf + offset, TRANSPORT_PARAM,              \
-								TRANSPORT_PARAM_LEN);                          \
-						offset += TRANSPORT_PARAM_LEN;                         \
-						if(send_info->proto == PROTO_WS) {                     \
-							memcpy(new_buf + offset, "ws", 2);                 \
-							offset += 2;                                       \
-						} else {                                               \
-							memcpy(new_buf + offset, "tcp", 3);                \
-							offset += 3;                                       \
-						}                                                      \
-						break;                                                 \
-					case PROTO_TLS:                                            \
-						memcpy(new_buf + offset, TRANSPORT_PARAM,              \
-								TRANSPORT_PARAM_LEN);                          \
-						offset += TRANSPORT_PARAM_LEN;                         \
-						if(send_info->proto == PROTO_WS                        \
-								|| send_info->proto == PROTO_WSS) {            \
-							memcpy(new_buf + offset, "ws", 2);                 \
-							offset += 2;                                       \
-						} else {                                               \
-							memcpy(new_buf + offset, "tls", 3);                \
-							offset += 3;                                       \
-						}                                                      \
-						break;                                                 \
-					case PROTO_WS:                                             \
-					case PROTO_WSS:                                            \
-						memcpy(new_buf + offset, TRANSPORT_PARAM,              \
-								TRANSPORT_PARAM_LEN);                          \
-						offset += TRANSPORT_PARAM_LEN;                         \
-						memcpy(new_buf + offset, "ws", 2);                     \
-						offset += 2;                                           \
-						break;                                                 \
-					case PROTO_SCTP:                                           \
-						memcpy(new_buf + offset, TRANSPORT_PARAM,              \
-								TRANSPORT_PARAM_LEN);                          \
-						offset += TRANSPORT_PARAM_LEN;                         \
-						memcpy(new_buf + offset, "sctp", 4);                   \
-						offset += 4;                                           \
-						break;                                                 \
-					default:                                                   \
-						LM_CRIT("unknown proto %d\n", send_sock->proto);       \
-				}                                                              \
+				LUMP_WRITER_TRANSPORT(                                         \
+						send_proto_id, send_endpoint.actual_proto);            \
 				if((subst_l)->u.subst == SUBST_SND_ALL_EX                      \
 						&& send_sock->sockname.len > 0) {                      \
+					LUMP_WRITER_ENSURE(                                        \
+							SOCKNAME_PARAM_LEN + send_sock->sockname.len);     \
 					memcpy(new_buf + offset, SOCKNAME_PARAM,                   \
 							SOCKNAME_PARAM_LEN);                               \
 					offset += SOCKNAME_PARAM_LEN;                              \
@@ -1313,6 +1336,8 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 			break;                                                             \
 		case SUBST_SND_SOCKNAME:                                               \
 			if(send_sock && send_sock->sockname.len > 0) {                     \
+				LUMP_WRITER_ENSURE(                                            \
+						SOCKNAME_PARAM_LEN + send_sock->sockname.len);         \
 				memcpy(new_buf + offset, SOCKNAME_PARAM, SOCKNAME_PARAM_LEN);  \
 				offset += SOCKNAME_PARAM_LEN;                                  \
 				memcpy(new_buf + offset, send_sock->sockname.s,                \
@@ -1322,77 +1347,16 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 			break;                                                             \
 		case SUBST_RCV_PROTO:                                                  \
 			if(msg->rcv.bind_address) {                                        \
-				switch(msg->rcv.bind_address->proto) {                         \
-					case PROTO_NONE:                                           \
-					case PROTO_UDP:                                            \
-						memcpy(new_buf + offset, "udp", 3);                    \
-						offset += 3;                                           \
-						break;                                                 \
-					case PROTO_TCP:                                            \
-						if(msg->rcv.proto == PROTO_WS) {                       \
-							memcpy(new_buf + offset, "ws", 2);                 \
-							offset += 2;                                       \
-						} else {                                               \
-							memcpy(new_buf + offset, "tcp", 3);                \
-							offset += 3;                                       \
-						}                                                      \
-						break;                                                 \
-					case PROTO_TLS:                                            \
-						if(msg->rcv.proto == PROTO_WS                          \
-								|| msg->rcv.proto == PROTO_WSS) {              \
-							memcpy(new_buf + offset, "ws", 2);                 \
-							offset += 2;                                       \
-						} else {                                               \
-							memcpy(new_buf + offset, "tls", 3);                \
-							offset += 3;                                       \
-						}                                                      \
-						break;                                                 \
-					case PROTO_SCTP:                                           \
-						memcpy(new_buf + offset, "sctp", 4);                   \
-						offset += 4;                                           \
-						break;                                                 \
-					default:                                                   \
-						LM_CRIT("unknown proto %d\n",                          \
-								msg->rcv.bind_address->proto);                 \
-				}                                                              \
+				LUMP_WRITER_PROTO(msg->rcv.bind_address->proto,                \
+						recv_endpoint.actual_proto, 0);                        \
 			} else {                                                           \
 				LM_CRIT("null bind address (SUBST_RCV_PROTO)\n");              \
 			};                                                                 \
 			break;                                                             \
 		case SUBST_SND_PROTO:                                                  \
 			if(send_sock) {                                                    \
-				switch(send_sock->proto) {                                     \
-					case PROTO_NONE:                                           \
-					case PROTO_UDP:                                            \
-						memcpy(new_buf + offset, "udp", 3);                    \
-						offset += 3;                                           \
-						break;                                                 \
-					case PROTO_TCP:                                            \
-						if(send_info->proto == PROTO_WS) {                     \
-							memcpy(new_buf + offset, "ws", 2);                 \
-							offset += 2;                                       \
-						} else {                                               \
-							memcpy(new_buf + offset, "tcp", 3);                \
-							offset += 3;                                       \
-						}                                                      \
-						break;                                                 \
-					case PROTO_TLS:                                            \
-						if(send_info->proto == PROTO_WS                        \
-								|| send_info->proto == PROTO_WSS) {            \
-							memcpy(new_buf + offset, "ws", 2);                 \
-							offset += 2;                                       \
-						} else {                                               \
-							memcpy(new_buf + offset, "tls", 3);                \
-							offset += 3;                                       \
-						}                                                      \
-						break;                                                 \
-					case PROTO_SCTP:                                           \
-						memcpy(new_buf + offset, "sctp", 4);                   \
-						offset += 4;                                           \
-						break;                                                 \
-					default:                                                   \
-						LM_CRIT("unknown proto %d\n", send_sock->proto);       \
-				}                                                              \
+				LUMP_WRITER_PROTO(                                             \
+						send_sock->proto, send_endpoint.actual_proto, 0);      \
 			} else {                                                           \
 				LM_CRIT("null send_sock (SUBST_SND_PROTO)\n");                 \
 			};                                                                 \
@@ -1401,69 +1365,25 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 			LM_CRIT("unknown subst type %d\n", (subst_l)->u.subst);            \
 	}
 
-	if(send_info) {
-		send_sock = send_info->send_sock;
-	} else {
-		send_sock = 0;
-	}
-	/* init send_address_str & send_port_str */
-	if(send_sock && send_sock->useinfo.name.len > 0) {
-		send_address_str = &(send_sock->useinfo.name);
-		send_af = send_sock->useinfo.af;
-	} else if(msg->set_global_address.len) {
-		send_address_str = &(msg->set_global_address);
-		if(send_sock) {
-			send_af = send_sock->address.af;
-		}
-	} else if(send_sock) {
-		send_address_str = &(send_sock->address_str);
-		send_af = send_sock->address.af;
-	}
-	if(send_sock && send_sock->useinfo.name.len > 0) {
-		if(send_sock->useinfo.port_no > 0) {
-			send_port_str = &(send_sock->useinfo.port_no_str);
-		}
-	} else if(msg->set_global_port.len) {
-		send_port_str = &(msg->set_global_port);
-	} else if(send_sock) {
-		if(send_sock->port_no != SIP_PORT) {
-			send_port_str = &(send_sock->port_no_str);
-		}
-	}
-	if(send_sock) {
-		if(send_sock->useinfo.proto != PROTO_NONE)
-			send_proto_id = send_sock->useinfo.proto;
-		else
-			send_proto_id = send_sock->proto;
-	}
-	/* init recv_address_str, recv_port_str & recv_port_no */
-	if(msg->rcv.bind_address) {
-		if(msg->rcv.bind_address->useinfo.name.len > 0) {
-			recv_address_str = &(msg->rcv.bind_address->useinfo.name);
-			recv_af = msg->rcv.bind_address->useinfo.af;
-		} else {
-			recv_address_str = &(msg->rcv.bind_address->address_str);
-			recv_af = msg->rcv.bind_address->address.af;
-		}
-		if(msg->rcv.bind_address->useinfo.name.len > 0) {
-			if(msg->rcv.bind_address->useinfo.port_no > 0) {
-				recv_port_str = &(msg->rcv.bind_address->useinfo.port_no_str);
-				recv_port_no = msg->rcv.bind_address->useinfo.port_no;
-			}
-		} else {
-			recv_port_str = &(msg->rcv.bind_address->port_no_str);
-			recv_port_no = msg->rcv.bind_address->port_no;
-		}
-		if(msg->rcv.bind_address->useinfo.proto != PROTO_NONE) {
-			recv_proto_id = msg->rcv.bind_address->useinfo.proto;
-		} else {
-			recv_proto_id = msg->rcv.bind_address->proto;
-		}
-	}
+	lump_init_recv_endpoint(msg, &recv_endpoint);
+	lump_init_send_endpoint(msg, send_info, &send_endpoint);
+	send_sock = send_endpoint.socket;
+	send_address_str = send_endpoint.address;
+	send_port_str = send_endpoint.port;
+	send_proto_id = send_endpoint.proto;
+	send_af = send_endpoint.af;
+	recv_address_str = recv_endpoint.address;
+	recv_port_str = recv_endpoint.port;
+	recv_port_no = recv_endpoint.port_no;
+	recv_proto_id = recv_endpoint.proto;
+	recv_af = recv_endpoint.af;
 
 	orig = msg->buf;
 	offset = *new_buf_offs;
 	s_offset = *orig_offs;
+	writer.buf = new_buf;
+	writer.capacity = max_len;
+	writer.offset = &offset;
 
 	for(t = lumps; t; t = t->next) {
 		if(t->flags & LUMPFLAG_APPLIED) {
@@ -1487,8 +1407,7 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 					switch(r->op) {
 						case LUMP_ADD:
 							/*just add it here*/
-							memcpy(new_buf + offset, r->u.value, r->len);
-							offset += r->len;
+							LUMP_WRITER_APPEND(r->u.value, r->len);
 							break;
 						case LUMP_ADD_SUBST:
 							SUBST_LUMP(r);
@@ -1508,8 +1427,7 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 				/* copy "main" part */
 				switch(t->op) {
 					case LUMP_ADD:
-						memcpy(new_buf + offset, t->u.value, t->len);
-						offset += t->len;
+						LUMP_WRITER_APPEND(t->u.value, t->len);
 						break;
 					case LUMP_ADD_SUBST:
 						SUBST_LUMP(t);
@@ -1526,8 +1444,7 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 					switch(r->op) {
 						case LUMP_ADD:
 							/*just add it here*/
-							memcpy(new_buf + offset, r->u.value, r->len);
-							offset += r->len;
+							LUMP_WRITER_APPEND(r->u.value, r->len);
 							break;
 						case LUMP_ADD_SUBST:
 							SUBST_LUMP(r);
@@ -1558,8 +1475,7 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 				}
 				size = t->u.offset - s_offset;
 				if(size > 0 && (flag & FLAG_MSG_ALL)) {
-					memcpy(new_buf + offset, orig + s_offset, size);
-					offset += size;
+					LUMP_WRITER_APPEND(orig + s_offset, size);
 					s_offset += size;
 				} else if(flag & FLAG_MSG_LUMPS_ONLY) {
 					/* do not copy the whole message, jump to the lumps offs */
@@ -1568,8 +1484,7 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 
 				/* the LUMP_DELs are printed with "- " before them */
 				if(t->op == LUMP_DEL && (flag & FLAG_MSG_LUMPS_ONLY)) {
-					new_buf[offset++] = '-';
-					new_buf[offset++] = ' ';
+					LUMP_WRITER_APPEND("- ", 2);
 				}
 
 				/* process before  */
@@ -1577,8 +1492,7 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 					switch(r->op) {
 						case LUMP_ADD:
 							/*just add it here*/
-							memcpy(new_buf + offset, r->u.value, r->len);
-							offset += r->len;
+							LUMP_WRITER_APPEND(r->u.value, r->len);
 							break;
 						case LUMP_ADD_SUBST:
 							SUBST_LUMP(r);
@@ -1601,11 +1515,9 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 					s_offset += t->len;
 				} else if(t->op == LUMP_DEL && (flag & FLAG_MSG_LUMPS_ONLY)) {
 					/* copy lump value and indent as necessarily */
-					memcpy(new_buf + offset, orig + t->u.offset, t->len);
-					offset += t->len;
+					LUMP_WRITER_APPEND(orig + t->u.offset, t->len);
 					if(new_buf[offset - 1] != '\n') {
-						new_buf[offset] = '\n';
-						offset += 1;
+						LUMP_WRITER_APPEND("\n", 1);
 					}
 					/* skip len bytes from orig msg */
 					s_offset += t->len;
@@ -1616,8 +1528,7 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 					switch(r->op) {
 						case LUMP_ADD:
 							/*just add it here*/
-							memcpy(new_buf + offset, r->u.value, r->len);
-							offset += r->len;
+							LUMP_WRITER_APPEND(r->u.value, r->len);
 							break;
 						case LUMP_ADD_SUBST:
 							SUBST_LUMP(r);
@@ -1644,10 +1555,16 @@ void process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 
 	/* add '\0' to char* lump list to print it smoothly */
 	if(flag & FLAG_MSG_LUMPS_ONLY) {
+		LUMP_WRITER_ENSURE(1);
 		new_buf[offset] = '\0';
 	}
 #undef RCVCOMP_PARAM_ADD
 #undef SENDCOMP_PARAM_ADD
+#undef LUMP_WRITER_TRANSPORT
+#undef LUMP_WRITER_PROTO
+#undef LUMP_WRITER_APPEND
+#undef LUMP_WRITER_ENSURE
+	return 0;
 }
 
 
@@ -2446,10 +2363,22 @@ after_update_via1:
 	}
 	new_buf[new_len] = 0;
 	/* copy msg adding/removing lumps */
-	process_lumps(msg, msg->add_rm, new_buf, &offset, &s_offset, send_info,
-			FLAG_MSG_ALL | ((mode & BUILD_DRYRUN) ? FLAG_MSG_DRYRUN : 0));
-	process_lumps(msg, msg->body_lumps, new_buf, &offset, &s_offset, send_info,
-			FLAG_MSG_ALL | ((mode & BUILD_DRYRUN) ? FLAG_MSG_DRYRUN : 0));
+
+	if(process_lumps(msg, msg->add_rm, new_buf, &offset, new_len + 1, &s_offset,
+			   send_info,
+			   FLAG_MSG_ALL | ((mode & BUILD_DRYRUN) ? FLAG_MSG_DRYRUN : 0))
+			< 0) {
+		LM_ERR("failed to process add_rm lumps\n");
+		goto error00;
+	}
+
+	if(process_lumps(msg, msg->body_lumps, new_buf, &offset, new_len + 1,
+			   &s_offset, send_info,
+			   FLAG_MSG_ALL | ((mode & BUILD_DRYRUN) ? FLAG_MSG_DRYRUN : 0))
+			< 0) {
+		LM_ERR("failed to process body lumps\n");
+		goto error00;
+	}
 	/* copy the rest of the message */
 	memcpy(new_buf + offset, buf + s_offset, len - s_offset);
 	new_buf[new_len] = 0;
@@ -2572,10 +2501,24 @@ char *generate_res_buf_from_sip_res(
 	new_buf[new_len] = 0; /* debug: print the message */
 	offset = s_offset = 0;
 	/* note: no send sock*/
-	process_lumps(msg, msg->add_rm, new_buf, &offset, &s_offset, 0,
-			FLAG_MSG_ALL | ((mode & BUILD_DRYRUN) ? FLAG_MSG_DRYRUN : 0));
-	process_lumps(msg, msg->body_lumps, new_buf, &offset, &s_offset, 0,
-			FLAG_MSG_ALL | ((mode & BUILD_DRYRUN) ? FLAG_MSG_DRYRUN : 0));
+
+	if(process_lumps(msg, msg->add_rm, new_buf, &offset, new_len + 1, &s_offset,
+			   0, FLAG_MSG_ALL | ((mode & BUILD_DRYRUN) ? FLAG_MSG_DRYRUN : 0))
+			< 0) {
+		LM_ERR("failed to process add_rm lumps\n");
+		pkg_free(new_buf);
+		goto error;
+	}
+
+	if(process_lumps(msg, msg->body_lumps, new_buf, &offset, new_len + 1,
+			   &s_offset, 0,
+			   FLAG_MSG_ALL | ((mode & BUILD_DRYRUN) ? FLAG_MSG_DRYRUN : 0))
+			< 0) {
+		LM_ERR("failed to process body_lumps\n");
+		pkg_free(new_buf);
+		goto error;
+	}
+
 	/* copy the rest of the message */
 	memcpy(new_buf + offset, buf + s_offset, len - s_offset);
 	/* send it! */
@@ -2885,6 +2828,7 @@ char *build_res_buf_from_sip_req(unsigned int code, str *text, str *new_tag,
 				}
 				append_str(p, hdr->name.s, hdr->len);
 				break;
+				/* no break */
 			case HDR_FROM_T:
 				if(copied_sip_quad_hf & HDR_FROM_F)
 					break;
@@ -2906,8 +2850,8 @@ char *build_res_buf_from_sip_req(unsigned int code, str *text, str *new_tag,
 			default:
 					/* do nothing, we are interested only in the above headers */
 					;
-		} /* end switch */
-	} /* end for */
+		}
+	}
 	/* lumps */
 	for(lump = msg->reply_lump; lump; lump = lump->next)
 		if(lump->flags & LUMP_RPL_HDR) {
@@ -3591,8 +3535,13 @@ char *build_only_headers(struct sip_msg *msg, int skip_first_line,
 	offset = 0;
 
 	/* copy message lumps */
-	process_lumps(msg, msg->add_rm, new_buf, &offset, &s_offset, send_info,
-			FLAG_MSG_ALL);
+	if(process_lumps(msg, msg->add_rm, new_buf, &offset, new_len + 1, &s_offset,
+			   send_info, FLAG_MSG_ALL)
+			< 0) {
+		pkg_free(new_buf);
+		*error = -1;
+		return 0;
+	}
 	/* copy the rest of the message without body */
 	if(len > s_offset) {
 		memcpy(new_buf + offset, buf + s_offset, len - s_offset);
@@ -3640,8 +3589,13 @@ char *build_body(struct sip_msg *msg, unsigned int *returned_len, int *error,
 	offset = 0;
 
 	/* copy body lumps */
-	process_lumps(msg, msg->body_lumps, new_buf, &offset, &s_offset, send_info,
-			FLAG_MSG_ALL);
+	if(process_lumps(msg, msg->body_lumps, new_buf, &offset, new_len + 1,
+			   &s_offset, send_info, FLAG_MSG_ALL)
+			< 0) {
+		pkg_free(new_buf);
+		*error = -1;
+		return 0;
+	}
 	/* copy the rest of the message without body */
 	if(len > s_offset) {
 		memcpy(new_buf + offset, buf + s_offset, len - s_offset);
@@ -3699,11 +3653,23 @@ char *build_all(struct sip_msg *msg, int touch_clen, unsigned int *returned_len,
 	offset = s_offset = 0;
 
 	/* copy message lumps */
-	process_lumps(msg, msg->add_rm, new_buf, &offset, &s_offset, send_info,
-			FLAG_MSG_ALL);
+	if(process_lumps(msg, msg->add_rm, new_buf, &offset, new_len + 1, &s_offset,
+			   send_info, FLAG_MSG_ALL)
+			< 0) {
+		LM_ERR("failed to process add_rm lumps\n");
+		pkg_free(new_buf);
+		*error = -1;
+		return 0;
+	}
 	/* copy body lumps */
-	process_lumps(msg, msg->body_lumps, new_buf, &offset, &s_offset, send_info,
-			FLAG_MSG_ALL);
+	if(process_lumps(msg, msg->body_lumps, new_buf, &offset, new_len + 1,
+			   &s_offset, send_info, FLAG_MSG_ALL)
+			< 0) {
+		LM_ERR("failed to process body_lumps\n");
+		pkg_free(new_buf);
+		*error = -1;
+		return 0;
+	}
 	/* copy the rest of the message */
 	memcpy(new_buf + offset, buf + s_offset, len - s_offset);
 	offset += (len - s_offset);

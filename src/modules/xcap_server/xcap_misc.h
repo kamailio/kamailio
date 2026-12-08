@@ -47,6 +47,7 @@ typedef struct xcap_uri
 	str rdoc;
 	char *nss;
 	str node;
+	str query;
 	str target;
 	str domain;
 } xcap_uri_t;
@@ -63,6 +64,8 @@ extern xcaps_auid_list_t xcaps_auid_list[];
 int xcap_parse_uri(str *huri, str *xroot, xcap_uri_t *xuri);
 int xcaps_xpath_set(str *inbuf, str *xpaths, str *val, str *outbuf);
 int xcaps_xpath_get(str *inbuf, str *xpaths, str *outbuf);
+int xcaps_xpath_get_ns(str *inbuf, str *xpaths, str *query, str *outbuf);
+int xcaps_is_ns_selector(str *selector);
 int xcaps_check_doc_validity(str *doc);
 
 int pv_get_xcap_uri(struct sip_msg *msg, pv_param_t *param, pv_value_t *res);

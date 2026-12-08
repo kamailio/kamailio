@@ -705,6 +705,12 @@ Chapter 1. Admin Guide
    Definition of socket(s) used to connect to (a set) RTP proxy. It may
    specify an IPv4/IPv6 UDP socket or a websocket URI.
 
+   Control messages over udp:, udp6: and ws:// sockets are sent in clear
+   text, and the module accepts a reply when it starts with the cookie of
+   the request. A host that sees this traffic can therefore forge a reply,
+   for example one with a different SDP. It is recommended to reach the
+   RTP proxy over the loopback interface or a private network.
+
    Default value is “NONE” (disabled).
 
    Example 1.1. Set rtpengine_sock parameter

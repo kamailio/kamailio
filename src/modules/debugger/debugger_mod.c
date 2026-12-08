@@ -582,6 +582,7 @@ static int fixup_dbg_sip_msg(void **param, int param_no)
   */
 static int w_dbg_sip_msg(struct sip_msg *msg, char *level, char *facility)
 {
+	int ret;
 	int ilevel = cfg_get(core, core_cfg, debug);
 	int ifacility = cfg_get(core, core_cfg, log_facility);
 	int flag = FLAG_MSG_LUMPS_ONLY
@@ -600,6 +601,9 @@ static int w_dbg_sip_msg(struct sip_msg *msg, char *level, char *facility)
 	struct dest_info send_info;
 	dbg_sip_msg_lumps_t lctx;
 	str obuf;
+	size_t alloc_size = BUF_SIZE;
+	size_t lumps_len = 0;
+	struct lump *l;
 
 	memset(&lctx, 0, sizeof(lctx));
 
@@ -616,7 +620,20 @@ static int w_dbg_sip_msg(struct sip_msg *msg, char *level, char *facility)
 	if(facility != NULL) {
 		ifacility = (int)(long)facility;
 	}
+	/* PRE-EMPTIVE VALIDATION (Catch malicious payloads before any allocation) */
+	for(l = msg->add_rm; l; l = l->next) {
+		lumps_len += l->len;
+	}
+	for(l = msg->body_lumps; l; l = l->next) {
+		lumps_len += l->len;
+	}
 
+	if(lumps_len > BUF_SIZE || msg->len >= (BUF_SIZE / 2)) {
+		LM_ERR("excessive message size prevented ("
+			   "lumps_len: %zu, msg_len: %d)\n",
+				lumps_len, msg->len);
+		return -1;
+	}
 	if(dbg_sip_msg_lumps_clone(msg, &lctx) < 0) {
 		return -1;
 	}
@@ -624,6 +641,9 @@ static int w_dbg_sip_msg(struct sip_msg *msg, char *level, char *facility)
 	/* msg_apply_changes_f code needed to get the current msg */
 	init_dest_info(&send_info);
 	send_info.proto = PROTO_UDP;
+	obuf.s = NULL;
+	obuf.len = 0;
+
 	if(msg->first_line.type == SIP_REPLY) {
 		obuf.s = generate_res_buf_from_sip_res(msg, (unsigned int *)&obuf.len,
 				BUILD_NO_VIA1_UPDATE | BUILD_DRYRUN);
@@ -642,8 +662,12 @@ static int w_dbg_sip_msg(struct sip_msg *msg, char *level, char *facility)
 
 	if(obuf.len >= BUF_SIZE) {
 		LM_ERR("new buffer overflow (%d)\n", obuf.len);
-		pkg_free(obuf.s);
 		goto error;
+	}
+	/* Calculate allocation size to match the message plus lumps length */
+	alloc_size = obuf.len + lumps_len;
+	if(alloc_size < BUF_SIZE) {
+		alloc_size = BUF_SIZE;
 	}
 
 	/* skip original uri */
@@ -655,12 +679,12 @@ static int w_dbg_sip_msg(struct sip_msg *msg, char *level, char *facility)
 	}
 
 	/* alloc private mem and copy lumps */
-	hdr_lumps = pkg_malloc(BUF_SIZE + 1);
+	hdr_lumps = pkg_malloc(alloc_size);
 	if(hdr_lumps == NULL) {
 		PKG_MEM_ERROR;
 		goto error;
 	}
-	bdy_lumps = pkg_malloc(BUF_SIZE + 1);
+	bdy_lumps = pkg_malloc(alloc_size);
 	if(bdy_lumps == NULL) {
 		pkg_free(hdr_lumps);
 		PKG_MEM_ERROR;
@@ -668,13 +692,21 @@ static int w_dbg_sip_msg(struct sip_msg *msg, char *level, char *facility)
 	}
 
 	new_buf_offs = 0;
-	process_lumps(msg, msg->add_rm, hdr_lumps, &new_buf_offs, &orig_offs,
-			&send_info, flag);
+	ret = process_lumps(msg, msg->add_rm, hdr_lumps, &new_buf_offs, alloc_size,
+			&orig_offs, &send_info, flag);
 
+	if(ret < 0) {
+		LM_ERR("buffer overflow prevented during header lumps processing\n");
+		goto error;
+	}
 	new_buf_offs = 0;
-	process_lumps(msg, msg->body_lumps, bdy_lumps, &new_buf_offs, &orig_offs,
-			&send_info, flag);
+	ret = process_lumps(msg, msg->body_lumps, bdy_lumps, &new_buf_offs,
+			alloc_size, &orig_offs, &send_info, flag);
 
+	if(ret < 0) {
+		LM_ERR("buffer overflow prevented during body lumps processing\n");
+		goto error;
+	}
 	/* do the print */
 	if(_dbg_sip_msg_cline < 0) {
 		LOG_FC(ifacility, ilevel, "CONFIG LINE unknown\n%s%.*s%s%s%s%s%s",
@@ -694,6 +726,9 @@ static int w_dbg_sip_msg(struct sip_msg *msg, char *level, char *facility)
 	if(bdy_lumps) {
 		pkg_free(bdy_lumps);
 	}
+	if(obuf.s) {
+		pkg_free(obuf.s);
+	}
 	dbg_sip_msg_lumps_free(msg, &lctx);
 
 	return 1;
@@ -704,6 +739,9 @@ error:
 	}
 	if(bdy_lumps) {
 		pkg_free(bdy_lumps);
+	}
+	if(obuf.s) {
+		pkg_free(obuf.s);
 	}
 	dbg_sip_msg_lumps_free(msg, &lctx);
 	return -1;
