@@ -449,6 +449,7 @@ static str xcaps_str_notmod = {"Not Modified", 12};
 static str xcaps_str_notallowed = {"Method Not Allowed", 18};
 static str xcaps_str_notimplemented = {"Not Implemented", 15};
 static str xcaps_str_appxml = {"application/xml", 15};
+static str xcaps_str_appnsxml = str_init("application/xcap-ns+xml");
 static str xcaps_str_apprlxml = {"application/resource-lists+xml", 30};
 static str xcaps_str_apprsxml = {"application/rls-services+xml", 28};
 #if 0
@@ -495,6 +496,12 @@ static int ki_xcaps_put(sip_msg_t *msg, str *uri, str *path, str *pbody)
 	if(xcap_parse_uri(path, &xcaps_root, &xuri) < 0) {
 		LM_ERR("cannot parse xcap uri [%.*s]\n", path->len, path->s);
 		goto error;
+	}
+	if(xcaps_is_ns_selector(&xuri.node)) {
+		allow.s = xcaps_hdr_buf;
+		allow.len = snprintf(allow.s, XCAPS_HDR_SIZE, "Allow: GET\r\n");
+		xcaps_send_reply(msg, 405, &xcaps_str_notallowed, &allow, NULL, NULL);
+		return 1;
 	}
 
 	switch(xuri.type) {
@@ -1090,6 +1097,23 @@ static int ki_xcaps_get(sip_msg_t *msg, str *uri, str *path)
 				break;
 			}
 
+			if(xcaps_is_ns_selector(&xuri.node)) {
+				ret = xcaps_xpath_get_ns(
+						&body, &xuri.node, &xuri.query, &new_body);
+				if(ret < 0)
+					goto error;
+				if(ret > 0) {
+					xcaps_send_reply(
+							msg, 404, &xcaps_str_notfound, NULL, NULL, NULL);
+					break;
+				}
+				xcaps_send_reply(msg, 200, &xcaps_str_ok, &etag,
+						&xcaps_str_appnsxml, &new_body);
+				pkg_free(new_body.s);
+				new_body.s = NULL;
+				break;
+			}
+
 			if(xuri.nss != NULL && xuri.node.len > 0) {
 				if((new_body.s = pkg_malloc(body.len)) == NULL) {
 					PKG_MEM_ERROR;
@@ -1252,6 +1276,12 @@ static int ki_xcaps_del(sip_msg_t *msg, str *uri, str *path)
 	if(xcap_parse_uri(path, &xcaps_root, &xuri) < 0) {
 		LM_ERR("cannot parse xcap uri [%.*s]\n", path->len, path->s);
 		goto error;
+	}
+	if(xcaps_is_ns_selector(&xuri.node)) {
+		allow.s = xcaps_hdr_buf;
+		allow.len = snprintf(allow.s, XCAPS_HDR_SIZE, "Allow: GET\r\n");
+		xcaps_send_reply(msg, 405, &xcaps_str_notallowed, &allow, NULL, NULL);
+		return 1;
 	}
 
 	switch(xuri.type) {
