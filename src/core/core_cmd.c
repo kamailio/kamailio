@@ -754,6 +754,41 @@ static const char *core_hg_status_doc[] = {
 		"Returns the hg_malloc shm figures: the totals and every class in use.",
 		0 /* Method signature(s) */
 };
+
+static int core_hg_advise_pool(
+		rpc_t *rpc, void *handle, char *name, struct hg_pool_advice *adv)
+{
+	void *hp;
+
+	if(!adv->verdict)
+		return 0;
+	if(rpc->struct_add(handle, "{", name, &hp) < 0)
+		return -1;
+	return rpc->struct_add(hp, "jjjjjs", "size_mb", adv->size_mb, "peak_mb",
+			adv->peak_mb, "peak_pct", adv->peak_pct, "refused", adv->refused,
+			"recommended_mb", adv->recommended_mb, "verdict", adv->verdict);
+}
+
+static void core_hg_advise(rpc_t *rpc, void *c)
+{
+	struct hg_advice adv;
+	void *handle;
+
+	if(hg_advise(&adv) < 0) {
+		rpc->fault(c, 500, "hg manages neither shm nor pkg");
+		return;
+	}
+	if(rpc->add(c, "{", &handle) < 0
+			|| core_hg_advise_pool(rpc, handle, "shm", &adv.shm) < 0
+			|| core_hg_advise_pool(rpc, handle, "pkg", &adv.pkg) < 0)
+		rpc->fault(c, 500, "the reply could not be built");
+}
+
+static const char *core_hg_advise_doc[] = {
+		"Returns the shm and pkg sizes the hg_malloc carve peaks ask for, with "
+		"a verdict on the configured ones.",
+		0 /* Method signature(s) */
+};
 #endif
 
 
@@ -1169,6 +1204,7 @@ static rpc_export_t core_rpc_methods[] = {
 #endif
 #ifdef HG_MALLOC
 	{"core.hg_status", core_hg_status, core_hg_status_doc, 0},
+	{"core.hg_advise", core_hg_advise, core_hg_advise_doc, 0},
 #endif
 	{"core.tcp_info", core_tcpinfo, core_tcpinfo_doc, 0},
 	{"core.tcp_options", core_tcp_options, core_tcp_options_doc, 0},

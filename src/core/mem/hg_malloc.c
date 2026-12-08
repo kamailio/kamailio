@@ -240,6 +240,13 @@ static const unsigned int cell_sizes[HG_NCLASSES] = {64, 96, 128, 192, 256, 384,
 #define HG_SLOTS 2
 static struct hg_arena *hg_arenas[HG_SLOTS];
 static __thread struct hg_tcache hg_tc[HG_SLOTS];
+/* every process's pkg carve peak and refusals, in shm from the first fork */
+struct hg_pkg_pub
+{
+	unsigned long peak, refused;
+};
+static struct hg_pkg_pub *hg_pkg_pub;
+static unsigned int hg_pkg_pub_n;
 static pthread_key_t hg_exit_key;
 static int hg_exit_key_ok;
 static char *_hg_pkg_pool;
@@ -497,6 +504,21 @@ static void hg_bad_count(struct hg_arena *a)
 		hg_bad_count(a);                        \
 	} while(0)
 
+/* a call, so the request path's code does not grow with it; only raises, as
+ * a child of a plain fork() shares its parent's entry */
+static __attribute__((noinline)) void pkg_publish(const struct hg_arena *a)
+{
+	struct hg_pkg_pub *pub;
+
+	if(a->shared || !hg_pkg_pub || (unsigned int)process_no >= hg_pkg_pub_n)
+		return;
+	pub = &hg_pkg_pub[process_no];
+	if(a->carved_max > pub->peak)
+		pub->peak = a->carved_max;
+	if(a->refused > pub->refused)
+		pub->refused = a->refused;
+}
+
 /* the lock is held */
 static void hg_oom(struct hg_arena *a, unsigned long size)
 {
@@ -504,6 +526,7 @@ static void hg_oom(struct hg_arena *a, unsigned long size)
 
 	a->oom_fails++;
 	a->refused++;
+	pkg_publish(a);
 	if(now - a->oom_last >= HG_OOM_PERIOD) {
 		LM_ERR("%s: out of memory - a %lu byte request was refused, %lu "
 			   "failures since the last report, %lu of %lu pages free; "
@@ -750,8 +773,10 @@ static int carve_chunk(struct hg_arena *a, unsigned int c, struct hg_tcache *tc)
 	a->nblk[c]++;
 	a->carves++;
 	a->carved += size;
-	if(a->carved > a->carved_max)
+	if(a->carved > a->carved_max) {
 		a->carved_max = a->carved;
+		pkg_publish(a);
+	}
 	tc->cls[c].bump = ch->area;
 	tc->cls[c].left = a->blk_cells[c];
 	tc->cls[c].block = chunk_ref(a, ch);
@@ -882,7 +907,20 @@ static void private_caps_set(struct hg_arena *a, unsigned long consumers);
 static void hg_fork_prepare(void)
 {
 	struct hg_arena *shm = hg_arenas[HG_SLOT_SHM];
+	struct hg_arena *pkg = hg_arenas[HG_SLOT_PKG];
 
+	/* tried once: a later table would miss the children forked before it */
+	if(pkg && pt && process_no == 0 && !hg_pkg_pub_n) {
+		hg_pkg_pub_n = get_max_procs();
+		hg_pkg_pub = shm_malloc(hg_pkg_pub_n * sizeof *hg_pkg_pub);
+		if(hg_pkg_pub) {
+			memset(hg_pkg_pub, 0, hg_pkg_pub_n * sizeof *hg_pkg_pub);
+			pkg_publish(pkg);
+		} else {
+			LM_WARN("no shm for the pkg peaks - core.hg_advise shows only the "
+					"pkg figures of the process that answers\n");
+		}
+	}
 	/* every process shares shm: its caches are sized from their count once
 	 * the attendant knows it */
 	if(shm && pt && process_no == 0
@@ -894,8 +932,8 @@ static void hg_fork_prepare(void)
 	}
 	if(shm)
 		cache_flush(shm);
-	if(hg_arenas[HG_SLOT_PKG])
-		lock_get(&hg_arenas[HG_SLOT_PKG]->lock);
+	if(pkg)
+		lock_get(&pkg->lock);
 }
 
 static void hg_fork_parent(void)
@@ -941,8 +979,10 @@ static void *hg_large_alloc(
 	if(idx >= 0) {
 		a->nlarge++;
 		a->carved += n << HG_PAGE_SHIFT;
-		if(a->carved > a->carved_max)
+		if(a->carved > a->carved_max) {
 			a->carved_max = a->carved;
+			pkg_publish(a);
+		}
 #ifdef DBG_HG_MALLOC
 		/* the header under the lock: a walk sees a run whole or not */
 		h = run_header(a, idx, n HG_DBG_ARGS);
@@ -1420,6 +1460,73 @@ int hg_shm_status(struct hg_shm_status *st)
 	}
 	lock_release(&a->lock);
 	return 0;
+}
+
+#define HG_ADVISE_MARGIN 2 /* the advised size: the carve peak times this */
+/* the verdict bands: the carve peak in percent of the size */
+#define HG_ADVISE_TIGHT_PCT 70
+#define HG_ADVISE_WATCH_PCT 50
+#define HG_ADVISE_LOOSE_PCT 20
+
+/* -m and -M count the arena's header too */
+static void hg_advise_pool(const struct hg_arena *a, unsigned long peak,
+		unsigned long refused, struct hg_pool_advice *adv)
+{
+	unsigned long size = (unsigned long)(a->pend - (const char *)a);
+	unsigned long pct = (unsigned long)((unsigned long long)peak * 100
+										/ (a->npages << HG_PAGE_SHIFT));
+	/* a refusal: the size itself was not enough */
+	unsigned long long need = refused && peak < size ? size : peak;
+	unsigned long mb = (1UL << 20) - 1;
+
+	adv->size_mb = (size + mb) >> 20;
+	adv->peak_mb = (peak + mb) >> 20;
+	adv->peak_pct = pct;
+	adv->refused = refused;
+	adv->recommended_mb = (unsigned long)((need * HG_ADVISE_MARGIN + mb) >> 20);
+	adv->verdict = refused || pct > HG_ADVISE_TIGHT_PCT ? "tight"
+				   : pct > HG_ADVISE_WATCH_PCT			? "watch"
+				   : pct < HG_ADVISE_LOOSE_PCT			? "oversized"
+														: "reasonable";
+}
+
+/* the advice for core.hg_advise, -1 when hg manages neither pool; the peaks
+ * and refusal counts are single words, read without the lock */
+int hg_advise(struct hg_advice *adv)
+{
+	struct hg_arena *shm = hg_arenas[HG_SLOT_SHM];
+	struct hg_arena *pkg = hg_arenas[HG_SLOT_PKG];
+	unsigned long peak, refused;
+	unsigned int i;
+
+	memset(adv, 0, sizeof *adv);
+	if(!shm && !pkg)
+		return -1;
+	if(shm)
+		hg_advise_pool(shm, shm->carved_max, shm->refused, &adv->shm);
+	if(pkg) {
+		/* -M has to fit every process: the highest of each figure */
+		peak = pkg->carved_max;
+		refused = pkg->refused;
+		for(i = 0; hg_pkg_pub && i < hg_pkg_pub_n; i++) {
+			if(hg_pkg_pub[i].peak > peak)
+				peak = hg_pkg_pub[i].peak;
+			if(hg_pkg_pub[i].refused > refused)
+				refused = hg_pkg_pub[i].refused;
+		}
+		hg_advise_pool(pkg, peak, refused, &adv->pkg);
+	}
+	return 0;
+}
+
+/* at shutdown, while shm is still there */
+void hg_advise_destroy(void)
+{
+	struct hg_pkg_pub *pub = hg_pkg_pub;
+
+	hg_pkg_pub = NULL;
+	if(pub)
+		shm_free(pub);
 }
 
 #ifdef DBG_HG_MALLOC

@@ -87,6 +87,9 @@
 #include "core/globals.h"
 #include "core/mem/mem.h"
 #include "core/mem/shm_mem.h"
+#ifdef HG_MALLOC
+#include "core/mem/hg_malloc.h"
+#endif
 #include "core/shm_init.h"
 #include "core/sr_module.h"
 #include "core/modparam.h"
@@ -673,6 +676,9 @@ void cleanup(int show_status)
 			pkg_sums();
 		}
 	}
+#endif
+#ifdef HG_MALLOC
+	hg_advise_destroy();
 #endif
 	if(pt)
 		shm_free(pt);

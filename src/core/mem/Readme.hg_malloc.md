@@ -3,7 +3,7 @@
 A memory manager for shm and pkg, selected with `-x hg` (shm) and
 `-X hg` (pkg). Two files: `hg_malloc.c` holds the manager, and
 `hg_malloc.h` maps the memory debugging switch as the other managers'
-headers do and declares what the `core.hg_status` RPC reads; the init
+headers do and declares what the `core.hg_*` RPCs read; the init
 functions are declared in `memcore.h`. Built when `HG_MALLOC` is defined,
 which the cmake option `HG_MALLOC` does by default, like `TLSF_MALLOC`;
 `-DHG_MALLOC=OFF` leaves it out.
@@ -137,6 +137,19 @@ pool) in bytes, and the counts `blocks`, `cut`, `given_back`, `runs`,
 the processes: live, in a private cache or not handed out yet. The RPC
 copies counters under the arena lock and walks no list. With another shm
 manager it replies with an error.
+
+The `core.hg_advise` RPC says how the configured sizes compare with what
+was needed since start, for every pool hg manages: `shm` against `-m`,
+`pkg` against `-M`. Each has `size_mb`, the carve peak as `peak_mb` and as
+`peak_pct` of the size, the requests `refused` for lack of memory,
+`recommended_mb` (twice the peak) and a `verdict`: `tight` above 70% or
+after a refusal, `watch` above 50%, `oversized` below 20%, `reasonable`
+otherwise. Once a request was refused, `recommended_mb` is at least twice
+the size; a request larger than the pool counts as refused too. For pkg
+the peak and the refused requests are each the highest of any process,
+since every process gets a pool of `-M`. The peaks cover the time since
+start only, and a busier period raises them. When hg manages neither pool,
+the RPC replies with an error.
 
 ## Tests
 

@@ -19,8 +19,8 @@
  */
 
 /* the manager's state stays in hg_malloc.c: the core reaches it through the
- * memory api that its init functions fill (declared in memcore.h), and
- * core.hg_status through hg_shm_status() */
+ * memory api that its init functions fill (declared in memcore.h), and the
+ * core.hg_* RPCs through the functions below */
 
 #ifndef _hg_malloc_h_
 #define _hg_malloc_h_
@@ -50,6 +50,21 @@ struct hg_shm_status
 };
 
 int hg_shm_status(struct hg_shm_status *st);
+
+/* one pool in core.hg_advise, verdict NULL when hg does not manage it */
+struct hg_pool_advice
+{
+	unsigned long size_mb, peak_mb, peak_pct, refused, recommended_mb;
+	const char *verdict;
+};
+
+struct hg_advice
+{
+	struct hg_pool_advice shm, pkg;
+};
+
+int hg_advise(struct hg_advice *adv);
+void hg_advise_destroy(void);
 
 #endif /* HG_MALLOC */
 
