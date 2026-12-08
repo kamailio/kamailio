@@ -296,6 +296,8 @@ static int is_queried_node(struct rtpp_node *, struct rtpp_node **, int);
 static int build_rtpp_socks(int lmode, int rtest);
 static char *send_rtpp_command(struct rtpp_node *, bencode_item_t *, int *);
 static int get_extra_id(struct sip_msg *msg, str *id_str);
+static int rtpengine_poll_ms(
+		struct pollfd *fds, nfds_t nfds, int *time_left_ms);
 
 static int rtpengine_set_store(modparam_t type, void *val);
 static int rtpengine_set_dtmf_events_sock(modparam_t type, void *val);
@@ -4135,8 +4137,7 @@ static void rtpengine_ping_nodes_udp_parallel(
 	int udp_count = 0;
 	int idx, j, n, len, pending;
 	int rtpengine_retr, rtpengine_tout_ms;
-	struct timeval tv_start, tv_now;
-	long elapsed_ms, time_left_ms;
+	int time_left;
 
 	/* Count pingable UDP nodes */
 	for(idx = 0; idx < total_nodes; idx++) {
@@ -4242,18 +4243,10 @@ static void rtpengine_ping_nodes_udp_parallel(
 			break;
 
 		/* RECV phase: poll all pending sockets with timeout */
-		gettimeofday(&tv_start, NULL);
+		time_left = rtpengine_tout_ms;
 
 		while(pending > 0) {
-			/* Compute remaining time for this retry round */
-			gettimeofday(&tv_now, NULL);
-			elapsed_ms = (tv_now.tv_sec - tv_start.tv_sec) * 1000
-						 + (tv_now.tv_usec - tv_start.tv_usec) / 1000;
-			time_left_ms = rtpengine_tout_ms - elapsed_ms;
-			if(time_left_ms <= 0)
-				break;
-
-			len = poll(fds, udp_count, (int)time_left_ms);
+			len = rtpengine_poll_ms(fds, udp_count, &time_left);
 			if(len <= 0)
 				break; /* timeout or error */
 
