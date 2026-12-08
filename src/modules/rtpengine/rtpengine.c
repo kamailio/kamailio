@@ -4580,7 +4580,7 @@ static char *send_rtpp_command(
 	int rtpengine_retr, rtpengine_tout_ms = 1000;
 	char *cp;
 	static char buf[0x40000];
-	struct pollfd fds[1];
+	struct pollfd pollfd;
 	struct iovec *v;
 	str cmd = STR_NULL;
 	const static str rtpe_proto = {"ng.rtpengine.com", 16};
@@ -4646,14 +4646,14 @@ static char *send_rtpp_command(
 		pkg_free(response.s);
 	} else {
 		/* UDP or UDP6 */
-		fds[0].fd = rtpp_socks[node->idx];
-		fds[0].events = POLLIN;
-		fds[0].revents = 0;
+		pollfd.fd = rtpp_socks[node->idx];
+		pollfd.events = POLLIN;
+		pollfd.revents = 0;
 		/* Drain input buffer */
-		while((poll(fds, 1, 0) == 1) && ((fds[0].revents & POLLIN) != 0)) {
+		while((poll(&pollfd, 1, 0) == 1) && ((pollfd.revents & POLLIN) != 0)) {
 			/* coverity[check_return : FALSE] */
 			recv(rtpp_socks[node->idx], buf, sizeof(buf) - 1, 0);
-			fds[0].revents = 0;
+			pollfd.revents = 0;
 		}
 		v[0].iov_base = gencookie();
 		v[0].iov_len = strlen(v[0].iov_base);
@@ -4669,8 +4669,8 @@ static char *send_rtpp_command(
 						cmd.len, cmd.s, node->rn_url.s, strerror(errno), errno);
 				goto badproxy;
 			}
-			while((rtpengine_poll_ms(fds, 1, rtpengine_tout_ms) == 1)
-					&& (fds[0].revents & POLLIN) != 0) {
+			while((rtpengine_poll_ms(&pollfd, 1, rtpengine_tout_ms) == 1)
+					&& (pollfd.revents & POLLIN) != 0) {
 				do {
 					len = recv(rtpp_socks[node->idx], buf, sizeof(buf) - 1, 0);
 				} while(len == -1 && errno == EINTR);
@@ -4694,7 +4694,7 @@ static char *send_rtpp_command(
 					}
 					goto out;
 				}
-				fds[0].revents = 0;
+				pollfd.revents = 0;
 			}
 		}
 		if(i == rtpengine_retr) {
