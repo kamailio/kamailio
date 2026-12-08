@@ -987,6 +987,11 @@ int hepv2_message_parse(char *buf, unsigned int len, sip_msg_t *msg)
 	/* timing */
 	if(heph->hp_v == 2) {
 		hep_offset += sizeof(struct hep_timehdr);
+		if(unlikely(buf + hep_offset > end)) {
+			LOG(L_ERR, "HEPv2 time header "
+					   "exceeds packet boundary\n");
+			return -1;
+		}
 		heptime_tmp = (struct hep_timehdr *)hep_payload;
 
 		heptime->tv_sec = to_le(heptime_tmp->tv_sec);
@@ -1018,6 +1023,11 @@ int hepv2_message_parse(char *buf, unsigned int len, sip_msg_t *msg)
 
 	msg->rcv.dst_ip = dst_ip;
 	msg->rcv.dst_port = ntohs(heph->hp_dport);
+
+	if(unlikely(len < (unsigned int)hep_offset)) {
+		LOG(L_ERR, "Calculated payload length underflow\n");
+		return -1;
+	}
 
 	return hep_offset;
 }

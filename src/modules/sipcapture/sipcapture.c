@@ -3095,13 +3095,21 @@ static int nosip_hep_msg(sr_event_param_t *evp)
 	}
 	set_route_type(rtb);
 
+	if(msg->buf == NULL || msg->len < sizeof(hep_ctrl_t)) {
+		LOG(L_ERR, "ERROR: sipcapture: message too short for HEP (%u)\n",
+				msg->len);
+		return -1;
+	}
+
 	/* hep_hdr */
 	heph = (struct hep_hdr *)msg->buf;
 
-	if(heph->hp_v == 1 || heph->hp_v == 2) {
+	if(msg->len >= sizeof(struct hep_hdr)
+			&& (heph->hp_v == 1 || heph->hp_v == 2)) {
 
 		LOG(L_ERR, "ERROR: HEP v 1/2: v:[%d] l:[%d]\n", heph->hp_v, heph->hp_l);
-		if((len = hepv2_message_parse(buf, len, msg)) < 0) {
+		if((len = hepv2_message_parse(buf, len, msg)) < 0
+				|| (unsigned int)len > msg->len) {
 			LOG(L_ERR, "ERROR: during hepv2 parsing :[%d]\n", len);
 			return 0;
 		}
