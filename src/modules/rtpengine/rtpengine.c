@@ -2776,6 +2776,27 @@ static int mod_init(void)
 	return 0;
 }
 
+
+static int rtpp_resize_socks(unsigned int num)
+{
+	if(num <= rtpp_socks_size)
+		return 0;
+
+	int *rpls = (int *)pkg_reallocxf(rtpp_socks, sizeof(int) * num);
+	if(!rpls) {
+		LM_ERR("no more pkg memory for rtpp_socks\n");
+		return -1;
+	}
+
+	memset(rpls + rtpp_socks_size, -1, sizeof(int) * (num - rtpp_socks_size));
+
+	rtpp_socks_size = num;
+	rtpp_socks = rpls;
+
+	return 0;
+}
+
+
 #define rtpe_reload_lock_get(plock)             \
 	do {                                        \
 		if(rtpp_db_url.s != NULL && lmode != 0) \
@@ -2833,15 +2854,8 @@ static int build_rtpp_socks(int lmode, int rtest)
 		}
 	}
 
-	rtpp_socks_size = current_rtpp_no;
-	/* allocate one more to have a safety end place holder */
-	rtpp_socks = (int *)pkg_reallocxf(
-			rtpp_socks, sizeof(int) * (rtpp_socks_size + 1));
-	if(!rtpp_socks) {
-		LM_ERR("no more pkg memory for rtpp_socks\n");
+	if(rtpp_resize_socks(current_rtpp_no))
 		return -1;
-	}
-	memset(rtpp_socks, -1, sizeof(int) * (rtpp_socks_size + 1));
 
 	rtpe_reload_lock_get(&rtpp_set_list->rset_head_lock);
 	_rtpe_list_vernum_local = _rtpe_list_version->vernum;
