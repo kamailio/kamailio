@@ -610,7 +610,9 @@ static inline int lump_writer_append(
 	if(lump_writer_ensure(writer, len) < 0) {
 		return -1;
 	}
-	memcpy(writer->buf + *writer->offset, data, len);
+	if(writer->buf) {
+		memcpy(writer->buf + *writer->offset, data, len);
+	}
 	*writer->offset += len;
 	return 0;
 }
@@ -729,30 +731,6 @@ static inline int lump_proto_value(int proto, int actual_proto, int allow_ws,
 	return -1;
 }
 
-static inline size_t lump_proto_len(int proto, int actual_proto, int allow_ws)
-{
-	const char *value;
-	size_t len;
-
-	return (lump_proto_value(proto, actual_proto, allow_ws, &value, &len) < 0)
-				   ? 0
-				   : len;
-}
-
-static inline size_t lump_transport_len(int proto, int actual_proto)
-{
-	const char *value;
-	size_t len;
-
-	if(proto == PROTO_NONE || proto == PROTO_UDP) {
-		return 0;
-	}
-	if(lump_proto_value(proto, actual_proto, 1, &value, &len) < 0) {
-		return 0;
-	}
-	return TRANSPORT_PARAM_LEN + len;
-}
-
 static inline int lump_writer_append_proto(
 		lump_writer_t *writer, int proto, int actual_proto, int allow_ws)
 {
@@ -780,28 +758,17 @@ static inline int lump_writer_append_transport(
 	if(lump_writer_ensure(writer, TRANSPORT_PARAM_LEN + len) < 0) {
 		return -1;
 	}
-	memcpy(writer->buf + *writer->offset, TRANSPORT_PARAM, TRANSPORT_PARAM_LEN);
+	if(writer->buf) {
+		memcpy(writer->buf + *writer->offset, TRANSPORT_PARAM,
+				TRANSPORT_PARAM_LEN);
+		memcpy(writer->buf + *writer->offset + TRANSPORT_PARAM_LEN, value, len);
+	}
 	*writer->offset += TRANSPORT_PARAM_LEN;
-	memcpy(writer->buf + *writer->offset, value, len);
 	*writer->offset += len;
 	return 0;
 }
 
 #ifdef USE_COMP
-static inline size_t lump_comp_len(int comp)
-{
-	switch(comp) {
-		case COMP_NONE:
-			return 0;
-		case COMP_SIGCOMP:
-			return COMP_PARAM_LEN + SIGCOMP_NAME_LEN;
-		case COMP_SERGZ:
-			return COMP_PARAM_LEN + SERGZ_NAME_LEN;
-	}
-	LM_CRIT("unknown comp %d\n", comp);
-	return 0;
-}
-
 static inline int lump_writer_append_comp(lump_writer_t *writer, int comp)
 {
 	const char *value;
@@ -825,13 +792,204 @@ static inline int lump_writer_append_comp(lump_writer_t *writer, int comp)
 	if(lump_writer_ensure(writer, COMP_PARAM_LEN + len) < 0) {
 		return -1;
 	}
-	memcpy(writer->buf + *writer->offset, COMP_PARAM, COMP_PARAM_LEN);
+	if(writer->buf) {
+		memcpy(writer->buf + *writer->offset, COMP_PARAM, COMP_PARAM_LEN);
+		memcpy(writer->buf + *writer->offset + COMP_PARAM_LEN, value, len);
+	}
 	*writer->offset += COMP_PARAM_LEN;
-	memcpy(writer->buf + *writer->offset, value, len);
 	*writer->offset += len;
 	return 0;
 }
 #endif
+
+static inline int lump_writer_append_sockname(
+		lump_writer_t *writer, const struct socket_info *socket)
+{
+	if(socket == NULL || socket->sockname.len <= 0) {
+		return 0;
+	}
+	if(lump_writer_append(writer, SOCKNAME_PARAM, SOCKNAME_PARAM_LEN) < 0
+			|| lump_writer_append(
+					   writer, socket->sockname.s, socket->sockname.len)
+					   < 0) {
+		return -1;
+	}
+	return 0;
+}
+
+static inline int lump_emit_substitution(const lump_endpoint_t *recv,
+		const lump_endpoint_t *send, const struct lump *subst_lump,
+		lump_writer_t *writer)
+{
+	int bracket;
+
+	switch(subst_lump->u.subst) {
+		case SUBST_RCV_IP:
+			if(recv->socket && STR_WITHVAL(recv->address)) {
+				if(recv->af == AF_INET6
+						&& lump_writer_append(writer, "[", 1) < 0) {
+					return -1;
+				}
+				if(lump_writer_append(
+						   writer, recv->address->s, recv->address->len)
+						< 0) {
+					return -1;
+				}
+				if(recv->af == AF_INET6
+						&& lump_writer_append(writer, "]", 1) < 0) {
+					return -1;
+				}
+			} else {
+				LM_CRIT("null bind_address (SUBST_RCV_IP/%p/%p)\n",
+						recv->socket, recv->address);
+			}
+			break;
+		case SUBST_RCV_PORT:
+			if(STR_WITHVAL(recv->port)) {
+				return lump_writer_append(
+						writer, recv->port->s, recv->port->len);
+			}
+			LM_CRIT("rcv port - null bind_address (SUBST_RCV_PORT)\n");
+			break;
+		case SUBST_RCV_PROTO:
+			if(recv->socket) {
+				return lump_writer_append_proto(
+						writer, recv->socket->proto, recv->actual_proto, 0);
+			}
+			LM_CRIT("null bind_address (SUBST_RCV_PROTO)\n");
+			break;
+		case SUBST_RCV_ALL:
+		case SUBST_RCV_ALL_EX:
+			if(recv->socket && STR_WITHVAL(recv->address)) {
+				bracket = recv->af == AF_INET6 && recv->address->s[0] != '['
+						  && memchr(recv->address->s, ':', recv->address->len)
+									 != NULL;
+				if(bracket && lump_writer_append(writer, "[", 1) < 0) {
+					return -1;
+				}
+				if(lump_writer_append(
+						   writer, recv->address->s, recv->address->len)
+						< 0) {
+					return -1;
+				}
+				if(bracket && lump_writer_append(writer, "]", 1) < 0) {
+					return -1;
+				}
+				if(recv->port_no != SIP_PORT && STR_WITHVAL(recv->port)) {
+					if(lump_writer_append(writer, ":", 1) < 0
+							|| lump_writer_append(
+									   writer, recv->port->s, recv->port->len)
+									   < 0) {
+						return -1;
+					}
+				}
+				if(lump_writer_append_transport(
+						   writer, recv->proto, recv->actual_proto)
+						< 0) {
+					return -1;
+				}
+				if(subst_lump->u.subst == SUBST_RCV_ALL_EX
+						&& lump_writer_append_sockname(writer, recv->socket)
+								   < 0) {
+					return -1;
+				}
+#ifdef USE_COMP
+				if(lump_writer_append_comp(writer, recv->comp) < 0) {
+					return -1;
+				}
+#endif
+			} else {
+				LM_CRIT("null bind_address (SUBST_RCV_ALL/%p/%p)\n",
+						recv->socket, recv->address);
+			}
+			break;
+		case SUBST_RCV_SOCKNAME:
+			return lump_writer_append_sockname(writer, recv->socket);
+		case SUBST_SND_IP:
+			if(send->socket) {
+				bracket = send->af == AF_INET6 && send->address->s[0] != '[';
+				if(bracket && lump_writer_append(writer, "[", 1) < 0) {
+					return -1;
+				}
+				if(lump_writer_append(
+						   writer, send->address->s, send->address->len)
+						< 0) {
+					return -1;
+				}
+				if(bracket && lump_writer_append(writer, "]", 1) < 0) {
+					return -1;
+				}
+			} else {
+				LM_CRIT("null send_sock (SUBST_SND_IP)\n");
+			}
+			break;
+		case SUBST_SND_PORT:
+			if(STR_WITHVAL(send->port)) {
+				return lump_writer_append(
+						writer, send->port->s, send->port->len);
+			}
+			LM_CRIT("null send sock port (SUBST_SND_PORT)\n");
+			break;
+		case SUBST_SND_PROTO:
+			if(send->socket) {
+				return lump_writer_append_proto(
+						writer, send->socket->proto, send->actual_proto, 0);
+			}
+			LM_CRIT("null send_sock (SUBST_SND_PROTO)\n");
+			break;
+		case SUBST_SND_ALL:
+		case SUBST_SND_ALL_EX:
+			if(send->socket) {
+				bracket = send->af == AF_INET6 && send->address->s[0] != '['
+						  && memchr(send->address->s, ':', send->address->len)
+									 != NULL;
+				if(bracket && lump_writer_append(writer, "[", 1) < 0) {
+					return -1;
+				}
+				if(lump_writer_append(
+						   writer, send->address->s, send->address->len)
+						< 0) {
+					return -1;
+				}
+				if(bracket && lump_writer_append(writer, "]", 1) < 0) {
+					return -1;
+				}
+				if(STR_WITHVAL(send->port)) {
+					if(lump_writer_append(writer, ":", 1) < 0
+							|| lump_writer_append(
+									   writer, send->port->s, send->port->len)
+									   < 0) {
+						return -1;
+					}
+				}
+				if(lump_writer_append_transport(
+						   writer, send->proto, send->actual_proto)
+						< 0) {
+					return -1;
+				}
+				if(subst_lump->u.subst == SUBST_SND_ALL_EX
+						&& lump_writer_append_sockname(writer, send->socket)
+								   < 0) {
+					return -1;
+				}
+#ifdef USE_COMP
+				if(lump_writer_append_comp(writer, send->comp) < 0) {
+					return -1;
+				}
+#endif
+			} else {
+				LM_CRIT("null send_sock (SUBST_SND_ALL)\n");
+			}
+			break;
+		case SUBST_SND_SOCKNAME:
+			return lump_writer_append_sockname(writer, send->socket);
+		case SUBST_NOP:
+			break;
+		default:
+			LM_CRIT("unknown subst type %d\n", subst_lump->u.subst);
+	}
+	return 0;
+}
 
 /* computes the "unpacked" len of a lump list,
    code moved from build_req_from_req */
@@ -840,162 +998,22 @@ static inline int lumps_len(
 {
 	int s_offset;
 	int new_len;
+	unsigned int subst_len;
 	struct lump *t;
 	struct lump *r;
-	str *send_address_str = NULL;
-	str *send_port_str = NULL;
-	int send_proto_id = PROTO_NONE;
-	int send_af = 0;
-	str *recv_address_str = NULL;
-	str *recv_port_str = NULL;
-	int recv_port_no = 0;
-	int recv_proto_id = PROTO_NONE;
-	int recv_af = 0;
-	struct socket_info *send_sock;
+	lump_writer_t subst_writer;
 	lump_endpoint_t recv_endpoint;
 	lump_endpoint_t send_endpoint;
 
 
-#ifdef USE_COMP
-#define RCVCOMP_LUMP_LEN new_len += lump_comp_len(recv_endpoint.comp);
-#define SENDCOMP_LUMP_LEN new_len += lump_comp_len(send_endpoint.comp);
-#else
-#define RCVCOMP_LUMP_LEN
-#define SENDCOMP_LUMP_LEN
-#endif /*USE_COMP */
-
-#define SUBST_LUMP_LEN(subst_l)                                              \
-	switch((subst_l)->u.subst) {                                             \
-		case SUBST_RCV_IP:                                                   \
-			if(msg->rcv.bind_address && STR_WITHVAL(recv_address_str)) {     \
-				new_len += recv_address_str->len;                            \
-				if(recv_af == AF_INET6)                                      \
-					new_len += 2;                                            \
-			} else {                                                         \
-				LM_CRIT("null bind_address (SUBST_RCV_IP/%p/%p)\n",          \
-						msg->rcv.bind_address, recv_address_str);            \
-			};                                                               \
-			break;                                                           \
-		case SUBST_RCV_PORT:                                                 \
-			if(STR_WITHVAL(recv_port_str)) {                                 \
-				new_len += recv_port_str->len;                               \
-			} else {                                                         \
-				LM_CRIT("rcv port - null bind_address (SUBST_RCV_PORT)\n");  \
-			};                                                               \
-			break;                                                           \
-		case SUBST_RCV_PROTO:                                                \
-			if(msg->rcv.bind_address) {                                      \
-				new_len += lump_proto_len(msg->rcv.bind_address->proto,      \
-						recv_endpoint.actual_proto, 0);                      \
-			} else {                                                         \
-				LM_CRIT("null bind_address (SUBST_RCV_PROTO)\n");            \
-			};                                                               \
-			break;                                                           \
-		case SUBST_RCV_ALL:                                                  \
-		case SUBST_RCV_ALL_EX:                                               \
-			if(msg->rcv.bind_address && STR_WITHVAL(recv_address_str)) {     \
-				new_len += recv_address_str->len;                            \
-				if((recv_af == AF_INET6) && (recv_address_str->s[0] != '[')  \
-						&& (memchr(recv_address_str->s, ':',                 \
-									recv_address_str->len)                   \
-								!= NULL))                                    \
-					new_len += 2;                                            \
-				if(recv_port_no != SIP_PORT && STR_WITHVAL(recv_port_str)) { \
-					/* add :port_no */                                       \
-					new_len += 1 + recv_port_str->len;                       \
-				}                                                            \
-				new_len += lump_transport_len(                               \
-						recv_proto_id, recv_endpoint.actual_proto);          \
-				if((subst_l)->u.subst == SUBST_RCV_ALL_EX                    \
-						&& msg->rcv.bind_address->sockname.len > 0) {        \
-					new_len += SOCKNAME_PARAM_LEN                            \
-							   + msg->rcv.bind_address->sockname.len;        \
-				}                                                            \
-				RCVCOMP_LUMP_LEN                                             \
-			} else {                                                         \
-				LM_CRIT("null bind_address (SUBST_RCV_ALL)\n");              \
-			};                                                               \
-			break;                                                           \
-		case SUBST_RCV_SOCKNAME:                                             \
-			if(msg->rcv.bind_address                                         \
-					&& msg->rcv.bind_address->sockname.len > 0) {            \
-				new_len += SOCKNAME_PARAM_LEN                                \
-						   + msg->rcv.bind_address->sockname.len;            \
-			}                                                                \
-			break;                                                           \
-		case SUBST_SND_IP:                                                   \
-			if(send_sock) {                                                  \
-				new_len += send_address_str->len;                            \
-				if(send_af == AF_INET6 && send_address_str->s[0] != '[')     \
-					new_len += 2;                                            \
-			} else {                                                         \
-				LM_CRIT("null send_sock (SUBST_SND_IP)\n");                  \
-			};                                                               \
-			break;                                                           \
-		case SUBST_SND_PORT:                                                 \
-			if(STR_WITHVAL(send_port_str)) {                                 \
-				new_len += send_port_str->len;                               \
-			} else {                                                         \
-				LM_CRIT("null send sock port (SUBST_SND_PORT)\n");           \
-			};                                                               \
-			break;                                                           \
-		case SUBST_SND_PROTO:                                                \
-			if(send_sock) {                                                  \
-				new_len += lump_proto_len(                                   \
-						send_sock->proto, send_endpoint.actual_proto, 0);    \
-			} else {                                                         \
-				LM_CRIT("null send_sock (SUBST_SND_PROTO)\n");               \
-			};                                                               \
-			break;                                                           \
-		case SUBST_SND_ALL:                                                  \
-		case SUBST_SND_ALL_EX:                                               \
-			if(send_sock) {                                                  \
-				new_len += send_address_str->len;                            \
-				if((send_af == AF_INET6) && (send_address_str->s[0] != '[')  \
-						&& (memchr(send_address_str->s, ':',                 \
-									send_address_str->len)                   \
-								!= NULL))                                    \
-					new_len += 2;                                            \
-				if(STR_WITHVAL(send_port_str)) {                             \
-					/* add :port_no */                                       \
-					new_len += 1 + send_port_str->len;                       \
-				}                                                            \
-				new_len += lump_transport_len(                               \
-						send_proto_id, send_endpoint.actual_proto);          \
-				if((subst_l)->u.subst == SUBST_SND_ALL_EX                    \
-						&& send_sock->sockname.len > 0) {                    \
-					new_len += SOCKNAME_PARAM_LEN + send_sock->sockname.len; \
-				}                                                            \
-				SENDCOMP_LUMP_LEN                                            \
-			} else {                                                         \
-				LM_CRIT("null send_sock (SUBST_SND_ALL)\n");                 \
-			};                                                               \
-			break;                                                           \
-		case SUBST_SND_SOCKNAME:                                             \
-			if(send_sock && send_sock->sockname.len > 0) {                   \
-				new_len += SOCKNAME_PARAM_LEN + send_sock->sockname.len;     \
-			}                                                                \
-			break;                                                           \
-		case SUBST_NOP: /* do nothing */                                     \
-			break;                                                           \
-		default:                                                             \
-			LM_CRIT("unknown subst type %d\n", (subst_l)->u.subst);          \
-	}
-
 	lump_init_recv_endpoint(msg, &recv_endpoint);
 	lump_init_send_endpoint(msg, send_info, &send_endpoint);
-	send_sock = send_endpoint.socket;
-	send_address_str = send_endpoint.address;
-	send_port_str = send_endpoint.port;
-	send_proto_id = send_endpoint.proto;
-	send_af = send_endpoint.af;
-	recv_address_str = recv_endpoint.address;
-	recv_port_str = recv_endpoint.port;
-	recv_port_no = recv_endpoint.port_no;
-	recv_proto_id = recv_endpoint.proto;
-	recv_af = recv_endpoint.af;
 	s_offset = 0;
 	new_len = 0;
+	subst_len = 0;
+	subst_writer.buf = NULL;
+	subst_writer.capacity = BUF_SIZE;
+	subst_writer.offset = &subst_len;
 
 	for(t = lumps; t; t = t->next) {
 		if(t->flags & LUMPFLAG_APPLIED) {
@@ -1011,7 +1029,10 @@ static inline int lumps_len(
 					new_len += r->len;
 					break;
 				case LUMP_ADD_SUBST:
-					SUBST_LUMP_LEN(r);
+					if(lump_emit_substitution(
+							   &recv_endpoint, &send_endpoint, r, &subst_writer)
+							< 0)
+						return -1;
 					break;
 				case LUMP_ADD_OPT:
 					/* skip if this is an OPT lump and the condition is
@@ -1030,7 +1051,10 @@ static inline int lumps_len(
 				new_len += t->len;
 				break;
 			case LUMP_ADD_SUBST:
-				SUBST_LUMP_LEN(t);
+				if(lump_emit_substitution(
+						   &recv_endpoint, &send_endpoint, t, &subst_writer)
+						< 0)
+					return -1;
 				break;
 			case LUMP_ADD_OPT:
 				/* we don't do anything here, it's only a condition for
@@ -1066,7 +1090,10 @@ static inline int lumps_len(
 					new_len += r->len;
 					break;
 				case LUMP_ADD_SUBST:
-					SUBST_LUMP_LEN(r);
+					if(lump_emit_substitution(
+							   &recv_endpoint, &send_endpoint, r, &subst_writer)
+							< 0)
+						return -1;
 					break;
 				case LUMP_ADD_OPT:
 					/* skip if this is an OPT lump and the condition is
@@ -1081,9 +1108,7 @@ static inline int lumps_len(
 		}
 	skip_after:; /* to make gcc 3.* happy */
 	}
-	return new_len;
-#undef RCVCOMP_LUMP_LEN
-#undef SENDCOMP_LUMP_LEN
+	return new_len + subst_len;
 }
 
 
@@ -1101,16 +1126,6 @@ int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 	unsigned int offset;
 	int s_offset;
 	lump_writer_t writer;
-	str *send_address_str = NULL;
-	str *send_port_str = NULL;
-	int send_proto_id = PROTO_NONE;
-	int send_af = 0;
-	str *recv_address_str = NULL;
-	str *recv_port_str = NULL;
-	int recv_port_no = 0;
-	int recv_proto_id = PROTO_NONE;
-	int recv_af = 0;
-	struct socket_info *send_sock;
 	lump_endpoint_t recv_endpoint;
 	lump_endpoint_t send_endpoint;
 
@@ -1124,259 +1139,8 @@ int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 		if(lump_writer_append(&writer, (_data), (size_t)(_len)) < 0) \
 			return -1;                                               \
 	} while(0)
-#define LUMP_WRITER_PROTO(_proto, _actual, _allow_ws)                          \
-	do {                                                                       \
-		if(lump_writer_append_proto(&writer, (_proto), (_actual), (_allow_ws)) \
-				< 0)                                                           \
-			return -1;                                                         \
-	} while(0)
-#define LUMP_WRITER_TRANSPORT(_proto, _actual)                             \
-	do {                                                                   \
-		if(lump_writer_append_transport(&writer, (_proto), (_actual)) < 0) \
-			return -1;                                                     \
-	} while(0)
-
-#ifdef USE_COMP
-#define RCVCOMP_PARAM_ADD                                            \
-	do {                                                             \
-		if(lump_writer_append_comp(&writer, recv_endpoint.comp) < 0) \
-			return -1;                                               \
-	} while(0);
-
-#define SENDCOMP_PARAM_ADD                                           \
-	do {                                                             \
-		if(lump_writer_append_comp(&writer, send_endpoint.comp) < 0) \
-			return -1;                                               \
-	} while(0);
-#else
-#define RCVCOMP_PARAM_ADD
-#define SENDCOMP_PARAM_ADD
-#endif /* USE_COMP */
-
-#define SUBST_LUMP(subst_l)                                                    \
-	switch((subst_l)->u.subst) {                                               \
-		case SUBST_RCV_IP:                                                     \
-			if(msg->rcv.bind_address && STR_WITHVAL(recv_address_str)) {       \
-				if(recv_af == AF_INET6) {                                      \
-					LUMP_WRITER_ENSURE(1);                                     \
-					new_buf[offset] = '[';                                     \
-					offset++;                                                  \
-				}                                                              \
-				LUMP_WRITER_ENSURE(recv_address_str->len);                     \
-				memcpy(new_buf + offset, recv_address_str->s,                  \
-						recv_address_str->len);                                \
-				offset += recv_address_str->len;                               \
-				if(recv_af == AF_INET6) {                                      \
-					LUMP_WRITER_ENSURE(1);                                     \
-					new_buf[offset] = ']';                                     \
-					offset++;                                                  \
-				}                                                              \
-			} else {                                                           \
-				LM_CRIT("null bind_address (SUBST_RCV_IP/%p/%p)\n",            \
-						msg->rcv.bind_address, recv_address_str);              \
-			};                                                                 \
-			break;                                                             \
-		case SUBST_RCV_PORT:                                                   \
-			if(STR_WITHVAL(recv_port_str)) {                                   \
-				LUMP_WRITER_ENSURE(recv_port_str->len);                        \
-				memcpy(new_buf + offset, recv_port_str->s,                     \
-						recv_port_str->len);                                   \
-				offset += recv_port_str->len;                                  \
-			} else {                                                           \
-				LM_CRIT("null recv port str (SUBST_RCV_PORT)\n");              \
-			};                                                                 \
-			break;                                                             \
-		case SUBST_RCV_ALL:                                                    \
-		case SUBST_RCV_ALL_EX:                                                 \
-			if(msg->rcv.bind_address && STR_WITHVAL(recv_address_str)) {       \
-				/* address */                                                  \
-				if((recv_af == AF_INET6) && (recv_address_str->s[0] != '[')    \
-						&& (memchr(recv_address_str->s, ':',                   \
-									recv_address_str->len)                     \
-								!= NULL)) {                                    \
-					LUMP_WRITER_ENSURE(1);                                     \
-					new_buf[offset] = '[';                                     \
-					offset++;                                                  \
-				}                                                              \
-				LUMP_WRITER_ENSURE(recv_address_str->len);                     \
-				memcpy(new_buf + offset, recv_address_str->s,                  \
-						recv_address_str->len);                                \
-				offset += recv_address_str->len;                               \
-				if((recv_af == AF_INET6) && (recv_address_str->s[0] != '[')    \
-						&& (memchr(recv_address_str->s, ':',                   \
-									recv_address_str->len)                     \
-								!= NULL)) {                                    \
-					LUMP_WRITER_ENSURE(1);                                     \
-					new_buf[offset] = ']';                                     \
-					offset++;                                                  \
-				}                                                              \
-				/* :port */                                                    \
-				if(recv_port_no != SIP_PORT && STR_WITHVAL(recv_port_str)) {   \
-					LUMP_WRITER_ENSURE(1);                                     \
-					new_buf[offset] = ':';                                     \
-					offset++;                                                  \
-					LUMP_WRITER_ENSURE(recv_port_str->len);                    \
-					memcpy(new_buf + offset, recv_port_str->s,                 \
-							recv_port_str->len);                               \
-					offset += recv_port_str->len;                              \
-				}                                                              \
-				LUMP_WRITER_TRANSPORT(                                         \
-						recv_proto_id, recv_endpoint.actual_proto);            \
-				if((subst_l)->u.subst == SUBST_RCV_ALL_EX                      \
-						&& msg->rcv.bind_address->sockname.len > 0) {          \
-					LUMP_WRITER_ENSURE(SOCKNAME_PARAM_LEN                      \
-									   + msg->rcv.bind_address->sockname.len); \
-					memcpy(new_buf + offset, SOCKNAME_PARAM,                   \
-							SOCKNAME_PARAM_LEN);                               \
-					offset += SOCKNAME_PARAM_LEN;                              \
-					memcpy(new_buf + offset,                                   \
-							msg->rcv.bind_address->sockname.s,                 \
-							msg->rcv.bind_address->sockname.len);              \
-					offset += msg->rcv.bind_address->sockname.len;             \
-				}                                                              \
-				RCVCOMP_PARAM_ADD                                              \
-			} else {                                                           \
-				LM_CRIT("null bind_address (SUBST_RCV_ALL/%p/%p)\n",           \
-						msg->rcv.bind_address, recv_address_str);              \
-			};                                                                 \
-			break;                                                             \
-		case SUBST_RCV_SOCKNAME:                                               \
-			if(msg->rcv.bind_address                                           \
-					&& msg->rcv.bind_address->sockname.len > 0) {              \
-				LUMP_WRITER_ENSURE(SOCKNAME_PARAM_LEN                          \
-								   + msg->rcv.bind_address->sockname.len);     \
-				memcpy(new_buf + offset, SOCKNAME_PARAM, SOCKNAME_PARAM_LEN);  \
-				offset += SOCKNAME_PARAM_LEN;                                  \
-				memcpy(new_buf + offset, msg->rcv.bind_address->sockname.s,    \
-						msg->rcv.bind_address->sockname.len);                  \
-				offset += msg->rcv.bind_address->sockname.len;                 \
-			}                                                                  \
-			break;                                                             \
-		case SUBST_SND_IP:                                                     \
-			if(send_sock) {                                                    \
-				if((send_af == AF_INET6) && (send_address_str->s[0] != '[')) { \
-					LUMP_WRITER_ENSURE(1);                                     \
-					new_buf[offset] = '[';                                     \
-					offset++;                                                  \
-				}                                                              \
-				LUMP_WRITER_ENSURE(send_address_str->len);                     \
-				memcpy(new_buf + offset, send_address_str->s,                  \
-						send_address_str->len);                                \
-				offset += send_address_str->len;                               \
-				if((send_af == AF_INET6) && (send_address_str->s[0] != '[')) { \
-					LUMP_WRITER_ENSURE(1);                                     \
-					new_buf[offset] = ']';                                     \
-					offset++;                                                  \
-				}                                                              \
-			} else {                                                           \
-				LM_CRIT("null send_sock (SUBST_SND_IP)\n");                    \
-			};                                                                 \
-			break;                                                             \
-		case SUBST_SND_PORT:                                                   \
-			if(STR_WITHVAL(send_port_str)) {                                   \
-				LUMP_WRITER_ENSURE(send_port_str->len);                        \
-				memcpy(new_buf + offset, send_port_str->s,                     \
-						send_port_str->len);                                   \
-				offset += send_port_str->len;                                  \
-			} else {                                                           \
-				LM_CRIT("null send sock port (SUBST_SND_PORT)\n");             \
-			};                                                                 \
-			break;                                                             \
-		case SUBST_SND_ALL:                                                    \
-		case SUBST_SND_ALL_EX:                                                 \
-			if(send_sock) {                                                    \
-				/* address */                                                  \
-				if((send_af == AF_INET6) && (send_address_str->s[0] != '[')    \
-						&& (memchr(send_address_str->s, ':',                   \
-									send_address_str->len)                     \
-								!= NULL)) {                                    \
-					LUMP_WRITER_ENSURE(1);                                     \
-					new_buf[offset] = '[';                                     \
-					offset++;                                                  \
-				}                                                              \
-				LUMP_WRITER_ENSURE(send_address_str->len);                     \
-				memcpy(new_buf + offset, send_address_str->s,                  \
-						send_address_str->len);                                \
-				offset += send_address_str->len;                               \
-				if((send_af == AF_INET6) && (send_address_str->s[0] != '[')    \
-						&& (memchr(send_address_str->s, ':',                   \
-									send_address_str->len)                     \
-								!= NULL)) {                                    \
-					LUMP_WRITER_ENSURE(1);                                     \
-					new_buf[offset] = ']';                                     \
-					offset++;                                                  \
-				}                                                              \
-				/* :port */                                                    \
-				if(STR_WITHVAL(send_port_str)) {                               \
-					LUMP_WRITER_ENSURE(1);                                     \
-					new_buf[offset] = ':';                                     \
-					offset++;                                                  \
-					LUMP_WRITER_ENSURE(send_port_str->len);                    \
-					memcpy(new_buf + offset, send_port_str->s,                 \
-							send_port_str->len);                               \
-					offset += send_port_str->len;                              \
-				}                                                              \
-				LUMP_WRITER_TRANSPORT(                                         \
-						send_proto_id, send_endpoint.actual_proto);            \
-				if((subst_l)->u.subst == SUBST_SND_ALL_EX                      \
-						&& send_sock->sockname.len > 0) {                      \
-					LUMP_WRITER_ENSURE(                                        \
-							SOCKNAME_PARAM_LEN + send_sock->sockname.len);     \
-					memcpy(new_buf + offset, SOCKNAME_PARAM,                   \
-							SOCKNAME_PARAM_LEN);                               \
-					offset += SOCKNAME_PARAM_LEN;                              \
-					memcpy(new_buf + offset, send_sock->sockname.s,            \
-							send_sock->sockname.len);                          \
-					offset += send_sock->sockname.len;                         \
-				}                                                              \
-				SENDCOMP_PARAM_ADD                                             \
-			} else {                                                           \
-				LM_CRIT("null send_sock (SUBST_SND_ALL)\n");                   \
-			};                                                                 \
-			break;                                                             \
-		case SUBST_SND_SOCKNAME:                                               \
-			if(send_sock && send_sock->sockname.len > 0) {                     \
-				LUMP_WRITER_ENSURE(                                            \
-						SOCKNAME_PARAM_LEN + send_sock->sockname.len);         \
-				memcpy(new_buf + offset, SOCKNAME_PARAM, SOCKNAME_PARAM_LEN);  \
-				offset += SOCKNAME_PARAM_LEN;                                  \
-				memcpy(new_buf + offset, send_sock->sockname.s,                \
-						send_sock->sockname.len);                              \
-				offset += send_sock->sockname.len;                             \
-			}                                                                  \
-			break;                                                             \
-		case SUBST_RCV_PROTO:                                                  \
-			if(msg->rcv.bind_address) {                                        \
-				LUMP_WRITER_PROTO(msg->rcv.bind_address->proto,                \
-						recv_endpoint.actual_proto, 0);                        \
-			} else {                                                           \
-				LM_CRIT("null bind address (SUBST_RCV_PROTO)\n");              \
-			};                                                                 \
-			break;                                                             \
-		case SUBST_SND_PROTO:                                                  \
-			if(send_sock) {                                                    \
-				LUMP_WRITER_PROTO(                                             \
-						send_sock->proto, send_endpoint.actual_proto, 0);      \
-			} else {                                                           \
-				LM_CRIT("null send_sock (SUBST_SND_PROTO)\n");                 \
-			};                                                                 \
-			break;                                                             \
-		default:                                                               \
-			LM_CRIT("unknown subst type %d\n", (subst_l)->u.subst);            \
-	}
-
 	lump_init_recv_endpoint(msg, &recv_endpoint);
 	lump_init_send_endpoint(msg, send_info, &send_endpoint);
-	send_sock = send_endpoint.socket;
-	send_address_str = send_endpoint.address;
-	send_port_str = send_endpoint.port;
-	send_proto_id = send_endpoint.proto;
-	send_af = send_endpoint.af;
-	recv_address_str = recv_endpoint.address;
-	recv_port_str = recv_endpoint.port;
-	recv_port_no = recv_endpoint.port_no;
-	recv_proto_id = recv_endpoint.proto;
-	recv_af = recv_endpoint.af;
 
 	orig = msg->buf;
 	offset = *new_buf_offs;
@@ -1410,7 +1174,10 @@ int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 							LUMP_WRITER_APPEND(r->u.value, r->len);
 							break;
 						case LUMP_ADD_SUBST:
-							SUBST_LUMP(r);
+							if(lump_emit_substitution(&recv_endpoint,
+									   &send_endpoint, r, &writer)
+									< 0)
+								return -1;
 							break;
 						case LUMP_ADD_OPT:
 							/* skip if this is an OPT lump and the condition is
@@ -1430,7 +1197,10 @@ int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 						LUMP_WRITER_APPEND(t->u.value, t->len);
 						break;
 					case LUMP_ADD_SUBST:
-						SUBST_LUMP(t);
+						if(lump_emit_substitution(
+								   &recv_endpoint, &send_endpoint, t, &writer)
+								< 0)
+							return -1;
 						break;
 					case LUMP_ADD_OPT:
 						/* do nothing, it's only a condition */
@@ -1447,7 +1217,10 @@ int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 							LUMP_WRITER_APPEND(r->u.value, r->len);
 							break;
 						case LUMP_ADD_SUBST:
-							SUBST_LUMP(r);
+							if(lump_emit_substitution(&recv_endpoint,
+									   &send_endpoint, r, &writer)
+									< 0)
+								return -1;
 							break;
 						case LUMP_ADD_OPT:
 							/* skip if this is an OPT lump and the condition is
@@ -1495,7 +1268,10 @@ int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 							LUMP_WRITER_APPEND(r->u.value, r->len);
 							break;
 						case LUMP_ADD_SUBST:
-							SUBST_LUMP(r);
+							if(lump_emit_substitution(&recv_endpoint,
+									   &send_endpoint, r, &writer)
+									< 0)
+								return -1;
 							break;
 						case LUMP_ADD_OPT:
 							/* skip if this is an OPT lump and the condition is
@@ -1531,7 +1307,10 @@ int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 							LUMP_WRITER_APPEND(r->u.value, r->len);
 							break;
 						case LUMP_ADD_SUBST:
-							SUBST_LUMP(r);
+							if(lump_emit_substitution(&recv_endpoint,
+									   &send_endpoint, r, &writer)
+									< 0)
+								return -1;
 							break;
 						case LUMP_ADD_OPT:
 							/* skip if this is an OPT lump and the condition is
@@ -1558,10 +1337,6 @@ int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 		LUMP_WRITER_ENSURE(1);
 		new_buf[offset] = '\0';
 	}
-#undef RCVCOMP_PARAM_ADD
-#undef SENDCOMP_PARAM_ADD
-#undef LUMP_WRITER_TRANSPORT
-#undef LUMP_WRITER_PROTO
 #undef LUMP_WRITER_APPEND
 #undef LUMP_WRITER_ENSURE
 	return 0;
