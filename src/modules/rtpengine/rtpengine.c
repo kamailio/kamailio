@@ -4566,7 +4566,7 @@ static int rtpengine_poll_ms(struct pollfd *fds, nfds_t nfds, int *time_left_ms)
 static char *send_rtpp_command(
 		struct rtpp_node *node, bencode_item_t *dict, int *outlen)
 {
-	int fd = -1, len, i, vcnt;
+	int len, i, vcnt;
 	int rtpengine_retr, rtpengine_tout_ms = 1000;
 	char *cp;
 	static char buf[0x40000];
@@ -4704,8 +4704,6 @@ out:
 	return cp;
 
 badproxy:
-	if(fd >= 0)
-		close(fd);
 	return NULL;
 }
 
