@@ -536,13 +536,13 @@ int base64url_enc(char *in, int ilen, char *out, int osize)
 	*/
 	if(ilen > (INT_MAX >> 2)) {
 		LM_ERR("input length too large %d\n", ilen);
-		return -1;
+		goto error;
 	}
 
 	olen = (((ilen + 2) / 3) << 2);
 	if(olen >= osize) {
 		LM_ERR("not enough output buffer size %d - need %d\n", osize, olen + 1);
-		return -1;
+		goto error;
 	}
 	memset(out, 0, (olen + 1) * sizeof(char));
 
@@ -562,6 +562,12 @@ int base64url_enc(char *in, int ilen, char *out, int osize)
 	}
 
 	return olen;
+
+error:
+	/* scrub the output buffer so a caller that ignores the error does not
+	 * reuse stale bytes a previous call left in it */
+	memset(out, 0, (size_t)osize);
+	return -1;
 }
 
 int base64url_dec(char *in, int ilen, char *out, int osize)
@@ -603,12 +609,12 @@ int base64url_dec(char *in, int ilen, char *out, int osize)
 
 	if(olen <= 0) {
 		LM_ERR("invalid olen parameter calculated, can't continue %d\n", olen);
-		return -1;
+		goto error;
 	}
 
 	if(olen >= osize) {
 		LM_ERR("not enough output buffer size %d - need %d\n", osize, olen + 1);
-		return -1;
+		goto error;
 	}
 	memset(out, 0, (olen + 1) * sizeof(char));
 
@@ -619,7 +625,7 @@ int base64url_dec(char *in, int ilen, char *out, int osize)
 			c = _ksr_b64url_decmap[(unsigned char)in[i++]];
 			if(c < 0) {
 				LM_ERR("invalid input string\"%.*s\"\n", ilen, in);
-				return -1;
+				goto error;
 			}
 			block += c << (18 - 6 * j);
 		}
@@ -629,4 +635,10 @@ int base64url_dec(char *in, int ilen, char *out, int osize)
 	}
 
 	return olen;
+
+error:
+	/* scrub the output buffer so a caller that ignores the error does not
+	 * reuse stale bytes a previous call left in it */
+	memset(out, 0, (size_t)osize);
+	return -1;
 }
