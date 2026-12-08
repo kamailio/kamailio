@@ -2870,10 +2870,8 @@ static int build_rtpp_socks(int lmode, int rtest)
 			char *hostname;
 			char *hp;
 
-			if(pnode->rn_umode == RNU_WS || pnode->rn_umode == RNU_WSS) {
-				rtpp_socks[pnode->idx] = -1;
+			if(pnode->rn_umode == RNU_WS || pnode->rn_umode == RNU_WSS)
 				goto rptest;
-			}
 
 			/*
 			 * This is UDP or UDP6. Detect host and port; lookup host;
@@ -2883,7 +2881,6 @@ static int build_rtpp_socks(int lmode, int rtest)
 					sizeof(char) * (strlen(pnode->rn_address) + 1));
 			if(hostname == NULL) {
 				LM_ERR("no more pkg memory\n");
-				rtpp_socks[pnode->idx] = -1;
 
 				/* retry later */
 				_rtpe_list_version->vernum += 1;
@@ -2921,7 +2918,6 @@ static int build_rtpp_socks(int lmode, int rtest)
 			if((n = getaddrinfo(hp, cp, &hints, &res)) != 0) {
 				LM_ERR("%s\n", gai_strerror(n));
 				pkg_free(hostname);
-				rtpp_socks[pnode->idx] = -1;
 
 				/* retry later */
 				_rtpe_list_version->vernum += 1;
