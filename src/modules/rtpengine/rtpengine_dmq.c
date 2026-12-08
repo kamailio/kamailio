@@ -191,7 +191,7 @@ int rtpengine_dmq_handle_msg(
 				goto error;
 			}
 
-			entry = shm_malloc(sizeof(struct rtpengine_hash_entry));
+			entry = shm_mallocxz(sizeof(struct rtpengine_hash_entry));
 			if(!entry) {
 				LM_ERR("rtpengine hash table fail to create entry for "
 					   "calllen=%d "
@@ -200,7 +200,6 @@ int rtpengine_dmq_handle_msg(
 						viabranch.s);
 				goto error;
 			}
-			memset(entry, 0, sizeof(struct rtpengine_hash_entry));
 			// fill the entry
 			if(callid.s && callid.len > 0) {
 				if(shm_str_dup(&entry->callid, &callid) < 0) {

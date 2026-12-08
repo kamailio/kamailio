@@ -39,46 +39,39 @@ int rtpengine_hash_table_init(int size)
 	LM_DBG("rtpengine_hash_table size = %d\n", hash_table_size);
 
 	// init hashtable
-	rtpengine_hash_table = shm_malloc(sizeof(struct rtpengine_hash_table));
+	rtpengine_hash_table = shm_mallocxz(sizeof(struct rtpengine_hash_table));
 	if(!rtpengine_hash_table) {
 		LM_ERR("no shm left to create rtpengine_hash_table\n");
 		return 0;
 	}
-	memset(rtpengine_hash_table, 0, sizeof(struct rtpengine_hash_table));
 	rtpengine_hash_table->size = hash_table_size;
 
 	// init hashtable row_locks
 	rtpengine_hash_table->row_locks =
-			shm_malloc(hash_table_size * sizeof(gen_lock_t));
+			shm_mallocxz(hash_table_size * sizeof(gen_lock_t));
 	if(!rtpengine_hash_table->row_locks) {
 		LM_ERR("no shm left to create rtpengine_hash_table->row_locks\n");
 		rtpengine_hash_table_destroy();
 		return 0;
 	}
-	memset((void *)rtpengine_hash_table->row_locks, 0,
-			hash_table_size * sizeof(gen_lock_t));
 
 	// init hashtable row_entry_list
-	rtpengine_hash_table->row_entry_list = shm_malloc(
+	rtpengine_hash_table->row_entry_list = shm_mallocxz(
 			rtpengine_hash_table->size * sizeof(struct rtpengine_hash_entry *));
 	if(!rtpengine_hash_table->row_entry_list) {
 		LM_ERR("no shm left to create rtpengine_hash_table->row_entry_list\n");
 		rtpengine_hash_table_destroy();
 		return 0;
 	}
-	memset(rtpengine_hash_table->row_entry_list, 0,
-			rtpengine_hash_table->size * sizeof(struct rtpengine_hash_entry *));
 
 	// init hashtable row_totals
 	rtpengine_hash_table->row_totals =
-			shm_malloc(hash_table_size * sizeof(unsigned int));
+			shm_mallocxz(hash_table_size * sizeof(unsigned int));
 	if(!rtpengine_hash_table->row_totals) {
 		LM_ERR("no shm left to create rtpengine_hash_table->row_totals\n");
 		rtpengine_hash_table_destroy();
 		return 0;
 	}
-	memset(rtpengine_hash_table->row_totals, 0,
-			hash_table_size * sizeof(unsigned int));
 
 	// init hashtable row_locks[i]
 	for(i = 0; i < hash_table_size; i++) {

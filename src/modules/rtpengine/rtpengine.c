@@ -1163,14 +1163,13 @@ struct rtpp_set *get_rtpp_set(unsigned int set_id, unsigned int create_new)
 
 	if(rtpp_list == NULL
 			&& create_new) { /*if a new id_set : add a new set of rtpp*/
-		rtpp_list = shm_malloc(sizeof(struct rtpp_set));
+		rtpp_list = shm_mallocxz(sizeof(struct rtpp_set));
 		if(!rtpp_list) {
 			lock_release(&rtpp_set_list->rset_head_lock);
 			LM_ERR("no shm memory left to create new rtpengine set %u\n",
 					set_id);
 			return NULL;
 		}
-		memset(rtpp_list, 0, sizeof(struct rtpp_set));
 		rtpp_list->id_set = set_id;
 		if(lock_init(&rtpp_list->rset_lock) == 0) {
 			lock_release(&rtpp_set_list->rset_head_lock);
@@ -1285,12 +1284,11 @@ int add_rtpengine_socks(struct rtpp_set *rtpp_list, char *rtpengine,
 			}
 		}
 
-		pnode = shm_malloc(sizeof(struct rtpp_node));
+		pnode = shm_mallocxz(sizeof(struct rtpp_node));
 		if(pnode == NULL) {
 			LM_ERR("no shm memory left\n");
 			return -1;
 		}
-		memset(pnode, 0, sizeof(*pnode));
 
 		lock_get(rtpp_no_lock);
 		pnode->idx = *rtpp_no;
@@ -1950,12 +1948,11 @@ static int fixup_set_id(void **param, int param_no)
 	rtpp_set_link_t *rtpl = NULL;
 	str s;
 
-	rtpl = (rtpp_set_link_t *)pkg_malloc(sizeof(rtpp_set_link_t));
+	rtpl = (rtpp_set_link_t *)pkg_mallocxz(sizeof(rtpp_set_link_t));
 	if(rtpl == NULL) {
 		LM_ERR("no more pkg memory\n");
 		return -1;
 	}
-	memset(rtpl, 0, sizeof(rtpp_set_link_t));
 	s.s = (char *)*param;
 	s.len = strlen(s.s);
 
@@ -2467,12 +2464,11 @@ static int mod_init(void)
 	}
 
 	/* initialize the list of set; mod_destroy does shm_free() if fail */
-	rtpp_set_list = shm_malloc(sizeof(struct rtpp_set_head));
+	rtpp_set_list = shm_mallocxz(sizeof(struct rtpp_set_head));
 	if(!rtpp_set_list) {
 		LM_ERR("no shm memory left to create list of proxysets\n");
 		return -1;
 	}
-	memset(rtpp_set_list, 0, sizeof(struct rtpp_set_head));
 
 	if(lock_init(&rtpp_set_list->rset_head_lock) == 0) {
 		LM_ERR("could not init lock sets for rtpengine list\n");
@@ -3086,14 +3082,12 @@ static int child_init(int rank)
 	myseqn = fastrand();
 
 	// vector of pointers to queried nodes
-	queried_nodes_ptr = (struct rtpp_node **)pkg_malloc(
+	queried_nodes_ptr = (struct rtpp_node **)pkg_mallocxz(
 			MAX_RTPP_TRIED_NODES * sizeof(struct rtpp_node *));
 	if(!queried_nodes_ptr) {
 		LM_ERR("no more pkg memory for queried_nodes_ptr\n");
 		return -1;
 	}
-	memset(queried_nodes_ptr, 0,
-			MAX_RTPP_TRIED_NODES * sizeof(struct rtpp_node *));
 
 	/* Iterate known RTPEngine instances - create sockets */
 	if(rank == PROC_SIPINIT) {
@@ -3933,7 +3927,7 @@ select_node:
 	if(!rtpengine_hash_table_lookup(ng_flags.call_id, viabranch, op)) {
 		// build the entry
 		struct rtpengine_hash_entry *entry =
-				shm_malloc(sizeof(struct rtpengine_hash_entry));
+				shm_mallocxz(sizeof(struct rtpengine_hash_entry));
 		if(!entry) {
 			LM_ERR("rtpengine hash table fail to create entry for calllen=%d "
 				   "callid=%.*s viabranch=%.*s\n",
@@ -3941,7 +3935,6 @@ select_node:
 					ng_flags.call_id.s, viabranch.len, viabranch.s);
 			goto skip_hash_table_insert;
 		}
-		memset(entry, 0, sizeof(struct rtpengine_hash_entry));
 
 		// fill the entry
 		if(ng_flags.call_id.s && ng_flags.call_id.len > 0) {
@@ -4123,8 +4116,8 @@ static void rtpengine_ping_nodes_udp_parallel(
 		return;
 
 	/* Allocate parallel tracking arrays */
-	fds = (struct pollfd *)pkg_malloc(sizeof(struct pollfd) * udp_count);
-	ctx = (struct rtpe_ping_ctx *)pkg_malloc(
+	fds = (struct pollfd *)pkg_mallocxz(sizeof(struct pollfd) * udp_count);
+	ctx = (struct rtpe_ping_ctx *)pkg_mallocxz(
 			sizeof(struct rtpe_ping_ctx) * udp_count);
 	if(!fds || !ctx) {
 		LM_ERR("not enough pkg memory for parallel ping (%d nodes)\n",
@@ -4135,8 +4128,6 @@ static void rtpengine_ping_nodes_udp_parallel(
 			pkg_free(ctx);
 		return;
 	}
-	memset(fds, 0, sizeof(struct pollfd) * udp_count);
-	memset(ctx, 0, sizeof(struct rtpe_ping_ctx) * udp_count);
 
 	/* BUILD phase: bencode dict + cookie + drain (once per node) */
 	j = 0;
@@ -4325,7 +4316,7 @@ static void rtpengine_ping_check_timer(unsigned int ticks, void *param)
 	lock_release(rtpp_no_lock);
 
 	LM_DBG("Alloc %d nodes to pkg...\n", total_nodes);
-	nodes = (struct rtpp_node *)pkg_malloc(
+	nodes = (struct rtpp_node *)pkg_mallocxz(
 			sizeof(struct rtpp_node) * total_nodes);
 
 	/* Is pkg available? */
@@ -4333,7 +4324,6 @@ static void rtpengine_ping_check_timer(unsigned int ticks, void *param)
 		LM_WARN("Skip timer ping. Not enough pkg for nodes!\n");
 		return;
 	}
-	memset(nodes, 0, sizeof(struct rtpp_node) * total_nodes);
 
 	/* Make a local copy of nodes, under locks */
 	LM_DBG("Copy %d nodes to pkg...\n", total_nodes);
