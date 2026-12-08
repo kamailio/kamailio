@@ -4252,7 +4252,7 @@ static void rtpengine_ping_nodes_udp_parallel(
 
 			/* Process all ready sockets */
 			for(j = 0; j < udp_count; j++) {
-				if(!(fds[j].revents & POLLIN))
+				if(!(fds[j].revents & (POLLIN | POLLERR | POLLHUP)))
 					continue;
 
 				do {
@@ -4662,7 +4662,7 @@ static char *send_rtpp_command(
 			}
 			time_left = rtpengine_tout_ms;
 			while((rtpengine_poll_ms(&pollfd, 1, &time_left) == 1)
-					&& (pollfd.revents & POLLIN) != 0) {
+					&& (pollfd.revents & (POLLIN | POLLERR | POLLHUP)) != 0) {
 				do {
 					len = recv(rtpp_socks[node->idx], buf, sizeof(buf) - 1, 0);
 				} while(len == -1 && errno == EINTR);
