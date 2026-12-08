@@ -462,7 +462,7 @@ char *send_http_get(char *path, unsigned int xcap_port, char *match_etag,
 
 		hdr_name = (match_type == IF_MATCH) ? "If-Match" : "If-None-Match";
 		len = snprintf(buf, sizeof(buf), "%s: %s\n", hdr_name, match_etag);
-		if (len < 0 || (unsigned)len >= sizeof(buf)) {
+		if(len < 0 || (unsigned)len >= sizeof(buf)) {
 			LM_ERR("cannot print the header (%d)\n", len);
 			return NULL;
 		}
@@ -477,9 +477,9 @@ char *send_http_get(char *path, unsigned int xcap_port, char *match_etag,
 
 	curl_easy_setopt(curl_handle, CURLOPT_URL, path);
 
-	curl_easy_setopt(curl_handle, CURLOPT_PORT, xcap_port);
+	curl_easy_setopt(curl_handle, CURLOPT_PORT, (long)xcap_port);
 
-	curl_easy_setopt(curl_handle, CURLOPT_VERBOSE, 1);
+	curl_easy_setopt(curl_handle, CURLOPT_VERBOSE, 1L);
 
 	curl_easy_setopt(curl_handle, CURLOPT_STDERR, stdout);
 
@@ -495,7 +495,7 @@ char *send_http_get(char *path, unsigned int xcap_port, char *match_etag,
 		curl_easy_setopt(curl_handle, CURLOPT_HEADER, (long)match_header);
 
 	/* non-2xx => error */
-	curl_easy_setopt(curl_handle, CURLOPT_FAILONERROR, 1);
+	curl_easy_setopt(curl_handle, CURLOPT_FAILONERROR, 1L);
 
 	ret_code = curl_easy_perform(curl_handle);
 
