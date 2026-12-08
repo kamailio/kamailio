@@ -1030,6 +1030,10 @@ int pv_sms_ack(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 
 
 #define SMS_BODY_SIZE 512
+// Octets of user data in a short message, and of the header elements next
+// to the length octet of the header (3GPP TS 23.040 9.2.3.24)
+#define SMS_UD_MAX 140
+#define SMS_UDH_MAX (SMS_UD_MAX - 1)
 #define SMS_MAX_ADDRESS_DIGITS 20
 
 // What $smsbody sends as user data when the text is given as $tpdu(payload)
@@ -1074,7 +1078,7 @@ static int sms_udh_valid(str *udh)
 // (3GPP TS 23.040 9.2.3.24: 140 octets, 7 bit text on a septet boundary)
 static int sms_part_capacity(int alphabet, int udh_len)
 {
-	int octets = 140 - udh_len;
+	int octets = SMS_UD_MAX - udh_len;
 
 	if(octets <= 0)
 		return 0;
@@ -1198,6 +1202,16 @@ static int sms_send_text_prepare(sms_rp_data_t *d, sms_send_text_t *t)
 	if(t->concat)
 		fixed += (d->pdu.mp_ref > 255) ? 6 : 5;
 	t->udh_len = fixed ? fixed + 1 : 0;
+	// The user data of a short message, header included, has 140 octets
+	// (3GPP TS 23.040 9.2.3.24). The elements given with $tpdu(udh) and
+	// those written here for the shift tables and the concatenation have
+	// to fit, whatever the length of the text.
+	if(t->udh_len > SMS_UD_MAX) {
+		LM_ERR("the header of %d octets does not fit into a short message\n",
+				t->udh_len);
+		sms_send_text_free(t);
+		return -1;
+	}
 	cap = sms_part_capacity(t->alphabet, t->udh_len);
 
 	if(t->manual || !t->concat) {
@@ -2071,6 +2085,13 @@ int pv_set_sms(struct sip_msg *msg, pv_param_t *param, int op, pv_value_t *val)
 				LM_ERR("Invalid type\n");
 				return -1;
 			}
+			// Next to its length octet the header has at most 139 octets
+			// (3GPP TS 23.040 9.2.3.24); checked here, so that no value
+			// of any origin reaches $smsbody that cannot be sent
+			if(val->rs.len > 2 * SMS_UDH_MAX) {
+				LM_ERR("header elements of more than %d octets\n", SMS_UDH_MAX);
+				return -1;
+			}
 			_smsops_rp_send_data->pdu.udh.s = pkg_malloc(val->rs.len / 2 + 1);
 			if(_smsops_rp_send_data->pdu.udh.s == NULL) {
 				LM_ERR("no more pkg\n");
@@ -2082,6 +2103,13 @@ int pv_set_sms(struct sip_msg *msg, pv_param_t *param, int op, pv_value_t *val)
 							val->rs.len / 2 + 1);
 			if(_smsops_rp_send_data->pdu.udh.len < 0) {
 				LM_ERR("header elements are not a string of hex digits\n");
+				pkg_free(_smsops_rp_send_data->pdu.udh.s);
+				_smsops_rp_send_data->pdu.udh.s = 0;
+				_smsops_rp_send_data->pdu.udh.len = 0;
+				return -1;
+			}
+			if(!sms_udh_valid(&_smsops_rp_send_data->pdu.udh)) {
+				LM_ERR("header elements are not well formed\n");
 				pkg_free(_smsops_rp_send_data->pdu.udh.s);
 				_smsops_rp_send_data->pdu.udh.s = 0;
 				_smsops_rp_send_data->pdu.udh.len = 0;

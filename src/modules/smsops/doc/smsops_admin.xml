@@ -179,7 +179,10 @@ smsdump();
 		data header as hex digits (identifier, length, data; repeated).
 		Read: as received. Set: further elements
 		<emphasis>$smsbody</emphasis> writes after its own, for example
-		port addressing.</para>
+		port addressing. A value that is not a sequence of well formed
+		elements, or that has more than 139 octets, is refused; the header
+		with the elements <emphasis>$smsbody</emphasis> adds has to fit
+		into the 140 octets of user data (3GPP TS 23.040 9.2.3.24).</para>
 	</listitem>
 	<listitem>
 		<para><emphasis>$tpdu(mms)</emphasis> - 1 when more messages are
