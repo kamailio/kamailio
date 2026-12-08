@@ -342,6 +342,17 @@ int xcaps_xpath_get(str *inbuf, str *xpaths, str *outbuf)
 				xmlFree(keyword);
 				keyword = NULL;
 			}
+		} else if(nodes->nodeTab[i]->type == XML_NAMESPACE_DECL) {
+			const xmlChar *href = ((xmlNsPtr)nodes->nodeTab[i])->href;
+			if(href != NULL) {
+				pos = p + strlen((const char *)href);
+				if(pos >= end) {
+					LM_ERR("output buffer overflow\n");
+					goto error;
+				}
+				strcpy(p, (const char *)href);
+				p = pos;
+			}
 		} else {
 			if(nodes->nodeTab[i]->content != NULL) {
 				pos = p + strlen((char *)nodes->nodeTab[i]->content);
