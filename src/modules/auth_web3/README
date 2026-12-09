@@ -5,7 +5,7 @@ Jonathan Kandel
    Cellact B.V.
    <jonathan@cellact.com>
 
-   Copyright � 2025 Cellact B.V.
+   Copyright © 2025 Cellact B.V.
      __________________________________________________________________
 
    Table of Contents
@@ -121,8 +121,8 @@ Chapter 1. Admin Guide
    standards:
      * Direct ownership resolution via ENS Registry owner() function
      * Dynamic Name Wrapper detection by calling name() on owner contract
-     * Resolver-based address resolution for wrapped domains (resolver()
-       -> addr())
+     * Resolver-based address resolution for wrapped domains (resolver() →
+       addr())
      * Fallback to registry owner for non-wrapped domains
      * Zero address detection for unregistered domains
      * Custom resolver support (respects domain owner's resolver
@@ -292,7 +292,7 @@ modparam("auth_web3", "rpc_timeout", 15)
    5.3. Authentication Function Comparison
    5.4. bind_web3_auth(api)
 
-5.1. web3_www_authenticate(realm, method)
+5.1.  web3_www_authenticate(realm, method)
 
    Verifies credentials using blockchain-based authentication via Web3
    smart contract calls with integrated ENS support. Automatically detects
@@ -361,7 +361,7 @@ if ($(fU{s.contains,"."})) {
 }
 ...
 
-5.2. web3_proxy_authenticate(realm, method)
+5.2.  web3_proxy_authenticate(realm, method)
 
    Verifies credentials using blockchain-based authentication via Web3
    smart contract calls with ENS support for proxy authentication
@@ -437,7 +437,7 @@ route[RELAY] {
    Note: Both functions share identical parameters, return codes, ENS
    integration features, and Web3 blockchain authentication logic.
 
-5.4. bind_web3_auth(api)
+5.4.  bind_web3_auth(api)
 
    Allows other modules to bind to the Web3 authentication API with
    integrated ENS support. This function provides programmatic access to

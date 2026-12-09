@@ -243,7 +243,9 @@ modparam("auth_arnacon", "debug_mode", 1)
     4. Compare recovered address with ENS domain owner
 
    Parameters:
-     * ens (string) - ENS domain name (e.g., "user.cellact.global")
+     * user_identifier (string) - ENS domain name (e.g.,
+       "user.cellact.global") or plain Ethereum address (e.g.,
+       "0x1234...abcd")
      * x_data (string) - X-Data header value in format "UUID:TIMESTAMP"
        (can be empty to extract from headers)
      * x_sign (string) - X-Sign header value containing Ethereum signature
