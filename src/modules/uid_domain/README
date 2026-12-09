@@ -517,7 +517,7 @@ if (is_local("@ruri.host")) {
    If a match is found then the DID of the virtual domain will be stored
    either in $fd.did or in $td.did, depending on the value of the first
    parameter. In addition to that domain-level attributes, if any, will be
-   available as either $fd.<name> or $td.</name>.
+   available as either $fd.<name> or $td.<name>.
 
    The function returns 1 when a matching virtual domain for the given
    domain name was found and -1 otherwise.
