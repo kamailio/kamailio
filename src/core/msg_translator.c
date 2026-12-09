@@ -1070,21 +1070,25 @@ static inline int lump_process_chain(struct lump *chain,
 	return 0;
 }
 
-/* computes the "unpacked" len of a lump list,
-   code moved from build_req_from_req */
-static inline int lumps_len(
-		struct sip_msg *msg, struct lump *lumps, struct dest_info *send_info)
+/* computes the "unpacked" length delta of a lump list */
+static inline int lumps_len(struct sip_msg *msg, lump_list_mask_t list,
+		struct dest_info *send_info, int *delta)
 {
 	int s_offset;
 	int new_len;
 	unsigned int subst_len;
+	struct lump *lumps;
 	struct lump *t;
 	lump_writer_t subst_writer;
 	lump_endpoint_t recv_endpoint;
 	lump_endpoint_t send_endpoint;
 	lump_process_context_t process_ctx;
 
-
+	if(list != LUMP_LIST_HEADERS && list != LUMP_LIST_BODY) {
+		LM_BUG("cannot measure lump list mask %u\n", (unsigned int)list);
+		return -1;
+	}
+	lumps = lump_list_head(msg, list);
 	lump_init_recv_endpoint(msg, &recv_endpoint);
 	lump_init_send_endpoint(msg, send_info, &send_endpoint);
 	s_offset = 0;
@@ -1151,7 +1155,8 @@ static inline int lumps_len(
 		if(lump_process_chain(t->after, LUMP_CHAIN_AFTER, &process_ctx) < 0)
 			return -1;
 	}
-	return new_len + subst_len;
+	*delta = new_len + (int)subst_len;
+	return 0;
 }
 
 
@@ -1814,8 +1819,7 @@ char *build_req_buf_from_sip_req(struct sip_msg *msg,
 		unsigned int *returned_len, struct dest_info *send_info,
 		unsigned int mode, ksr_msgbuild_t *mbd)
 {
-	unsigned int len, new_len, received_len, rport_len, uri_len, via_len,
-			body_delta;
+	unsigned int len, new_len, received_len, rport_len, uri_len, via_len;
 	char *line_buf;
 	char *received_buf;
 	char *rport_buf;
@@ -1833,7 +1837,7 @@ char *build_req_buf_from_sip_req(struct sip_msg *msg,
 	msg_flags_t flags;
 	unsigned int udp_mtu;
 	struct dest_info di;
-	int ret;
+	int ret, body_delta, header_delta;
 
 	via_insert_param = 0;
 	uri_len = 0;
@@ -1856,7 +1860,10 @@ char *build_req_buf_from_sip_req(struct sip_msg *msg,
 	}
 
 	/* Calculate message body difference and adjust Content-Length */
-	body_delta = lumps_len(msg, msg->body_lumps, send_info);
+	if(lumps_len(msg, LUMP_LIST_BODY, send_info, &body_delta) < 0) {
+		LM_ERR("failed to measure body lumps\n");
+		goto error00;
+	}
 	if(adjust_clen(msg, body_delta, send_info->proto) < 0) {
 		LM_ERR("Error while adjusting Content-Length\n");
 		goto error00;
@@ -2008,8 +2015,11 @@ after_update_via1:
 		path_buf.s = NULL;
 	}
 	/* compute new msg len and fix overlapping zones*/
-	new_len =
-			len + body_delta + lumps_len(msg, msg->add_rm, send_info) + via_len;
+	if(lumps_len(msg, LUMP_LIST_HEADERS, send_info, &header_delta) < 0) {
+		LM_ERR("failed to measure header lumps\n");
+		goto error00;
+	}
+	new_len = len + body_delta + header_delta + via_len;
 #ifdef XL_DEBUG
 	LM_ERR("new_len(%d)=len(%d)+lumps_len\n", new_len, len);
 #endif
@@ -2154,7 +2164,8 @@ error00:
 char *generate_res_buf_from_sip_res(
 		struct sip_msg *msg, unsigned int *returned_len, unsigned int mode)
 {
-	unsigned int new_len, via_len, body_delta;
+	unsigned int new_len, via_len;
+	int body_delta, header_delta;
 	char *new_buf;
 	unsigned offset, s_offset, via_offset;
 	char *buf;
@@ -2211,7 +2222,10 @@ char *generate_res_buf_from_sip_res(
 	/* Calculate message body difference and adjust
 	      * Content-Length
 	      */
-	body_delta = lumps_len(msg, msg->body_lumps, 0);
+	if(lumps_len(msg, LUMP_LIST_BODY, 0, &body_delta) < 0) {
+		LM_ERR("failed to measure body lumps\n");
+		goto error;
+	}
 	if(adjust_clen(msg, body_delta, (msg->via2 ? msg->via2->proto : PROTO_UDP))
 			< 0) {
 		LM_ERR("error while adjusting Content-Length\n");
@@ -2227,7 +2241,11 @@ char *generate_res_buf_from_sip_res(
 	}
 
 	/* note: unknow the send sock */
-	new_len = len + body_delta + lumps_len(msg, msg->add_rm, 0);
+	if(lumps_len(msg, LUMP_LIST_HEADERS, 0, &header_delta) < 0) {
+		LM_ERR("failed to measure header lumps\n");
+		goto error;
+	}
+	new_len = len + body_delta + header_delta;
 
 	LM_DBG("old size: %d, new size: %d\n", len, new_len);
 	new_buf = (char *)pkg_malloc(new_len + 1); /* +1 is for debugging
@@ -3243,6 +3261,7 @@ char *build_only_headers(struct sip_msg *msg, int skip_first_line,
 {
 	char *buf, *new_buf;
 	unsigned int offset, s_offset, len, new_len;
+	int header_delta;
 
 	*error = 0;
 	buf = msg->buf;
@@ -3253,10 +3272,13 @@ char *build_only_headers(struct sip_msg *msg, int skip_first_line,
 
 	/* original length without body, and without final \r\n */
 	len = msg->unparsed - buf;
+	if(lumps_len(msg, LUMP_LIST_HEADERS, send_info, &header_delta) < 0) {
+		LM_ERR("failed to measure header lumps\n");
+		*error = -1;
+		return 0;
+	}
 	/* new msg length */
-	new_len = len -									  /* original length  */
-			  s_offset +							  /* skipped first line */
-			  lumps_len(msg, msg->add_rm, send_info); /* lumps */
+	new_len = len - s_offset + header_delta;
 
 	if(new_len == 0) {
 		*returned_len = 0;
@@ -3299,6 +3321,7 @@ char *build_body(struct sip_msg *msg, unsigned int *returned_len, int *error,
 {
 	char *buf, *new_buf, *body;
 	unsigned int offset, s_offset, len, new_len;
+	int body_delta;
 
 	*error = 0;
 	body = get_body(msg);
@@ -3312,10 +3335,13 @@ char *build_body(struct sip_msg *msg, unsigned int *returned_len, int *error,
 
 	/* original length of msg with body */
 	len = msg->len;
+	if(lumps_len(msg, LUMP_LIST_BODY, send_info, &body_delta) < 0) {
+		LM_ERR("failed to measure body lumps\n");
+		*error = -1;
+		return 0;
+	}
 	/* new body length */
-	new_len = len -										  /* original length  */
-			  s_offset +								  /* msg without body */
-			  lumps_len(msg, msg->body_lumps, send_info); /* lumps */
+	new_len = len - s_offset + body_delta;
 
 	new_buf = (char *)pkg_malloc(new_len + 1);
 	if(!new_buf) {
@@ -3354,11 +3380,15 @@ char *build_all(struct sip_msg *msg, int touch_clen, unsigned int *returned_len,
 {
 	char *buf, *new_buf;
 	unsigned int offset, s_offset, len, new_len;
-	unsigned int body_delta;
+	int body_delta, header_delta;
 
 	*error = 0;
 	/* Calculate message body difference */
-	body_delta = lumps_len(msg, msg->body_lumps, send_info);
+	if(lumps_len(msg, LUMP_LIST_BODY, send_info, &body_delta) < 0) {
+		LM_ERR("failed to measure body lumps\n");
+		*error = -1;
+		return 0;
+	}
 	if(touch_clen) {
 		/* adjust Content-Length */
 		if(adjust_clen(msg, body_delta, send_info->proto) < 0) {
@@ -3371,10 +3401,13 @@ char *build_all(struct sip_msg *msg, int touch_clen, unsigned int *returned_len,
 	buf = msg->buf;
 	/* original msg length */
 	len = msg->len;
+	if(lumps_len(msg, LUMP_LIST_HEADERS, send_info, &header_delta) < 0) {
+		LM_ERR("failed to measure header lumps\n");
+		*error = -1;
+		return 0;
+	}
 	/* new msg length */
-	new_len = len +									   /* original length  */
-			  lumps_len(msg, msg->add_rm, send_info) + /* hdr lumps */
-			  body_delta;							   /* body lumps */
+	new_len = len + header_delta + body_delta;
 
 	if(new_len == 0) {
 		returned_len = 0;
