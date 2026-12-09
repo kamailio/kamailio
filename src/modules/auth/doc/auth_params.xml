@@ -12,6 +12,38 @@
 
     <title>Parameters</title>
 
+	<section id="auth.p.proxy_challenge_header">
+	<title><varname>proxy_challenge_header</varname> (string)</title>
+	<para>
+		The header field name used when generating a proxy authentication
+		challenge. The default value is <literal>Proxy-Authenticate</literal>.
+	</para>
+	<example>
+	    <title>proxy_challenge_header example</title>
+	    <programlisting>
+...
+modparam("auth", "proxy_challenge_header", "X-Proxy-Authenticate")
+...
+	    </programlisting>
+	</example>
+	</section>
+
+	<section id="auth.p.www_challenge_header">
+	<title><varname>www_challenge_header</varname> (string)</title>
+	<para>
+		The header field name used when generating a WWW authentication
+		challenge. The default value is <literal>WWW-Authenticate</literal>.
+	</para>
+	<example>
+	    <title>www_challenge_header example</title>
+	    <programlisting>
+...
+modparam("auth", "www_challenge_header", "X-WWW-Authenticate")
+...
+	    </programlisting>
+	</example>
+	</section>
+
     <section id="auth.p.auth_checks_register">
 	<title><varname>auth_checks_register</varname> (flags)</title>
 	<para>
