@@ -807,8 +807,8 @@ modparam("usrloc", "db_insert_update", 1)
 
 3.30. matching_mode (int)
 
-   What contact matching algorithm to be used. Refer to section ??? for
-   the description of the algorithms.
+   What contact matching algorithm to be used. Refer to section
+   Section 1.1, “Contact matching” for the description of the algorithms.
 
    The parameter may take the following values:
      * 0 - CONTACT ONLY based matching algorithm.
