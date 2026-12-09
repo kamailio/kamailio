@@ -591,6 +591,27 @@ typedef struct lump_endpoint
 #endif
 } lump_endpoint_t;
 
+typedef enum lump_list_mask
+{
+	LUMP_LIST_HEADERS = 1U << 0,
+	LUMP_LIST_BODY = 1U << 1,
+	LUMP_LIST_ALL = LUMP_LIST_HEADERS | LUMP_LIST_BODY
+} lump_list_mask_t;
+
+static inline struct lump *lump_list_head(
+		struct sip_msg *msg, lump_list_mask_t list)
+{
+	switch(list) {
+		case LUMP_LIST_HEADERS:
+			return msg->add_rm;
+		case LUMP_LIST_BODY:
+			return msg->body_lumps;
+		default:
+			LM_BUG("invalid single lump list mask %u\n", (unsigned int)list);
+			return NULL;
+	}
+}
+
 static inline int lump_writer_ensure(lump_writer_t *writer, size_t len)
 {
 	size_t offset = *writer->offset;
