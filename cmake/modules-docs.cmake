@@ -1,5 +1,4 @@
 option(DOCS_XSL_VAIDATION "Docbook document validation" OFF)
-option(DOCS_NOCATALOG "ON: Use standard catalog from OS | OFF: Use custom catalog " OFF)
 
 set(DOCS_SOURCES
     "index.html"
@@ -39,7 +38,19 @@ set(DOCS_HTML_CSS
     CACHE STRING "Path to the CSS file"
 )
 
-set(CATALOG ${DOCBOOK_DIR}/catalog.xml)
+set(DOCS_XML_CATALOG
+    ""
+    CACHE FILEPATH "Optional XML catalog for module documentation (empty uses the system catalog)"
+)
+set(DOCS_XSLTPROC_COMMAND ${XSLTPROC_EXECUTABLE})
+if(DOCS_XML_CATALOG)
+  if(NOT EXISTS "${DOCS_XML_CATALOG}")
+    message(FATAL_ERROR "DOCS_XML_CATALOG does not exist: ${DOCS_XML_CATALOG}")
+  endif()
+  set(DOCS_XSLTPROC_COMMAND ${CMAKE_COMMAND} -E env "XML_CATALOG_FILES=${DOCS_XML_CATALOG}"
+                            ${XSLTPROC_EXECUTABLE}
+  )
+endif()
 
 # Set flags for xtproc for generating documentation and allow user defined
 set(DOCS_XSLTPROC_FLAGS
@@ -96,9 +107,8 @@ function(docs_add_module group_name module_name)
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${module_name}/${module_name}.txt
     COMMAND
       # TXT version - just plain text
-      ${CMAKE_COMMAND} -E env XML_CATALOG_FILES=${CATALOG} ${XSLTPROC_EXECUTABLE}
-      ${DOCS_XSLTPROC_FLAGS} --xinclude ${TXT_XSL} ${module_name}.xml | ${LYNX_EXECUTABLE}
-      ${DOCS_LYNX_FLAGS} -stdin -dump >
+      ${DOCS_XSLTPROC_COMMAND} ${DOCS_XSLTPROC_FLAGS} --xinclude ${TXT_XSL} ${module_name}.xml |
+      ${LYNX_EXECUTABLE} ${DOCS_LYNX_FLAGS} -stdin -dump >
       ${CMAKE_CURRENT_BINARY_DIR}/${module_name}/${module_name}.txt
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${module_name}/doc/${module_name}.xml ${TXT_XSL}
             # ${SINGLE_HTML_XSL}
@@ -121,10 +131,9 @@ function(docs_add_module group_name module_name)
     OUTPUT ${DOCS_OUTPUT_DIR}/${module_name}.html
     COMMAND
       # HTML version
-      ${CMAKE_COMMAND} -E env XML_CATALOG_FILES=${CATALOG} ${XSLTPROC_EXECUTABLE}
-      ${DOCS_XSLTPROC_FLAGS} --xinclude --stringparam base.dir ${DOCS_OUTPUT_DIR} --stringparam
-      root.filename ${module_name} --stringparam html.stylesheet ${DOCS_HTML_CSS} --stringparam
-      html.ext ".html" ${SINGLE_HTML_XSL} ${module_name}.xml
+      ${DOCS_XSLTPROC_COMMAND} ${DOCS_XSLTPROC_FLAGS} --xinclude --stringparam base.dir
+      ${DOCS_OUTPUT_DIR} --stringparam root.filename ${module_name} --stringparam html.stylesheet
+      ${DOCS_HTML_CSS} --stringparam html.ext ".html" ${SINGLE_HTML_XSL} ${module_name}.xml
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${module_name}/doc/${module_name}.xml ${SINGLE_HTML_XSL}
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${module_name}/doc
     COMMENT "Generating html documentation for ${module_name}"
