@@ -247,7 +247,7 @@ add_custom_target(
 )
 
 add_custom_target(
-  kamailio_docs_all_html
+  kamailio_docs_html
   DEPENDS ${ALL_MODULE_DOC_HTML_TARGETS}
   COMMENT "Generating HTML documentation for all modules"
 )
