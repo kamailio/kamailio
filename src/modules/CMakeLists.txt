@@ -4,6 +4,7 @@ set(MODULES_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 # Initialize a global property to track added modules
 set_property(GLOBAL PROPERTY ADDED_MODULES_LIST "")
 set_property(GLOBAL PROPERTY ALL_MODULE_DOC_TARGETS "")
+set_property(GLOBAL PROPERTY ALL_MODULE_DOC_HTML_TARGETS "")
 set_property(GLOBAL PROPERTY EXCLUDED_MODULES_LIST "")
 
 include(${CMAKE_SOURCE_DIR}/cmake/groups.cmake)
@@ -135,6 +136,7 @@ function(register_module_docs module_name group_name)
   file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${module_name}")
   docs_add_module("${group_name}" "${module_name}")
   set_property(GLOBAL APPEND PROPERTY ALL_MODULE_DOC_TARGETS "${module_name}_doc")
+  set_property(GLOBAL APPEND PROPERTY ALL_MODULE_DOC_HTML_TARGETS "${module_name}_doc_html")
 endfunction()
 
 # Define targets before adding the groups and modules, so that we can add
@@ -208,6 +210,7 @@ foreach(module_name IN LISTS MODULE_GROUP_ALL)
 endforeach()
 
 get_property(ALL_MODULE_DOC_TARGETS GLOBAL PROPERTY ALL_MODULE_DOC_TARGETS)
+get_property(ALL_MODULE_DOC_HTML_TARGETS GLOBAL PROPERTY ALL_MODULE_DOC_HTML_TARGETS)
 set(SELECTED_DOC_TARGETS "")
 foreach(module_name IN LISTS SELECTED_MODULES)
   if("${module_name}_doc" IN_LIST ALL_MODULE_DOC_TARGETS)
@@ -241,6 +244,12 @@ add_custom_target(
   kamailio_docs_all
   DEPENDS ${ALL_MODULE_DOC_TARGETS} kamailio_docs_readme
   COMMENT "Generating documentation for all modules"
+)
+
+add_custom_target(
+  kamailio_docs_all_html
+  DEPENDS ${ALL_MODULE_DOC_HTML_TARGETS}
+  COMMENT "Generating HTML documentation for all modules"
 )
 
 # No component kamailio_docs is defined after component based installation
