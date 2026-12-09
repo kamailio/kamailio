@@ -810,9 +810,9 @@ if (check_route_param("nat=yes")) {
 
    The function checks the flow direction of in-dialog requests. This
    function uses the “ftag” parameter from the Route header, therefore the
-   append_fromtag (see ??? module parameter must be enabled. Also this
-   must be called only after loose_route() (see Section 5.1,
-   “loose_route()”).
+   append_fromtag (see Section 4.2, “append_fromtag (integer)” module
+   parameter must be enabled. Also this must be called only after
+   loose_route() (see Section 5.1, “loose_route()”).
 
    The function returns true if the “dir” is the same with the request's
    flow direction.
@@ -972,8 +972,9 @@ record_route_advertised_address("1.2.3.4:5090");
 
    The function checks the flow direction of the request “msg”. As for
    checking it's used the “ftag” Route header parameter, the
-   append_fromtag (see ??? module parameter must be enables. Also this
-   must be called only after the loose_route is done.
+   append_fromtag (see Section 4.2, “append_fromtag (integer)” module
+   parameter must be enables. Also this must be called only after the
+   loose_route is done.
 
    The function returns 0 if the “dir” is the same with the request's flow
    direction. Otherwise, -1 is returned.
