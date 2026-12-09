@@ -1310,6 +1310,35 @@ int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 	return 0;
 }
 
+static inline int process_lump_lists(struct sip_msg *msg,
+		lump_list_mask_t lists, char *new_buf, unsigned int *new_buf_offs,
+		size_t max_len, unsigned int *orig_offs, struct dest_info *send_info,
+		int flag)
+{
+	unsigned int mask = (unsigned int)lists;
+
+	if(mask == 0 || (mask & ~(unsigned int)LUMP_LIST_ALL) != 0) {
+		LM_BUG("invalid lump list mask %u\n", mask);
+		return -1;
+	}
+	if((mask & LUMP_LIST_HEADERS)
+			&& process_lumps(msg, lump_list_head(msg, LUMP_LIST_HEADERS),
+					   new_buf, new_buf_offs, max_len, orig_offs, send_info,
+					   flag)
+					   < 0) {
+		LM_ERR("failed to process header lumps\n");
+		return -1;
+	}
+	if((mask & LUMP_LIST_BODY)
+			&& process_lumps(msg, lump_list_head(msg, LUMP_LIST_BODY), new_buf,
+					   new_buf_offs, max_len, orig_offs, send_info, flag)
+					   < 0) {
+		LM_ERR("failed to process body lumps\n");
+		return -1;
+	}
+	return 0;
+}
+
 
 /*
  * Adjust/insert Content-Length if necessary
@@ -2112,19 +2141,10 @@ after_update_via1:
 	new_buf[new_len] = 0;
 	/* copy msg adding/removing lumps */
 
-	if(process_lumps(msg, msg->add_rm, new_buf, &offset, new_len + 1, &s_offset,
-			   send_info,
-			   FLAG_MSG_ALL | ((mode & BUILD_DRYRUN) ? FLAG_MSG_DRYRUN : 0))
-			< 0) {
-		LM_ERR("failed to process add_rm lumps\n");
-		goto error00;
-	}
-
-	if(process_lumps(msg, msg->body_lumps, new_buf, &offset, new_len + 1,
+	if(process_lump_lists(msg, LUMP_LIST_ALL, new_buf, &offset, new_len + 1,
 			   &s_offset, send_info,
 			   FLAG_MSG_ALL | ((mode & BUILD_DRYRUN) ? FLAG_MSG_DRYRUN : 0))
 			< 0) {
-		LM_ERR("failed to process body lumps\n");
 		goto error00;
 	}
 	/* copy the rest of the message */
@@ -2258,19 +2278,10 @@ char *generate_res_buf_from_sip_res(
 	offset = s_offset = 0;
 	/* note: no send sock*/
 
-	if(process_lumps(msg, msg->add_rm, new_buf, &offset, new_len + 1, &s_offset,
-			   0, FLAG_MSG_ALL | ((mode & BUILD_DRYRUN) ? FLAG_MSG_DRYRUN : 0))
-			< 0) {
-		LM_ERR("failed to process add_rm lumps\n");
-		pkg_free(new_buf);
-		goto error;
-	}
-
-	if(process_lumps(msg, msg->body_lumps, new_buf, &offset, new_len + 1,
+	if(process_lump_lists(msg, LUMP_LIST_ALL, new_buf, &offset, new_len + 1,
 			   &s_offset, 0,
 			   FLAG_MSG_ALL | ((mode & BUILD_DRYRUN) ? FLAG_MSG_DRYRUN : 0))
 			< 0) {
-		LM_ERR("failed to process body_lumps\n");
 		pkg_free(new_buf);
 		goto error;
 	}
@@ -3295,8 +3306,8 @@ char *build_only_headers(struct sip_msg *msg, int skip_first_line,
 	offset = 0;
 
 	/* copy message lumps */
-	if(process_lumps(msg, msg->add_rm, new_buf, &offset, new_len + 1, &s_offset,
-			   send_info, FLAG_MSG_ALL)
+	if(process_lump_lists(msg, LUMP_LIST_HEADERS, new_buf, &offset, new_len + 1,
+			   &s_offset, send_info, FLAG_MSG_ALL)
 			< 0) {
 		pkg_free(new_buf);
 		*error = -1;
@@ -3353,7 +3364,7 @@ char *build_body(struct sip_msg *msg, unsigned int *returned_len, int *error,
 	offset = 0;
 
 	/* copy body lumps */
-	if(process_lumps(msg, msg->body_lumps, new_buf, &offset, new_len + 1,
+	if(process_lump_lists(msg, LUMP_LIST_BODY, new_buf, &offset, new_len + 1,
 			   &s_offset, send_info, FLAG_MSG_ALL)
 			< 0) {
 		pkg_free(new_buf);
@@ -3423,20 +3434,10 @@ char *build_all(struct sip_msg *msg, int touch_clen, unsigned int *returned_len,
 	new_buf[0] = 0;
 	offset = s_offset = 0;
 
-	/* copy message lumps */
-	if(process_lumps(msg, msg->add_rm, new_buf, &offset, new_len + 1, &s_offset,
-			   send_info, FLAG_MSG_ALL)
-			< 0) {
-		LM_ERR("failed to process add_rm lumps\n");
-		pkg_free(new_buf);
-		*error = -1;
-		return 0;
-	}
-	/* copy body lumps */
-	if(process_lumps(msg, msg->body_lumps, new_buf, &offset, new_len + 1,
+	/* copy message and body lumps */
+	if(process_lump_lists(msg, LUMP_LIST_ALL, new_buf, &offset, new_len + 1,
 			   &s_offset, send_info, FLAG_MSG_ALL)
 			< 0) {
-		LM_ERR("failed to process body_lumps\n");
 		pkg_free(new_buf);
 		*error = -1;
 		return 0;
