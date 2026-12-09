@@ -880,7 +880,7 @@ modparam("dispatcher", "ds_hash_expire", 3600)
 </programlisting>
 		</example>
 	</section>
-	<section id="dispatcher.p.ds_hash_initexpires">
+	<section id="dispatcher.p.ds_hash_initexpire">
 		<title><varname>ds_hash_initexpire</varname> (int)</title>
 		<para>
 		Expiration time in seconds to remove the load on a destination if no
