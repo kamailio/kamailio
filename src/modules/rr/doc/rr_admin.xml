@@ -131,7 +131,7 @@ modparam("rr", "enable_full_lr", 1)
       </example>
     </section>
 
-    <section id="rr.p.append_fromtag_id">
+    <section id="rr.p.append_fromtag">
       <title><varname>append_fromtag</varname> (integer)</title>
 
       <para>If turned on, request's from-tag is appended to record-route;

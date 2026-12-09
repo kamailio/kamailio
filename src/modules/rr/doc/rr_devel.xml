@@ -156,7 +156,7 @@ record_route_advertised_address("1.2.3.4:5090");
 		The function checks the flow direction of the request
 		<quote>msg</quote>. As for checking it's used the <quote>ftag</quote>
 		Route header parameter, the append_fromtag (see
-		<xref linkend="append-fromtag-id"/> module parameter
+		<xref linkend="rr.p.append_fromtag"/> module parameter
 		must be enables. Also this must be called only after the loose_route is
 		done.
 		</para>
@@ -272,4 +272,3 @@ if (my_rrb.register_rrcb(my_callback,0))!=0) {
 	</section>
 
 </chapter>
-
