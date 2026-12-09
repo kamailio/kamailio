@@ -79,6 +79,7 @@ add_subdirectory(utils/kamcmd)
 # Include it here due to calling a script where we need the base binary dir
 # and scirpts are using {CMAKE_BINARY_DIR} from where they where first included.
 include(${CMAKE_SOURCE_DIR}/cmake/dbschema.cmake)
+include(${CMAKE_SOURCE_DIR}/cmake/dbschema-docs.cmake)
 
 # ----------
 # SBOM (CycloneDX) generation, on demand: cmake --build <dir> --target sbom-cyclonedx
