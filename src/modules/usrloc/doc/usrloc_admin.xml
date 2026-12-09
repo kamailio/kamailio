@@ -773,7 +773,7 @@ modparam("usrloc", "db_insert_update", 1)
 		<title><varname>matching_mode</varname> (int)</title>
 		<para>
 		What contact matching algorithm to be used. Refer to section
-		<xref linkend="contact-matching-algs"/> for the description of the
+		<xref linkend="usrloc.o.contact-matching-algs"/> for the description of the
 		algorithms.
 		</para>
 		<para>
