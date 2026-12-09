@@ -991,6 +991,64 @@ static inline int lump_emit_substitution(const lump_endpoint_t *recv,
 	return 0;
 }
 
+typedef enum lump_chain_direction
+{
+	LUMP_CHAIN_BEFORE,
+	LUMP_CHAIN_AFTER
+} lump_chain_direction_t;
+
+typedef struct lump_process_context
+{
+	struct sip_msg *msg;
+	struct dest_info *send_info;
+	const lump_endpoint_t *recv;
+	const lump_endpoint_t *send;
+	lump_writer_t *writer;
+	int *literal_len; /* count literal additions instead of writing them */
+} lump_process_context_t;
+
+static inline struct lump *lump_chain_next(
+		struct lump *lump, lump_chain_direction_t direction)
+{
+	return (direction == LUMP_CHAIN_BEFORE) ? lump->before : lump->after;
+}
+
+static inline int lump_process_chain(struct lump *chain,
+		lump_chain_direction_t direction, const lump_process_context_t *ctx)
+{
+	struct lump *lump;
+
+	for(lump = chain; lump; lump = lump_chain_next(lump, direction)) {
+		switch(lump->op) {
+			case LUMP_ADD:
+				if(ctx->literal_len) {
+					*ctx->literal_len += lump->len;
+				} else if(lump_writer_append(
+								  ctx->writer, lump->u.value, lump->len)
+						  < 0) {
+					return -1;
+				}
+				break;
+			case LUMP_ADD_SUBST:
+				if(lump_emit_substitution(
+						   ctx->recv, ctx->send, lump, ctx->writer)
+						< 0) {
+					return -1;
+				}
+				break;
+			case LUMP_ADD_OPT:
+				if(!lump_check_opt(lump, ctx->msg, ctx->send_info)) {
+					return 0;
+				}
+				break;
+			default:
+				/* only ADD allowed for before/after */
+				LM_CRIT("invalid op for data lump (%x)\n", lump->op);
+		}
+	}
+	return 0;
+}
+
 /* computes the "unpacked" len of a lump list,
    code moved from build_req_from_req */
 static inline int lumps_len(
@@ -1000,10 +1058,10 @@ static inline int lumps_len(
 	int new_len;
 	unsigned int subst_len;
 	struct lump *t;
-	struct lump *r;
 	lump_writer_t subst_writer;
 	lump_endpoint_t recv_endpoint;
 	lump_endpoint_t send_endpoint;
+	lump_process_context_t process_ctx;
 
 
 	lump_init_recv_endpoint(msg, &recv_endpoint);
@@ -1014,6 +1072,12 @@ static inline int lumps_len(
 	subst_writer.buf = NULL;
 	subst_writer.capacity = BUF_SIZE;
 	subst_writer.offset = &subst_len;
+	process_ctx.msg = msg;
+	process_ctx.send_info = send_info;
+	process_ctx.recv = &recv_endpoint;
+	process_ctx.send = &send_endpoint;
+	process_ctx.writer = &subst_writer;
+	process_ctx.literal_len = &new_len;
 
 	for(t = lumps; t; t = t->next) {
 		if(t->flags & LUMPFLAG_APPLIED) {
@@ -1023,29 +1087,8 @@ static inline int lumps_len(
 		if((t->op == LUMP_ADD_OPT) && !lump_check_opt(t, msg, send_info)) {
 			continue;
 		}
-		for(r = t->before; r; r = r->before) {
-			switch(r->op) {
-				case LUMP_ADD:
-					new_len += r->len;
-					break;
-				case LUMP_ADD_SUBST:
-					if(lump_emit_substitution(
-							   &recv_endpoint, &send_endpoint, r, &subst_writer)
-							< 0)
-						return -1;
-					break;
-				case LUMP_ADD_OPT:
-					/* skip if this is an OPT lump and the condition is
-					 * not satisfied */
-					if(!lump_check_opt(r, msg, send_info))
-						goto skip_before;
-					break;
-				default:
-					/* only ADD allowed for before/after */
-					LM_CRIT("invalid op for data lump (%x)\n", r->op);
-			}
-		}
-	skip_before:
+		if(lump_process_chain(t->before, LUMP_CHAIN_BEFORE, &process_ctx) < 0)
+			return -1;
 		switch(t->op) {
 			case LUMP_ADD:
 				new_len += t->len;
@@ -1082,31 +1125,10 @@ static inline int lumps_len(
 				/* do nothing */
 				break;
 			default:
-				LM_CRIT("invalid op for data lump (%x)\n", r->op);
+				LM_CRIT("invalid op for data lump (%x)\n", t->op);
 		}
-		for(r = t->after; r; r = r->after) {
-			switch(r->op) {
-				case LUMP_ADD:
-					new_len += r->len;
-					break;
-				case LUMP_ADD_SUBST:
-					if(lump_emit_substitution(
-							   &recv_endpoint, &send_endpoint, r, &subst_writer)
-							< 0)
-						return -1;
-					break;
-				case LUMP_ADD_OPT:
-					/* skip if this is an OPT lump and the condition is
-					 * not satisfied */
-					if(!lump_check_opt(r, msg, send_info))
-						goto skip_after;
-					break;
-				default:
-					/* only ADD allowed for before/after */
-					LM_CRIT("invalid op for data lump (%x)\n", r->op);
-			}
-		}
-	skip_after:; /* to make gcc 3.* happy */
+		if(lump_process_chain(t->after, LUMP_CHAIN_AFTER, &process_ctx) < 0)
+			return -1;
 	}
 	return new_len + subst_len;
 }
@@ -1120,7 +1142,6 @@ int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 		struct dest_info *send_info, int flag)
 {
 	struct lump *t;
-	struct lump *r;
 	char *orig;
 	int size;
 	unsigned int offset;
@@ -1128,6 +1149,7 @@ int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 	lump_writer_t writer;
 	lump_endpoint_t recv_endpoint;
 	lump_endpoint_t send_endpoint;
+	lump_process_context_t process_ctx;
 
 #define LUMP_WRITER_ENSURE(_len)                            \
 	do {                                                    \
@@ -1148,6 +1170,12 @@ int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 	writer.buf = new_buf;
 	writer.capacity = max_len;
 	writer.offset = &offset;
+	process_ctx.msg = msg;
+	process_ctx.send_info = send_info;
+	process_ctx.recv = &recv_endpoint;
+	process_ctx.send = &send_endpoint;
+	process_ctx.writer = &writer;
+	process_ctx.literal_len = NULL;
 
 	for(t = lumps; t; t = t->next) {
 		if(t->flags & LUMPFLAG_APPLIED) {
@@ -1166,31 +1194,10 @@ int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 						&& (!lump_check_opt(t, msg, send_info)))
 					continue;
 				/* just add it here! */
-				/* process before  */
-				for(r = t->before; r; r = r->before) {
-					switch(r->op) {
-						case LUMP_ADD:
-							/*just add it here*/
-							LUMP_WRITER_APPEND(r->u.value, r->len);
-							break;
-						case LUMP_ADD_SUBST:
-							if(lump_emit_substitution(&recv_endpoint,
-									   &send_endpoint, r, &writer)
-									< 0)
-								return -1;
-							break;
-						case LUMP_ADD_OPT:
-							/* skip if this is an OPT lump and the condition is
-					 		* not satisfied */
-							if(!lump_check_opt(r, msg, send_info))
-								goto skip_before;
-							break;
-						default:
-							/* only ADD allowed for before/after */
-							LM_CRIT("invalid op for data lump (%x)\n", r->op);
-					}
-				}
-			skip_before:
+				if(lump_process_chain(
+						   t->before, LUMP_CHAIN_BEFORE, &process_ctx)
+						< 0)
+					return -1;
 				/* copy "main" part */
 				switch(t->op) {
 					case LUMP_ADD:
@@ -1209,31 +1216,9 @@ int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 						/* should not ever get here */
 						LM_CRIT("unhandled data lump op %d\n", t->op);
 				}
-				/* process after */
-				for(r = t->after; r; r = r->after) {
-					switch(r->op) {
-						case LUMP_ADD:
-							/*just add it here*/
-							LUMP_WRITER_APPEND(r->u.value, r->len);
-							break;
-						case LUMP_ADD_SUBST:
-							if(lump_emit_substitution(&recv_endpoint,
-									   &send_endpoint, r, &writer)
-									< 0)
-								return -1;
-							break;
-						case LUMP_ADD_OPT:
-							/* skip if this is an OPT lump and the condition is
-					 		* not satisfied */
-							if(!lump_check_opt(r, msg, send_info))
-								goto skip_after;
-							break;
-						default:
-							/* only ADD allowed for before/after */
-							LM_CRIT("invalid op for data lump (%x)\n", r->op);
-					}
-				}
-			skip_after:
+				if(lump_process_chain(t->after, LUMP_CHAIN_AFTER, &process_ctx)
+						< 0)
+					return -1;
 				break;
 			case LUMP_NOP:
 			case LUMP_DEL:
@@ -1260,31 +1245,10 @@ int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 					LUMP_WRITER_APPEND("- ", 2);
 				}
 
-				/* process before  */
-				for(r = t->before; r; r = r->before) {
-					switch(r->op) {
-						case LUMP_ADD:
-							/*just add it here*/
-							LUMP_WRITER_APPEND(r->u.value, r->len);
-							break;
-						case LUMP_ADD_SUBST:
-							if(lump_emit_substitution(&recv_endpoint,
-									   &send_endpoint, r, &writer)
-									< 0)
-								return -1;
-							break;
-						case LUMP_ADD_OPT:
-							/* skip if this is an OPT lump and the condition is
-					 		* not satisfied */
-							if(!lump_check_opt(r, msg, send_info))
-								goto skip_nop_before;
-							break;
-						default:
-							/* only ADD allowed for before/after */
-							LM_CRIT("invalid op for data lump (%x)\n", r->op);
-					}
-				}
-			skip_nop_before:
+				if(lump_process_chain(
+						   t->before, LUMP_CHAIN_BEFORE, &process_ctx)
+						< 0)
+					return -1;
 				/* process main (del only) */
 				if(t->op == LUMP_DEL && (flag & FLAG_MSG_ALL)) {
 					/* skip len bytes from orig msg */
@@ -1299,31 +1263,9 @@ int process_lumps(struct sip_msg *msg, struct lump *lumps, char *new_buf,
 					s_offset += t->len;
 				}
 
-				/* process after */
-				for(r = t->after; r; r = r->after) {
-					switch(r->op) {
-						case LUMP_ADD:
-							/*just add it here*/
-							LUMP_WRITER_APPEND(r->u.value, r->len);
-							break;
-						case LUMP_ADD_SUBST:
-							if(lump_emit_substitution(&recv_endpoint,
-									   &send_endpoint, r, &writer)
-									< 0)
-								return -1;
-							break;
-						case LUMP_ADD_OPT:
-							/* skip if this is an OPT lump and the condition is
-					 		* not satisfied */
-							if(!lump_check_opt(r, msg, send_info))
-								goto skip_nop_after;
-							break;
-						default:
-							/* only ADD allowed for before/after */
-							LM_CRIT("invalid op for data lump (%x)\n", r->op);
-					}
-				}
-			skip_nop_after:
+				if(lump_process_chain(t->after, LUMP_CHAIN_AFTER, &process_ctx)
+						< 0)
+					return -1;
 				break;
 			default:
 				LM_CRIT("unknown op (%x)\n", t->op);
