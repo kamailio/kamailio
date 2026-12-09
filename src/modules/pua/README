@@ -29,13 +29,14 @@ Anca-Maria Vamanu
               3.4. min_expires (int)
               3.5. default_expires (int)
               3.6. update_period (int)
-              3.7. outbound_proxy (str)
-              3.8. dlginfo_increase_version (int)
-              3.9. reginfo_increase_version (int)
-              3.10. db_mode (int)
-              3.11. db_table_lock_write (integer)
-              3.12. check_remote_contact (int)
-              3.13. fetch_rows (integer)
+              3.7. unsubscribe_timeout (int)
+              3.8. outbound_proxy (str)
+              3.9. dlginfo_increase_version (int)
+              3.10. reginfo_increase_version (int)
+              3.11. db_mode (int)
+              3.12. db_table_lock_write (integer)
+              3.13. check_remote_contact (int)
+              3.14. fetch_rows (integer)
 
         4. Functions
 
@@ -64,14 +65,15 @@ Anca-Maria Vamanu
    1.4. Set min_expires parameter
    1.5. Set default_expires parameter
    1.6. Set update_period parameter
-   1.7. Set outbound_proxy parameter
-   1.8. Set dlginfo_increase_version parameter
-   1.9. Set reginfo_increase_version parameter
-   1.10. Set db_mode parameter
-   1.11. Set db_table_lock_write parameter
-   1.12. Set check_remote_contact parameter
-   1.13. Set fetch_rows parameter
-   1.14. pua_update_contact usage
+   1.7. Set unsubscribe_timeout parameter
+   1.8. Set outbound_proxy parameter
+   1.9. Set dlginfo_increase_version parameter
+   1.10. Set reginfo_increase_version parameter
+   1.11. Set db_mode parameter
+   1.12. Set db_table_lock_write parameter
+   1.13. Set check_remote_contact parameter
+   1.14. Set fetch_rows parameter
+   1.15. pua_update_contact usage
    2.1. pua_api structure
    2.2. pua_is_dialog usage example
    2.3. register_puacb usage example
@@ -95,13 +97,14 @@ Chapter 1. Admin Guide
         3.4. min_expires (int)
         3.5. default_expires (int)
         3.6. update_period (int)
-        3.7. outbound_proxy (str)
-        3.8. dlginfo_increase_version (int)
-        3.9. reginfo_increase_version (int)
-        3.10. db_mode (int)
-        3.11. db_table_lock_write (integer)
-        3.12. check_remote_contact (int)
-        3.13. fetch_rows (integer)
+        3.7. unsubscribe_timeout (int)
+        3.8. outbound_proxy (str)
+        3.9. dlginfo_increase_version (int)
+        3.10. reginfo_increase_version (int)
+        3.11. db_mode (int)
+        3.12. db_table_lock_write (integer)
+        3.13. check_remote_contact (int)
+        3.14. fetch_rows (integer)
 
    4. Functions
 
@@ -139,6 +142,32 @@ Chapter 1. Admin Guide
    is stored purely in a database, allowing both scalability and
    resilience.
 
+   Repeated cancellation requests for the same subscription dialog are
+   coalesced while an unsubscribe transaction is pending in this instance.
+   Cancellation intent is stored before dispatch and suppresses timer
+   refreshes and recovery from late responses. After transaction
+   completion, the dialog remains available for final NOTIFY processing
+   for unsubscribe_timeout seconds. This applies to both storage modes.
+   Reservations are local to this instance; they do not coordinate
+   separate servers sharing a database.
+
+   Both storage modes recognize an initial NOTIFY while the SUBSCRIBE
+   response is still pending. Once a remote tag is stored, NOTIFY matching
+   requires that complete tag. Indefinite subscription interest is
+   preserved across refreshes; each individual SUBSCRIBE still carries a
+   finite Expires value.
+
+   If a registration-event subscription refresh receives a 481 response, a
+   still-wanted subscription is recreated for its original presentity URI.
+   Its next hop is the per-subscription outbound proxy when available,
+   otherwise the first loose Route from the original preloaded headers,
+   then the module outbound proxy. With none of these, normal URI routing
+   applies. The original preloaded headers are stored in both modes; a
+   per-subscription proxy is only kept in memory and is not restored from
+   the database. The notifier Contact and Record-Route from the lost
+   dialog are not used to identify or route the new request. Cancelled or
+   expired subscriptions are not recreated.
+
 2. Dependencies
 
    2.1. Kamailio Modules
@@ -164,13 +193,14 @@ Chapter 1. Admin Guide
    3.4. min_expires (int)
    3.5. default_expires (int)
    3.6. update_period (int)
-   3.7. outbound_proxy (str)
-   3.8. dlginfo_increase_version (int)
-   3.9. reginfo_increase_version (int)
-   3.10. db_mode (int)
-   3.11. db_table_lock_write (integer)
-   3.12. check_remote_contact (int)
-   3.13. fetch_rows (integer)
+   3.7. unsubscribe_timeout (int)
+   3.8. outbound_proxy (str)
+   3.9. dlginfo_increase_version (int)
+   3.10. reginfo_increase_version (int)
+   3.11. db_mode (int)
+   3.12. db_table_lock_write (integer)
+   3.13. check_remote_contact (int)
+   3.14. fetch_rows (integer)
 
 3.1. hash_size (int)
 
@@ -244,19 +274,38 @@ modparam("pua", "default_expires", 3600)
 modparam("pua", "update_period", 100)
 ...
 
-3.7. outbound_proxy (str)
+3.7. unsubscribe_timeout (int)
+
+   How long, in seconds, to retain a cancelled subscription dialog after
+   its unsubscribe transaction completes, allowing a final NOTIFY to
+   arrive after the response. The dialog is not refreshed during this
+   wait. Cleanup runs on the normal update timer, so removal can occur
+   later. A positive value is required; choose at least 64 times the SIP
+   T1 interval used by the notifier (RFC 6665, Sections 4.1.2.3 and
+   4.4.1). The default is 64 seconds. Set update_period to a positive
+   value to enable automatic cleanup.
+
+   Example 1.7. Set unsubscribe_timeout parameter
+...
+modparam("pua", "unsubscribe_timeout", 64)
+...
+
+3.8. outbound_proxy (str)
 
    SIP URI of outbound proxy to be used when sending PUBLISH requests if
    no outbound proxy is given in outbound_proxy field of struct publ_info.
+   It also supplies the fallback next hop for initial SUBSCRIBE requests
+   without a per-subscription proxy (or, for reginfo, a preloaded loose
+   Route).
 
    By default, no outbound proxy has been defined.
 
-   Example 1.7. Set outbound_proxy parameter
+   Example 1.8. Set outbound_proxy parameter
 ...
 modparam("pua", "outbound_proxy", "sip:outbound.example.com")
 ...
 
-3.8. dlginfo_increase_version (int)
+3.9. dlginfo_increase_version (int)
 
    When sending PUBLISH messages for Event: dialog, the body contains an
    XML document according to RFC 4235. This XML document contains a
@@ -269,12 +318,12 @@ modparam("pua", "outbound_proxy", "sip:outbound.example.com")
 
    Default value is “0”.
 
-   Example 1.8. Set dlginfo_increase_version parameter
+   Example 1.9. Set dlginfo_increase_version parameter
 ...
 modparam("pua", "dlginfo_increase_version", 1)
 ...
 
-3.9. reginfo_increase_version (int)
+3.10. reginfo_increase_version (int)
 
    When sending PUBLISH messages for Event: reg, the body contains an XML
    document according to RFC 4235(?). This XML document contains a version
@@ -287,12 +336,12 @@ modparam("pua", "dlginfo_increase_version", 1)
 
    Default value is “0”.
 
-   Example 1.9. Set reginfo_increase_version parameter
+   Example 1.10. Set reginfo_increase_version parameter
 ...
 modparam("pua", "reginfo_increase_version", 1)
 ...
 
-3.10. db_mode (int)
+3.11. db_mode (int)
 
    The module supports 2 modes of operation, high speed memory based
    storage (mode 0), and database only (mode 2) where all data is stored
@@ -301,12 +350,12 @@ modparam("pua", "reginfo_increase_version", 1)
 
    Default value is “0”.
 
-   Example 1.10. Set db_mode parameter
+   Example 1.11. Set db_mode parameter
 ...
 modparam("pua", "db_mode", 0)
 ...
 
-3.11. db_table_lock_write (integer)
+3.12. db_table_lock_write (integer)
 
    Enable (=1) or disable (=0) the Locks for table during a transaction.
    Locking only the "current" table causes problems with a MySQL-Databases
@@ -314,12 +363,12 @@ modparam("pua", "db_mode", 0)
 
    Default value is 1 (Write Lock for the Tables).
 
-   Example 1.11. Set db_table_lock_write parameter
+   Example 1.12. Set db_table_lock_write parameter
 ...
 modparam("pua", "db_table_lock_write", 0)
 ...
 
-3.12. check_remote_contact (int)
+3.13. check_remote_contact (int)
 
    When sending a SUBSCRIBE check that the remote contact matches the one
    in the stored dialog or not. If the remote contact is checked and does
@@ -331,18 +380,18 @@ modparam("pua", "db_table_lock_write", 0)
 
    Default value is “1”.
 
-   Example 1.12. Set check_remote_contact parameter
+   Example 1.13. Set check_remote_contact parameter
 ...
 modparam("pua", "check_remote_contact", 0)
 ...
 
-3.13. fetch_rows (integer)
+3.14. fetch_rows (integer)
 
    Number of rows to be loaded in one step from database.
 
    Default value is 500.
 
-   Example 1.13. Set fetch_rows parameter
+   Example 1.14. Set fetch_rows parameter
 ...
 modparam("pua", "fetch_rows", 1000)
 ...
@@ -366,7 +415,7 @@ modparam("pua", "fetch_rows", 1000)
      * 1 - if success.
      * -1 - if error.
 
-   Example 1.14. pua_update_contact usage
+   Example 1.15. pua_update_contact usage
 ...
 if(method=="NOTIFY")
     pua_update_contact();
