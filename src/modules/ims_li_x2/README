@@ -1,0 +1,448 @@
+IMS LI X2 Module
+
+   Copyright © 2026 Lyubomir Yatanski
+     __________________________________________________________________
+
+   Table of Contents
+
+   1. Admin Guide
+
+        1. Overview
+        2. Dependencies
+
+              2.1. Kamailio Modules
+              2.2. External Libraries or Applications
+
+        3. Parameters
+
+              3.1. nfid (str)
+              3.2. ipid (str)
+              3.3. keepalive_interval (int)
+              3.4. keepalive_timeout (int)
+              3.5. connect_timeout (int)
+              3.6. reconnect_interval (int)
+              3.7. idle_timeout (int)
+              3.8. queue_size (int)
+              3.9. dest_queue_size (int)
+              3.10. max_destinations (int)
+              3.11. seq_lifetime (int)
+              3.12. tls_certificate (str)
+              3.13. tls_private_key (str)
+              3.14. tls_ca_list (str)
+              3.15. tls_verify_address (int)
+
+        4. Functions
+
+              4.1. x2_ims_message(dests, xid, correlation, pdir, sdir,
+                      matched)
+
+        5. RPC Commands
+
+              5.1. ims_li_x2.list
+              5.2. ims_li_x2.stats
+
+        6. Pseudo-Variables
+
+              6.1. $x2corr
+
+   List of Examples
+
+   1.1. Set nfid parameter
+   1.2. Set ipid parameter
+   1.3. Set keepalive_interval parameter
+   1.4. Set keepalive_timeout parameter
+   1.5. Set connect_timeout parameter
+   1.6. Set reconnect_interval parameter
+   1.7. Set idle_timeout parameter
+   1.8. Set queue_size parameter
+   1.9. Set dest_queue_size parameter
+   1.10. Set max_destinations parameter
+   1.11. Set seq_lifetime parameter
+   1.12. Set tls_certificate parameter
+   1.13. Set tls_private_key parameter
+   1.14. Set tls_ca_list parameter
+   1.15. Set tls_verify_address parameter
+   1.16. x2_ims_message usage
+   1.17. ims_li_x2.list usage
+   1.18. ims_li_x2.stats usage
+
+Chapter 1. Admin Guide
+
+   Table of Contents
+
+   1. Overview
+   2. Dependencies
+
+        2.1. Kamailio Modules
+        2.2. External Libraries or Applications
+
+   3. Parameters
+
+        3.1. nfid (str)
+        3.2. ipid (str)
+        3.3. keepalive_interval (int)
+        3.4. keepalive_timeout (int)
+        3.5. connect_timeout (int)
+        3.6. reconnect_interval (int)
+        3.7. idle_timeout (int)
+        3.8. queue_size (int)
+        3.9. dest_queue_size (int)
+        3.10. max_destinations (int)
+        3.11. seq_lifetime (int)
+        3.12. tls_certificate (str)
+        3.13. tls_private_key (str)
+        3.14. tls_ca_list (str)
+        3.15. tls_verify_address (int)
+
+   4. Functions
+
+        4.1. x2_ims_message(dests, xid, correlation, pdir, sdir, matched)
+
+   5. RPC Commands
+
+        5.1. ims_li_x2.list
+        5.2. ims_li_x2.stats
+
+   6. Pseudo-Variables
+
+        6.1. $x2corr
+
+1. Overview
+
+   This module is the LI_X2 interface of an IRI-POI in a SIP node: it
+   reports SIP messages as IMSMessage xIRI records (3GPP TS 33.128
+   7.12.4.2.1) to the MDF2, in X2 PDUs (ETSI TS 103 221-2).
+
+   The configuration decides which messages are intercepted, for which
+   Tasks (XIDs) and to which Destinations, from what LI_X1 provisioned.
+   The module encodes the xIRI, a BER XIRIPayload of the TS33128Payloads
+   ASN.1 (r19 version 8), with the Timestamp, Sequence Number, NFID, IPID,
+   address, port and Matched Target Identifier attributes, and delivers
+   it.
+
+   Delivery is done by a process of its own: a worker hands it the PDU and
+   goes on. It keeps a connection to each Destination, over TLS, sends the
+   Keepalives of ETSI TS 103 221-2 6.2.4 and answers those of the MDF, and
+   queues the PDUs of a Destination that is down until it is back, up to
+   dest_queue_size. A Destination may also be plain TCP, or UDP with a
+   datagram per PDU and no Keepalives.
+
+   TLS is the transport profile of ETSI TS 103 221-2 clause 6, which 3GPP
+   TS 33.128 5.3.2 requires LI_X2 to support and use by default: TLS 1.2
+   or 1.3, with mutual X.509 authentication (TS 33.128 table O.2-2). The
+   module presents tls_certificate, issued by the LI CA (TS 33.127 8.3.2),
+   and accepts an MDF whose certificate chains to tls_ca_list and, by
+   default, names the Destination's address. Plain TCP and UDP carry the
+   xIRI in clear text: for a lab, or a link the operator protects
+   otherwise.
+
+2. Dependencies
+
+   2.1. Kamailio Modules
+   2.2. External Libraries or Applications
+
+2.1. Kamailio Modules
+
+   The following modules must be loaded before this module:
+     * none.
+
+2.2. External Libraries or Applications
+
+   The following libraries or applications must be installed before
+   running Kamailio with this module loaded:
+     * libssl and libcrypto (OpenSSL 1.1.1 or later).
+
+3. Parameters
+
+   3.1. nfid (str)
+   3.2. ipid (str)
+   3.3. keepalive_interval (int)
+   3.4. keepalive_timeout (int)
+   3.5. connect_timeout (int)
+   3.6. reconnect_interval (int)
+   3.7. idle_timeout (int)
+   3.8. queue_size (int)
+   3.9. dest_queue_size (int)
+   3.10. max_destinations (int)
+   3.11. seq_lifetime (int)
+   3.12. tls_certificate (str)
+   3.13. tls_private_key (str)
+   3.14. tls_ca_list (str)
+   3.15. tls_verify_address (int)
+
+3.1. nfid (str)
+
+   Network Function ID (NFID) conditional attribute of every X2 PDU, which
+   3GPP TS 33.128 5.3.1 has identify the NF: its FQDN, for example.
+   Mandatory: the module does not start without it.
+
+   There is no default value.
+
+   Example 1.1. Set nfid parameter
+...
+modparam("ims_li_x2", "nfid", "scscf.ims.example.org")
+...
+
+3.2. ipid (str)
+
+   Interception Point ID (IPID) conditional attribute of every X2 PDU: the
+   POI within the NF. Mandatory: the module does not start without it.
+
+   There is no default value.
+
+   Example 1.2. Set ipid parameter
+...
+modparam("ims_li_x2", "ipid", "scscf-1")
+...
+
+3.3. keepalive_interval (int)
+
+   Seconds between the Keepalives sent on a TCP connection to a
+   Destination, TIME_P1 of ETSI TS 103 221-2 6.2.4. 0 sends none.
+
+   Default value is 60.
+
+   Example 1.3. Set keepalive_interval parameter
+...
+modparam("ims_li_x2", "keepalive_interval", 30)
+...
+
+3.4. keepalive_timeout (int)
+
+   Seconds a Keepalive may go unacknowledged before the connection is
+   closed and opened again, TIME_P2 of ETSI TS 103 221-2 6.2.4. Longer
+   than keepalive_interval. Also, Keepalives on or off, the seconds a TCP
+   connection may take nothing of the PDUs queued for it before it is
+   closed and opened again.
+
+   Default value is 180.
+
+   Example 1.4. Set keepalive_timeout parameter
+...
+modparam("ims_li_x2", "keepalive_timeout", 90)
+...
+
+3.5. connect_timeout (int)
+
+   Seconds a TCP connection to a Destination may take to open, with its
+   TLS handshake.
+
+   Default value is 5.
+
+   Example 1.5. Set connect_timeout parameter
+...
+modparam("ims_li_x2", "connect_timeout", 2)
+...
+
+3.6. reconnect_interval (int)
+
+   Seconds between attempts to connect to a Destination that has PDUs
+   queued.
+
+   Default value is 5.
+
+   Example 1.6. Set reconnect_interval parameter
+...
+modparam("ims_li_x2", "reconnect_interval", 1)
+...
+
+3.7. idle_timeout (int)
+
+   Seconds after the last xIRI for a Destination after which its
+   connection is closed and its entry freed. 0 keeps it for good.
+
+   Default value is 600.
+
+   Example 1.7. Set idle_timeout parameter
+...
+modparam("ims_li_x2", "idle_timeout", 3600)
+...
+
+3.8. queue_size (int)
+
+   Octets of PDUs not sent yet, all Destinations together, above which an
+   xIRI is dropped instead of queued.
+
+   Default value is 16777216.
+
+   Example 1.8. Set queue_size parameter
+...
+modparam("ims_li_x2", "queue_size", 67108864)
+...
+
+3.9. dest_queue_size (int)
+
+   Octets of PDUs a Destination may have queued, while it is down or slow,
+   above which its PDUs are dropped.
+
+   Default value is 4194304.
+
+   Example 1.9. Set dest_queue_size parameter
+...
+modparam("ims_li_x2", "dest_queue_size", 16777216)
+...
+
+3.10. max_destinations (int)
+
+   Destinations delivered to at once.
+
+   Default value is 32.
+
+   Example 1.10. Set max_destinations parameter
+...
+modparam("ims_li_x2", "max_destinations", 8)
+...
+
+3.11. seq_lifetime (int)
+
+   Seconds a Sequence Number context (an XID and a Correlation ID) is kept
+   after its last PDU. One unused for longer starts again at 0, repeating
+   Sequence Numbers already sent: it is to be longer than the longest a
+   dialog goes without a SIP message.
+
+   Default value is 86400.
+
+   Example 1.11. Set seq_lifetime parameter
+...
+modparam("ims_li_x2", "seq_lifetime", 172800)
+...
+
+3.12. tls_certificate (str)
+
+   The PEM file with the certificate the module authenticates with to the
+   MDFs, followed by its chain up to the LI CA. With tls_private_key and
+   tls_ca_list, all three or none. TLS Destinations need it.
+
+   Default value is empty.
+
+   Example 1.12. Set tls_certificate parameter
+...
+modparam("ims_li_x2", "tls_certificate", "/etc/kamailio/li/x2.crt")
+...
+
+3.13. tls_private_key (str)
+
+   The PEM file with the private key of tls_certificate.
+
+   Default value is empty.
+
+   Example 1.13. Set tls_private_key parameter
+...
+modparam("ims_li_x2", "tls_private_key", "/etc/kamailio/li/x2.key")
+...
+
+3.14. tls_ca_list (str)
+
+   The PEM file with the CA certificates an MDF's certificate is to chain
+   to: the LI CA. A public CA here would let any holder of one of its
+   certificates receive the xIRIs.
+
+   Default value is empty.
+
+   Example 1.14. Set tls_ca_list parameter
+...
+modparam("ims_li_x2", "tls_ca_list", "/etc/kamailio/li/li-ca.crt")
+...
+
+3.15. tls_verify_address (int)
+
+   When 1, an MDF's certificate is to carry the Destination's IP address
+   in its subjectAltName. 0 accepts any certificate that chains to
+   tls_ca_list.
+
+   Default value is 1.
+
+   Example 1.15. Set tls_verify_address parameter
+...
+modparam("ims_li_x2", "tls_verify_address", 0)
+...
+
+4. Functions
+
+   4.1. x2_ims_message(dests, xid, correlation, pdir, sdir, matched)
+
+4.1.  x2_ims_message(dests, xid, correlation, pdir, sdir, matched)
+
+   Reports the SIP message at hand as an IMSMessage xIRI. In onsend_route
+   it is the message as it is sent, between the local socket and the next
+   hop; elsewhere the message as it was received.
+
+   Called from a request route with tm loaded, it also reports the replies
+   Kamailio itself makes for the request through tm - a local reply,
+   provisional (e.g. the 100 Trying) or final, or the 408 of a timeout -
+   with Payload Direction 5 (not applicable), which 3GPP TS 33.128
+   7.12.4.2.1 has for SIP messages the network generates. No route sees
+   those. Replies relayed from the next hop are left to the config, which
+   reports them as they come in. Stateless replies (sl module) do not go
+   through tm and are not reported.
+
+   On a socket bound to the wildcard address (0.0.0.0 or [::]) the local
+   end of the message is the address the kernel takes towards the peer.
+
+   The parameters, all strings that may hold variables:
+     * dests - the Destinations, up to 8, separated by spaces or commas,
+       each [tls:|tcp:|udp:]address:port, an IPv6 address in brackets. TLS
+       when no protocol is given.
+     * xid - the XID of the Task, or its ProductID when it has one, as a
+       UUID.
+     * correlation - the Correlation ID, decimal. Empty for one made from
+       the Call-ID, the same for every message of a dialog at every node
+       that reports it.
+     * pdir - the Payload Direction of ETSI TS 103 221-2 5.2.6: 1 unknown,
+       2 to the target, 3 from the target, 4 both, 5 not applicable.
+     * sdir - the SessionDirection of the record: 1 fromTarget, 2
+       toTarget, 3 combined, 4 indeterminate.
+     * matched - the Matched Target Identifier, as ETSI TS 103 221-2
+       5.3.18 has it, e.g. <sipUri>sip:alice@example.org</sipUri>.
+       Mandatory: nothing is sent when it is empty.
+
+   Returns 1 when the PDU is queued for delivery, -1 when it is not.
+
+   This function can be used from REQUEST_ROUTE, ONREPLY_ROUTE and
+   ONSEND_ROUTE. The copies of a request sent on its branches are reported
+   from onsend_route: a branch_route or failure_route would only see the
+   request as it came in, already reported from the request route.
+
+   Example 1.16. x2_ims_message usage
+...
+x2_ims_message("tls:192.0.2.10:6000", "2b36a78b-b628-416d-bd22-404e68a0cd36",
+        "", "3", "1", "<sipUri>sip:alice@example.org</sipUri>");
+...
+
+5. RPC Commands
+
+   5.1. ims_li_x2.list
+   5.2. ims_li_x2.stats
+
+5.1.  ims_li_x2.list
+
+   Lists the Destinations: state, PDUs queued, sent and dropped, and
+   connections made.
+
+   Example 1.17. ims_li_x2.list usage
+...
+kamcmd ims_li_x2.list
+...
+
+5.2.  ims_li_x2.stats
+
+   The octets of PDUs not sent yet, and the PDUs dropped before they
+   reached a Destination's queue, each counted once however many of its
+   Destinations missed it.
+
+   Example 1.18. ims_li_x2.stats usage
+...
+kamcmd ims_li_x2.stats
+...
+
+6. Pseudo-Variables
+
+   6.1. $x2corr
+
+6.1. $x2corr
+
+   The Correlation ID x2_ims_message makes from the Call-ID of the message
+   at hand, in decimal: what the config hands to the other POIs of the
+   communication, such as the CC-POI it triggers over LI_T3 (3GPP TS
+   33.128 7.12.5.2.2), so that their PDUs correlate with the xIRIs.
+   Read-only, and null without a Call-ID.
