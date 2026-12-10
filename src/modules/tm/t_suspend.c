@@ -371,6 +371,11 @@ static int t_continue_helper(unsigned int hash_index, unsigned int label,
 
 		if(t->uac[branch].reply) {
 			t->uac[branch].reply->msg_flags &= ~FL_RPL_SUSPENDED;
+			/* relay_reply() may store a new clone in this branch - keep the
+			 * suspended reply and its allocation boundary together so that
+			 * it can be cleaned up independently of that new clone */
+			brpl = t->uac[branch].reply;
+			erpl = (void *)t->uac[branch].end_reply;
 		} else {
 			LM_WARN("no reply in t_continue for branch. not much we can do\n");
 			return 0;
@@ -482,7 +487,7 @@ static int t_continue_helper(unsigned int hash_index, unsigned int label,
 
 		/* update FR/RETR timers on provisional replies */
 
-		msg_status = t->uac[branch].reply->REPLY_STATUS;
+		msg_status = brpl->REPLY_STATUS;
 		last_uac_status = t->uac[branch].last_received;
 
 		if(is_invite(t) && msg_status < 200
@@ -504,10 +509,11 @@ done:
 	t->flags &= ~T_ASYNC_CONTINUE;
 	if(t->async_backup.backup_route == TM_ONREPLY_ROUTE) {
 		/* response handling */
-		/* backup branch reply to free it later and reset it here under lock */
-		brpl = t->uac[branch].reply;
-		erpl = (void *)t->uac[branch].end_reply;
-		t->uac[branch].reply = 0;
+		/* a replacement clone belongs to the transaction - only detach
+		 * the suspended reply, which is freed below */
+		if(t->uac[branch].reply == brpl) {
+			t->uac[branch].reply = 0;
+		}
 		t->uac[branch].end_reply = 0;
 	}
 	UNLOCK_ASYNC_CONTINUE(t);
