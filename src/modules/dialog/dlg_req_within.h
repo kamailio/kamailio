@@ -53,6 +53,7 @@ dlg_t *build_dlg_t(struct dlg_cell *cell, int dir);
 int free_tm_dlg(dlg_t *td);
 int dlg_bye(struct dlg_cell *dlg, str *hdrs, int side);
 int dlg_bye_all(struct dlg_cell *dlg, str *hdrs);
+int dlg_bye_all_ex(struct dlg_cell *dlg, str *hdrs, int *nbye);
 int dlg_send_ka(dlg_cell_t *dlg, int dir);
 int dlg_request_within(struct sip_msg *msg, struct dlg_cell *dlg, int side,
 		str *method, str *hdrs, str *content_type, str *content);
