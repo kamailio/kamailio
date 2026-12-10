@@ -382,8 +382,8 @@ modparam("log_http", "format", "ndjson")
      * type - type of the field, see below.
 
    Types allowed in default_map:
-     * timestamp - current time in RFC3339 format with millisecond
-       precision (UTC), e.g. 2026-10-06T08:09:41.123Z.
+     * timestamp - current time in RFC3339 format with nanosecond
+       precision (UTC), e.g. 2026-10-06T08:09:41.123456789Z.
      * route_name - name of the route block from which http_log() is
        called.
      * $... - a pseudo-variable, its value is taken at the time of the
