@@ -402,7 +402,7 @@ event_route[nghttp2:request] {
 
    5.1. $n5(key)
 
-5.1.  $n5(key)
+5.1. $n5(key)
 
    The outcome of the last N5_create or N5_notification executed by this
    process. A key without a value gives $null.
