@@ -1644,6 +1644,7 @@ void dlg_ontimeout(struct dlg_tl *tl)
 	sip_msg_t *fmsg;
 	void *timeout_cb = 0;
 	int ret;
+	int nbye;
 	sr_kemi_eng_t *keng = NULL;
 	str evname;
 
@@ -1720,11 +1721,20 @@ void dlg_ontimeout(struct dlg_tl *tl)
 			/* set the dialog context so that it's available in
 			 * tm:local-request event route */
 			dlg_set_ctx_iuid(dlg);
-			if(dlg_bye_all(dlg, NULL) < 0)
-				dlg_unref(dlg, 1);
+			dlg_bye_all_ex(dlg, NULL, &nbye);
 			dlg_reset_ctx_iuid();
 
-			dlg_unref(dlg, 1);
+			if(nbye == 0) {
+				/* no BYE was sent, so no BYE reply ends the dialog: end it
+				 * here and drop the reference that the reply would drop */
+				next_state_dlg(
+						dlg, DLG_EVENT_REQBYE, &old_state, &new_state, &unref);
+				if(old_state == DLG_STATE_CONFIRMED_NA
+						|| old_state == DLG_STATE_CONFIRMED)
+					if_update_stat(dlg_enable_stats, active_dlgs, -1);
+			}
+			/* reference of the timer, the first BYE reply does the rest */
+			dlg_unref(dlg, unref + 1);
 			if_update_stat(dlg_enable_stats, expired_dlgs, 1);
 			return;
 		}

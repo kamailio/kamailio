@@ -880,10 +880,22 @@ int dlg_bye(struct dlg_cell *dlg, str *hdrs, int side)
 	return ret;
 }
 
-int dlg_bye_all(struct dlg_cell *dlg, str *hdrs)
+/*!
+ * \brief Send BYE to both sides of the dialog
+ * \param dlg dialog
+ * \param hdrs extra headers
+ * \param nbye if not NULL, set to the number of sides the BYE was sent to
+ * \return 0 if the BYE was sent to both sides, non-zero otherwise
+ */
+int dlg_bye_all_ex(struct dlg_cell *dlg, str *hdrs, int *nbye)
 {
 	str all_hdrs = {0, 0};
 	int ret;
+	int rc;
+	int n = 0;
+
+	if(nbye != NULL)
+		*nbye = 0;
 
 	/* run dialog terminated callbacks */
 	run_dlg_callbacks(DLGCB_TERMINATED, dlg, NULL, NULL, DLG_DIR_NONE, 0);
@@ -894,11 +906,24 @@ int dlg_bye_all(struct dlg_cell *dlg, str *hdrs)
 	}
 
 	ret = send_bye(dlg, DLG_CALLER_LEG, &all_hdrs, 0);
-	ret |= send_bye(dlg, DLG_CALLEE_LEG, &all_hdrs, 1);
+	if(ret == 0)
+		n++;
+	rc = send_bye(dlg, DLG_CALLEE_LEG, &all_hdrs, 1);
+	if(rc == 0)
+		n++;
+	ret |= rc;
 
 	pkg_free(all_hdrs.s);
+
+	if(nbye != NULL)
+		*nbye = n;
 
 	dlg_run_event_route(dlg, NULL, dlg->state, DLG_STATE_DELETED);
 
 	return ret;
+}
+
+int dlg_bye_all(struct dlg_cell *dlg, str *hdrs)
+{
+	return dlg_bye_all_ex(dlg, hdrs, NULL);
 }
