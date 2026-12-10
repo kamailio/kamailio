@@ -795,7 +795,7 @@ int isup_update_destination(struct sdp_mangler *mangle, char *dest, int hops,
 
 	// modify the mandatory fixed header
 	res2 = encode_called_party(
-			dest, buf + offset + 1, nai, tmp_buf + 2, 255 - 1);
+			dest, buf + offset + 1, nai, tmp_buf + 2, 255 - 2);
 	if(res2 < 0) {
 		return -1;
 	}
