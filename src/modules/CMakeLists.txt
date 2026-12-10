@@ -3,7 +3,7 @@ set(MODULES_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 
 # Initialize a global property to track added modules
 set_property(GLOBAL PROPERTY ADDED_MODULES_LIST "")
-set_property(GLOBAL PROPERTY ALL_MODULE_DOC_TARGETS "")
+set_property(GLOBAL PROPERTY ALL_MODULE_DOC_README_TARGETS "")
 set_property(GLOBAL PROPERTY ALL_MODULE_DOC_HTML_TARGETS "")
 set_property(GLOBAL PROPERTY EXCLUDED_MODULES_LIST "")
 
@@ -135,16 +135,9 @@ function(register_module_docs module_name group_name)
   # but the text doc command redirects its output into it so create it either way.
   file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${module_name}")
   docs_add_module("${group_name}" "${module_name}")
-  set_property(GLOBAL APPEND PROPERTY ALL_MODULE_DOC_TARGETS "${module_name}_doc")
+  set_property(GLOBAL APPEND PROPERTY ALL_MODULE_DOC_README_TARGETS "${module_name}_readme")
   set_property(GLOBAL APPEND PROPERTY ALL_MODULE_DOC_HTML_TARGETS "${module_name}_doc_html")
 endfunction()
-
-# Define targets before adding the groups and modules, so that we can add
-# dependencies to them.
-add_custom_target(
-  kamailio_docs_readme
-  COMMENT "Generating modules readme. Note: This will overwrite REAMDEs found in source tree"
-)
 
 add_custom_target(kamailio_docs_man COMMENT "Generating man pages")
 
@@ -201,7 +194,7 @@ foreach(module_name IN LISTS SELECTED_MODULES)
   docs_install_module("${module_name}" "${group_name}")
 endforeach()
 
-# Make docs generation available for all modules even not selected ones but not excluded for the kamailio_docs_all target.
+# Make docs generation available for all modules even not selected ones but not excluded for the all_modules_docs target.
 foreach(module_name IN LISTS MODULE_GROUP_ALL)
   if("${module_name}" IN_LIST SELECTED_MODULES OR "${module_name}" IN_LIST EXCLUDED_MODULES_LIST)
     continue()
@@ -209,12 +202,16 @@ foreach(module_name IN LISTS MODULE_GROUP_ALL)
   register_module_docs("${module_name}" "ALL")
 endforeach()
 
-get_property(ALL_MODULE_DOC_TARGETS GLOBAL PROPERTY ALL_MODULE_DOC_TARGETS)
+get_property(ALL_MODULE_DOC_README_TARGETS GLOBAL PROPERTY ALL_MODULE_DOC_README_TARGETS)
 get_property(ALL_MODULE_DOC_HTML_TARGETS GLOBAL PROPERTY ALL_MODULE_DOC_HTML_TARGETS)
-set(SELECTED_DOC_TARGETS "")
+set(SELECTED_DOC_README_TARGETS "")
+set(SELECTED_DOC_HTML_TARGETS "")
 foreach(module_name IN LISTS SELECTED_MODULES)
-  if("${module_name}_doc" IN_LIST ALL_MODULE_DOC_TARGETS)
-    list(APPEND SELECTED_DOC_TARGETS "${module_name}_doc")
+  if("${module_name}_readme" IN_LIST ALL_MODULE_DOC_README_TARGETS)
+    list(APPEND SELECTED_DOC_README_TARGETS "${module_name}_readme")
+  endif()
+  if("${module_name}_doc_html" IN_LIST ALL_MODULE_DOC_HTML_TARGETS)
+    list(APPEND SELECTED_DOC_HTML_TARGETS "${module_name}_doc_html")
   endif()
 endforeach()
 
@@ -234,22 +231,40 @@ add_custom_target(
 )
 
 add_custom_target(
-  kamailio_docs
+  modules_readme
+  DEPENDS ${SELECTED_DOC_README_TARGETS}
+  COMMENT "Generating modules readme. Note: This will overwrite REAMDEs found in source tree"
+)
+
+add_custom_target(
+  modules_html
+  DEPENDS ${SELECTED_DOC_HTML_TARGETS}
+  COMMENT "Generating HTML docs for selected modules"
+)
+
+add_custom_target(
+  modules_docs
   ${docs_in_all_target}
-  DEPENDS ${SELECTED_DOC_TARGETS}
-  COMMENT "Generating Kamailio documentation"
+  DEPENDS modules_readme modules_html
+  COMMENT "Generating text and HTML docs for selected modules"
 )
 
 add_custom_target(
-  kamailio_docs_all
-  DEPENDS ${ALL_MODULE_DOC_TARGETS} kamailio_docs_readme
-  COMMENT "Generating documentation for all modules"
+  all_modules_readme
+  DEPENDS ${ALL_MODULE_DOC_README_TARGETS}
+  COMMENT "Generating text docs for all modules"
 )
 
 add_custom_target(
-  kamailio_docs_html
+  all_modules_html
   DEPENDS ${ALL_MODULE_DOC_HTML_TARGETS}
-  COMMENT "Generating HTML documentation for all modules"
+  COMMENT "Generating HTML docs for all modules"
+)
+
+add_custom_target(
+  all_modules_docs
+  DEPENDS all_modules_readme all_modules_html
+  COMMENT "Generating text and HTML docs for all modules"
 )
 
 # No component kamailio_docs is defined after component based installation
@@ -257,6 +272,6 @@ add_custom_target(
 add_custom_target(
   install_kamailio_docs
   COMMAND ${CMAKE_COMMAND} --install ${CMAKE_BINARY_DIR} --component kamailio_docs
-  DEPENDS kamailio_docs
+  DEPENDS modules_docs
   COMMENT "Installing Kamailio documentation"
 )
