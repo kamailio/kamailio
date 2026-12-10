@@ -358,7 +358,7 @@ static ds_list_t *ds_new_list(void)
 {
 	ds_list_t *ret;
 
-	ret = shm_malloc(sizeof(ds_set_t *));
+	ret = shm_malloc(sizeof(ds_list_t));
 	if(!ret)
 		return NULL;
 
@@ -404,7 +404,7 @@ static void ds_wait_free_list(ds_list_t *list)
  */
 int ds_init_data(void)
 {
-	ds_list = shm_malloc(sizeof(ds_set_t *));
+	ds_list = shm_malloc(sizeof(ds_list_t *));
 	if(!ds_list) {
 		SHM_MEM_ERROR;
 		return -1;
