@@ -1535,10 +1535,19 @@ static enum rps t_should_relay_response(struct cell *Trans, int new_code,
 				for(; i < branch_cnt; i++) {
 					if(Trans->uac[i].reply
 							&& (Trans->uac[i].reply != FAKED_REPLY)
-							&& (Trans->uac[i].reply->msg_flags & FL_SHM_CLONE))
+							&& (Trans->uac[i].reply->msg_flags & FL_SHM_CLONE)
+							/* t_continue_helper() owns the suspended reply and
+						 * frees its pkg additions after relay_reply() */
+							&& !(Trans->flags & T_ASYNC_CONTINUE
+									&& Trans->async_backup.backup_route
+											   == TM_ONREPLY_ROUTE
+									&& i == Trans->async_backup.backup_branch
+									&& Trans->uac[i].reply == reply
+									&& Trans->uac[i].end_reply)) {
 						/* we have to drop the reply
 						 * which is already in shm mem */
 						sip_msg_free(Trans->uac[i].reply);
+					}
 
 					Trans->uac[i].reply = 0;
 				}
@@ -1809,6 +1818,15 @@ void cleanup_uac_timers(struct cell *t)
 
 static int store_reply(struct cell *trans, int branch, struct sip_msg *rpl)
 {
+	/* on reply resume, rpl is the suspended clone - the caller keeps
+	 * it for cleanup, while this function stores a separate branch clone */
+	if((trans->flags & T_ASYNC_CONTINUE)
+			&& trans->async_backup.backup_route == TM_ONREPLY_ROUTE
+			&& branch == trans->async_backup.backup_branch
+			&& trans->uac[branch].reply == rpl
+			&& trans->uac[branch].end_reply) {
+		trans->uac[branch].reply = NULL;
+	}
 #ifdef EXTRA_DEBUG
 	if(trans->uac[branch].reply) {
 		LM_ERR("replacing stored reply; aborting\n");
