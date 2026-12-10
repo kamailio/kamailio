@@ -1413,14 +1413,14 @@ int tps_request_received(sip_msg_t *msg, int dialog)
 			if(tps_storage_update_dialog(
 					   msg, &mtsd, &stsd, TPS_DBU_RPLATTRS | TPS_DBU_BRR)
 					< 0) {
-				goto error;
+				return -1;
 			}
 		}
 		if(metid & _tps_methods_update_time) {
 			if(tps_storage_update_dialog(
 					   msg, &mtsd, &stsd, TPS_DBU_CONTACT | TPS_DBU_TIME)
 					< 0) {
-				goto error;
+				return -1;
 			}
 		}
 
@@ -1434,7 +1434,7 @@ int tps_request_received(sip_msg_t *msg, int dialog)
 						get_cseq(msg)->number.len, get_cseq(msg)->number.s,
 						up_mode);
 				if(tps_storage_update_dialog(msg, &mtsd, &stsd, up_mode) < 0) {
-					goto error;
+					return -1;
 				}
 			} else {
 				LM_DBG("dialog refresh call_id=%.*s method=%.*s cseq=%.*s: "
@@ -1770,7 +1770,7 @@ int tps_response_sent(sip_msg_t *msg)
 
 	tps_reappend_rr(msg, &btsd, &btsd.x_rr);
 	if(tps_storage_update_branch(msg, &mtsd, &btsd, TPS_DBU_CONTACT) < 0) {
-		goto error;
+		goto error1;
 	}
 	if(tps_storage_update_dialog(msg, &mtsd, &stsd, TPS_DBU_CONTACT) < 0) {
 		goto error1;
