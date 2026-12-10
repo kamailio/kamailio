@@ -1046,10 +1046,12 @@ int dlg_set_timeout_by_profile(
 			LM_CRIT("Unable to find dialog %d:%d\n", map_scan->h_entry,
 					map_scan->h_id);
 		} else if(this_dlg->state >= DLG_STATE_EARLY) {
+			/* update_dlg_timeout() does dlg_release() */
 			if(update_dlg_timeout(this_dlg, timeout) < 0) {
 				LM_ERR("Unable to set timeout on %d:%d\n", map_scan->h_entry,
 						map_scan->h_id);
 			}
+		} else {
 			dlg_release(this_dlg);
 		}
 		free(map_scan);
