@@ -296,6 +296,7 @@ set(MOD_LIST_IMS
     ims_qos
     ims_qos_npn
     ims_qos_n5
+    ims_li_x2
     ims_registrar_pcscf
     ims_registrar_scscf
     ims_usrloc_pcscf
