@@ -1,0 +1,504 @@
+<?xml version="1.0" encoding='ISO-8859-1'?>
+<!DOCTYPE book PUBLIC "-//OASIS//DTD DocBook XML V4.4//EN"
+"http://www.oasis-open.org/docbook/xml/4.4/docbookx.dtd" [
+
+<!-- Include general documentation entities -->
+<!ENTITY % docentities SYSTEM "../../../../doc/docbook/entities.xml">
+%docentities;
+
+]>
+<!-- Module User's Guide -->
+
+<chapter>
+
+	<title>&adminguide;</title>
+
+	<section>
+	<title>Overview</title>
+	<para>
+		This module is the LI_X2 interface of an IRI-POI in a SIP node: it
+		reports SIP messages as IMSMessage xIRI records (3GPP TS 33.128
+		7.12.4.2.1) to the MDF2, in X2 PDUs (ETSI TS 103 221-2).
+	</para>
+	<para>
+		The configuration decides which messages are intercepted, for which
+		Tasks (XIDs) and to which Destinations, from what LI_X1 provisioned.
+		The module encodes the xIRI, a BER XIRIPayload of the TS33128Payloads
+		ASN.1 (r19 version 8), with the Timestamp, Sequence Number, NFID,
+		IPID, address, port and Matched Target Identifier attributes, and
+		delivers it.
+	</para>
+	<para>
+		Delivery is done by a process of its own: a worker hands it the PDU and
+		goes on. It keeps a connection to each Destination, over TLS, sends the
+		Keepalives of ETSI TS 103 221-2 6.2.4 and answers those of the MDF,
+		and queues the PDUs of a Destination that is down until it is back, up
+		to <varname>dest_queue_size</varname>. A Destination may also be plain
+		TCP, or UDP with a datagram per PDU and no Keepalives.
+	</para>
+	<para>
+		TLS is the transport profile of ETSI TS 103 221-2 clause 6, which 3GPP
+		TS 33.128 5.3.2 requires LI_X2 to support and use by default: TLS 1.2
+		or 1.3, with mutual X.509 authentication (TS 33.128 table O.2-2). The
+		module presents <varname>tls_certificate</varname>, issued by the LI CA
+		(TS 33.127 8.3.2), and accepts an MDF whose certificate chains to
+		<varname>tls_ca_list</varname> and, by default, names the
+		Destination's address. Plain TCP and UDP carry the xIRI in clear text:
+		for a lab, or a link the operator protects otherwise.
+	</para>
+	</section>
+
+	<section>
+	<title>Dependencies</title>
+	<section>
+		<title>&kamailio; Modules</title>
+		<para>
+		The following modules must be loaded before this module:
+			<itemizedlist>
+			<listitem>
+			<para>
+				<emphasis>none</emphasis>.
+			</para>
+			</listitem>
+			</itemizedlist>
+		</para>
+	</section>
+	<section>
+		<title>External Libraries or Applications</title>
+		<para>
+		The following libraries or applications must be installed before running
+		&kamailio; with this module loaded:
+			<itemizedlist>
+			<listitem>
+			<para>
+				<emphasis>libssl</emphasis> and <emphasis>libcrypto</emphasis>
+				(OpenSSL 1.1.1 or later).
+			</para>
+			</listitem>
+			</itemizedlist>
+		</para>
+	</section>
+	</section>
+
+	<section>
+	<title>Parameters</title>
+	<section id="ims_li_x2.p.nfid">
+		<title><varname>nfid</varname> (str)</title>
+		<para>
+		Network Function ID (NFID) conditional attribute of every X2 PDU, which 3GPP TS 33.128 5.3.1 has identify the NF: its FQDN, for example. Mandatory: the module does not start without it.
+		</para>
+		<para>
+		<emphasis>
+			There is no default value.
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>nfid</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("ims_li_x2", "nfid", "scscf.ims.example.org")
+...
+</programlisting>
+		</example>
+	</section>
+	<section id="ims_li_x2.p.ipid">
+		<title><varname>ipid</varname> (str)</title>
+		<para>
+		Interception Point ID (IPID) conditional attribute of every X2 PDU: the POI within the NF. Mandatory: the module does not start without it.
+		</para>
+		<para>
+		<emphasis>
+			There is no default value.
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>ipid</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("ims_li_x2", "ipid", "scscf-1")
+...
+</programlisting>
+		</example>
+	</section>
+	<section id="ims_li_x2.p.keepalive_interval">
+		<title><varname>keepalive_interval</varname> (int)</title>
+		<para>
+		Seconds between the Keepalives sent on a TCP connection to a Destination, TIME_P1 of ETSI TS 103 221-2 6.2.4. 0 sends none.
+		</para>
+		<para>
+		<emphasis>
+			Default value is 60.
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>keepalive_interval</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("ims_li_x2", "keepalive_interval", 30)
+...
+</programlisting>
+		</example>
+	</section>
+	<section id="ims_li_x2.p.keepalive_timeout">
+		<title><varname>keepalive_timeout</varname> (int)</title>
+		<para>
+		Seconds a Keepalive may go unacknowledged before the connection is closed and opened again, TIME_P2 of ETSI TS 103 221-2 6.2.4. Longer than keepalive_interval. Also, Keepalives on or off, the seconds a TCP connection may take nothing of the PDUs queued for it before it is closed and opened again.
+		</para>
+		<para>
+		<emphasis>
+			Default value is 180.
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>keepalive_timeout</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("ims_li_x2", "keepalive_timeout", 90)
+...
+</programlisting>
+		</example>
+	</section>
+	<section id="ims_li_x2.p.connect_timeout">
+		<title><varname>connect_timeout</varname> (int)</title>
+		<para>
+		Seconds a TCP connection to a Destination may take to open, with its TLS handshake.
+		</para>
+		<para>
+		<emphasis>
+			Default value is 5.
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>connect_timeout</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("ims_li_x2", "connect_timeout", 2)
+...
+</programlisting>
+		</example>
+	</section>
+	<section id="ims_li_x2.p.reconnect_interval">
+		<title><varname>reconnect_interval</varname> (int)</title>
+		<para>
+		Seconds between attempts to connect to a Destination that has PDUs queued.
+		</para>
+		<para>
+		<emphasis>
+			Default value is 5.
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>reconnect_interval</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("ims_li_x2", "reconnect_interval", 1)
+...
+</programlisting>
+		</example>
+	</section>
+	<section id="ims_li_x2.p.idle_timeout">
+		<title><varname>idle_timeout</varname> (int)</title>
+		<para>
+		Seconds after the last xIRI for a Destination after which its connection is closed and its entry freed. 0 keeps it for good.
+		</para>
+		<para>
+		<emphasis>
+			Default value is 600.
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>idle_timeout</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("ims_li_x2", "idle_timeout", 3600)
+...
+</programlisting>
+		</example>
+	</section>
+	<section id="ims_li_x2.p.queue_size">
+		<title><varname>queue_size</varname> (int)</title>
+		<para>
+		Octets of PDUs not sent yet, all Destinations together, above which an xIRI is dropped instead of queued.
+		</para>
+		<para>
+		<emphasis>
+			Default value is 16777216.
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>queue_size</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("ims_li_x2", "queue_size", 67108864)
+...
+</programlisting>
+		</example>
+	</section>
+	<section id="ims_li_x2.p.dest_queue_size">
+		<title><varname>dest_queue_size</varname> (int)</title>
+		<para>
+		Octets of PDUs a Destination may have queued, while it is down or slow, above which its PDUs are dropped.
+		</para>
+		<para>
+		<emphasis>
+			Default value is 4194304.
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>dest_queue_size</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("ims_li_x2", "dest_queue_size", 16777216)
+...
+</programlisting>
+		</example>
+	</section>
+	<section id="ims_li_x2.p.max_destinations">
+		<title><varname>max_destinations</varname> (int)</title>
+		<para>
+		Destinations delivered to at once.
+		</para>
+		<para>
+		<emphasis>
+			Default value is 32.
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>max_destinations</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("ims_li_x2", "max_destinations", 8)
+...
+</programlisting>
+		</example>
+	</section>
+	<section id="ims_li_x2.p.seq_lifetime">
+		<title><varname>seq_lifetime</varname> (int)</title>
+		<para>
+		Seconds a Sequence Number context (an XID and a Correlation ID) is kept after its last PDU. One unused for longer starts again at 0, repeating Sequence Numbers already sent: it is to be longer than the longest a dialog goes without a SIP message.
+		</para>
+		<para>
+		<emphasis>
+			Default value is 86400.
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>seq_lifetime</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("ims_li_x2", "seq_lifetime", 172800)
+...
+</programlisting>
+		</example>
+	</section>
+	<section id="ims_li_x2.p.tls_certificate">
+		<title><varname>tls_certificate</varname> (str)</title>
+		<para>
+		The PEM file with the certificate the module authenticates with to the MDFs, followed by its chain up to the LI CA. With <varname>tls_private_key</varname> and <varname>tls_ca_list</varname>, all three or none. TLS Destinations need it.
+		</para>
+		<para>
+		<emphasis>
+			Default value is empty.
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>tls_certificate</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("ims_li_x2", "tls_certificate", "/etc/kamailio/li/x2.crt")
+...
+</programlisting>
+		</example>
+	</section>
+	<section id="ims_li_x2.p.tls_private_key">
+		<title><varname>tls_private_key</varname> (str)</title>
+		<para>
+		The PEM file with the private key of <varname>tls_certificate</varname>.
+		</para>
+		<para>
+		<emphasis>
+			Default value is empty.
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>tls_private_key</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("ims_li_x2", "tls_private_key", "/etc/kamailio/li/x2.key")
+...
+</programlisting>
+		</example>
+	</section>
+	<section id="ims_li_x2.p.tls_ca_list">
+		<title><varname>tls_ca_list</varname> (str)</title>
+		<para>
+		The PEM file with the CA certificates an MDF's certificate is to chain to: the LI CA. A public CA here would let any holder of one of its certificates receive the xIRIs.
+		</para>
+		<para>
+		<emphasis>
+			Default value is empty.
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>tls_ca_list</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("ims_li_x2", "tls_ca_list", "/etc/kamailio/li/li-ca.crt")
+...
+</programlisting>
+		</example>
+	</section>
+	<section id="ims_li_x2.p.tls_verify_address">
+		<title><varname>tls_verify_address</varname> (int)</title>
+		<para>
+		When 1, an MDF's certificate is to carry the Destination's IP address in its subjectAltName. 0 accepts any certificate that chains to <varname>tls_ca_list</varname>.
+		</para>
+		<para>
+		<emphasis>
+			Default value is 1.
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>tls_verify_address</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("ims_li_x2", "tls_verify_address", 0)
+...
+</programlisting>
+		</example>
+	</section>
+	</section>
+
+	<section>
+	<title>Functions</title>
+	<section id="ims_li_x2.f.x2_ims_message">
+		<title>
+		<function moreinfo="none">x2_ims_message(dests, xid, correlation, pdir, sdir, matched)</function>
+		</title>
+		<para>
+		Reports the SIP message at hand as an IMSMessage xIRI. In
+		onsend_route it is the message as it is sent, between the local socket
+		and the next hop; elsewhere the message as it was received.
+		</para>
+		<para>
+		Called from a request route with tm loaded, it also reports the
+		replies &kamailio; itself makes for the request through tm - a local
+		reply, provisional (e.g. the 100 Trying) or final, or the 408 of a
+		timeout - with Payload Direction 5 (not applicable), which 3GPP TS
+		33.128 7.12.4.2.1 has for SIP messages the network generates. No
+		route sees those. Replies relayed from the next hop are left to the
+		config, which reports them as they come in. Stateless replies (sl
+		module) do not go through tm and are not reported.
+		</para>
+		<para>
+		On a socket bound to the wildcard address (0.0.0.0 or [::]) the local
+		end of the message is the address the kernel takes towards the peer.
+		</para>
+		<para>
+		The parameters, all strings that may hold variables:
+		</para>
+		<itemizedlist>
+		<listitem><para>
+			<emphasis>dests</emphasis> - the Destinations, up to 8, separated
+			by spaces or commas, each [tls:|tcp:|udp:]address:port, an IPv6
+			address in brackets. TLS when no protocol is given.
+		</para></listitem>
+		<listitem><para>
+			<emphasis>xid</emphasis> - the XID of the Task, or its ProductID
+			when it has one, as a UUID.
+		</para></listitem>
+		<listitem><para>
+			<emphasis>correlation</emphasis> - the Correlation ID, decimal.
+			Empty for one made from the Call-ID, the same for every message of
+			a dialog at every node that reports it.
+		</para></listitem>
+		<listitem><para>
+			<emphasis>pdir</emphasis> - the Payload Direction of ETSI TS 103
+			221-2 5.2.6: 1 unknown, 2 to the target, 3 from the target, 4 both,
+			5 not applicable.
+		</para></listitem>
+		<listitem><para>
+			<emphasis>sdir</emphasis> - the SessionDirection of the record: 1
+			fromTarget, 2 toTarget, 3 combined, 4 indeterminate.
+		</para></listitem>
+		<listitem><para>
+			<emphasis>matched</emphasis> - the Matched Target Identifier, as
+			ETSI TS 103 221-2 5.3.18 has it, e.g. &lt;sipUri&gt;sip:alice@example.org&lt;/sipUri&gt;.
+			Mandatory: nothing is sent when it is empty.
+		</para></listitem>
+		</itemizedlist>
+		<para>
+		Returns 1 when the PDU is queued for delivery, -1 when it is not.
+		</para>
+		<para>
+		This function can be used from REQUEST_ROUTE, ONREPLY_ROUTE and
+		ONSEND_ROUTE. The copies of a request sent on its branches are
+		reported from onsend_route: a branch_route or failure_route would only
+		see the request as it came in, already reported from the request
+		route.
+		</para>
+		<example>
+		<title><function>x2_ims_message</function> usage</title>
+		<programlisting format="linespecific">
+...
+x2_ims_message("tls:192.0.2.10:6000", "2b36a78b-b628-416d-bd22-404e68a0cd36",
+	"", "3", "1", "&lt;sipUri&gt;sip:alice@example.org&lt;/sipUri&gt;");
+...
+</programlisting>
+		</example>
+	</section>
+	</section>
+
+	<section>
+	<title>RPC Commands</title>
+	<section id="ims_li_x2.rpc.list">
+		<title>
+		<function moreinfo="none">ims_li_x2.list</function>
+		</title>
+		<para>
+		Lists the Destinations: state, PDUs queued, sent and dropped, and
+		connections made.
+		</para>
+		<example>
+		<title><function>ims_li_x2.list</function> usage</title>
+		<programlisting format="linespecific">
+...
+&kamcmd; ims_li_x2.list
+...
+</programlisting>
+		</example>
+	</section>
+	<section id="ims_li_x2.rpc.stats">
+		<title>
+		<function moreinfo="none">ims_li_x2.stats</function>
+		</title>
+		<para>
+		The octets of PDUs not sent yet, and the PDUs dropped before they
+		reached a Destination's queue, each counted once however many of its
+		Destinations missed it.
+		</para>
+		<example>
+		<title><function>ims_li_x2.stats</function> usage</title>
+		<programlisting format="linespecific">
+...
+&kamcmd; ims_li_x2.stats
+...
+</programlisting>
+		</example>
+	</section>
+	</section>
+	<section>
+	<title>Pseudo-Variables</title>
+	<section id="ims_li_x2.pv.x2corr">
+		<title><varname>$x2corr</varname></title>
+		<para>
+		The Correlation ID <function>x2_ims_message</function> makes from
+		the Call-ID of the message at hand, in decimal: what the config hands
+		to the other POIs of the communication, such as the CC-POI it triggers
+		over LI_T3 (3GPP TS 33.128 7.12.5.2.2), so that their PDUs correlate
+		with the xIRIs. Read-only, and null without a Call-ID.
+		</para>
+	</section>
+	</section>
+
+</chapter>
