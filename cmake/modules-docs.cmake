@@ -88,7 +88,6 @@ function(docs_add_module group_name module_name)
   # to copy the text file to the source tree directory.
   add_custom_target(${module_name}_readme COMMENT "Processing target ${module_name}_readme")
   add_dependencies(${module_name}_readme ${module_name}_doc_text)
-  add_dependencies(kamailio_docs_readme ${module_name}_readme)
 
   add_custom_target(
     ${module_name}_doc_html
