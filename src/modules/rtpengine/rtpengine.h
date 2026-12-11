@@ -91,6 +91,7 @@ struct rtpp_node
 	unsigned int rn_displayed; /* for delete at db reload */
 	unsigned int rn_recheck_ticks;
 	unsigned int gen;
+	struct rtpp_set *set;
 	struct rtpp_node *rn_next;
 };
 

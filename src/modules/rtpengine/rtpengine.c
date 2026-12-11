@@ -206,6 +206,7 @@ typedef struct
 {
 	int fd;
 	unsigned int gen;
+	struct rtpp_node *node;
 } rtpe_socks_t;
 
 static rtpe_list_version_t *_rtpe_list_version = NULL;
@@ -1410,6 +1411,8 @@ int add_rtpengine_socks(struct rtpp_set *rtpp_list, char *rtpengine,
 			}
 
 			pnode->gen = 1;
+			pnode->set = rtpp_list;
+
 			rtpp_list->rn_last = pnode;
 			rtpp_list->rtpp_node_count++;
 
@@ -2904,6 +2907,7 @@ static int rtpp_make_udp_socket(struct rtpp_node *pnode, int ping_test)
 
 	rtpe_socks[idx].fd = fd;
 	rtpe_socks[idx].gen = node_gen;
+	rtpe_socks[idx].node = pnode;
 
 	if(ping_test)
 		pnode->rn_disabled = rtpp_test(pnode, 0, 1);
