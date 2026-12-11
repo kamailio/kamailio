@@ -66,6 +66,42 @@ set(CFG_NAME
 include(GNUInstallDirs)
 include(${CMAKE_SOURCE_DIR}/cmake/defs.cmake)
 
+# Export selected project values for reuse by CMake scripts and print-var.
+set(_variables_script
+    [=[
+cmake_minimum_required(VERSION 3.13)
+set(PROJECT_NAME [==[@PROJECT_NAME@]==])
+set(PROJECT_VERSION [==[@PROJECT_VERSION@]==])
+set(EXTRAVERSION [==[@EXTRAVERSION@]==])
+set(MAIN_NAME [==[@MAIN_NAME@]==])
+set(RELEASE [==[@RELEASE@]==])
+set(CMAKE_SYSTEM_NAME [==[@CMAKE_SYSTEM_NAME@]==])
+set(TARGET_ARCH [==[@TARGET_ARCH@]==])
+if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
+  if(NOT DEFINED ENV{varname} OR "$ENV{varname}" STREQUAL "")
+    message(FATAL_ERROR "Set varname to a CMake variable name")
+  endif()
+  set(_print_var_name "$ENV{varname}")
+  if(NOT _print_var_name MATCHES "^[A-Za-z_][A-Za-z0-9_]*$" OR NOT DEFINED ${_print_var_name})
+    message(FATAL_ERROR "Unknown CMake variable: ${_print_var_name}")
+  endif()
+  if(DEFINED ENV{outfile} AND NOT "$ENV{outfile}" STREQUAL "")
+    file(WRITE "$ENV{outfile}" "${${_print_var_name}}\n")
+  else()
+    execute_process(COMMAND "@CMAKE_COMMAND@" -E echo
+                    "print-var:${_print_var_name}\n${${_print_var_name}}")
+  endif()
+endif()
+]=]
+)
+string(CONFIGURE "${_variables_script}" _variables_script @ONLY)
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/cmake")
+file(
+  GENERATE
+  OUTPUT "${CMAKE_BINARY_DIR}/cmake/cmake-variables.cmake"
+  CONTENT "${_variables_script}"
+)
+
 # Add the source directory
 add_subdirectory(src)
 
@@ -109,18 +145,6 @@ endif()
 # Usage: varname=RELEASE cmake --build <build-dir> --target print-var
 add_custom_target(
   print-var
-  COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_SOURCE_DIR}" -B "${CMAKE_BINARY_DIR}"
+  COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_BINARY_DIR}/cmake/cmake-variables.cmake"
   COMMENT "Printing the CMake variable named by varname"
 )
-
-if(DEFINED ENV{varname} AND NOT "$ENV{varname}" STREQUAL "")
-  set(_print_var "$ENV{varname}")
-  if(NOT _print_var MATCHES "^[A-Za-z_][A-Za-z0-9_]*$" OR NOT DEFINED ${_print_var})
-    message(FATAL_ERROR "Unknown CMake variable: ${_print_var}")
-  endif()
-  if(DEFINED ENV{outfile} AND NOT "$ENV{outfile}" STREQUAL "")
-    file(WRITE "$ENV{outfile}" "${${_print_var}}\n")
-  else()
-    execute_process(COMMAND "${CMAKE_COMMAND}" -E echo "print-var:${_print_var}\n${${_print_var}}")
-  endif()
-endif()
