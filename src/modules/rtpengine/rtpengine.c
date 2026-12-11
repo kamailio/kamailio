@@ -789,6 +789,9 @@ int rtpengine_delete_node_set(struct rtpp_set *rtpp_list)
  * nodes within each set. This ensures thread safety and complete removal of all
  * nodes.
  *
+ * The head lock can be released between loop iterations as all lists are
+ * append-only.
+ *
  * @return 1 on success.
  */
 int rtpengine_delete_node_all()
@@ -798,7 +801,9 @@ int rtpengine_delete_node_all()
 	lock_get(&rtpp_set_list->rset_head_lock);
 	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != NULL;
 			rtpp_list = rtpp_list->rset_next) {
+		lock_release(&rtpp_set_list->rset_head_lock);
 		rtpengine_delete_node_set(rtpp_list);
+		lock_get(&rtpp_set_list->rset_head_lock);
 	}
 	lock_release(&rtpp_set_list->rset_head_lock);
 
@@ -1984,6 +1989,8 @@ static int fixup_free_set_id(void **param, int param_no)
  * send the command to the specified RTP engine node, and then decodes the response.
  * It checks if the response is a dictionary and if it contains the expected "pong" result.
  *
+ * Must be called with rset_lock held.
+ *
  * @param node The RTP engine node to send the ping command to.
  * @return Returns 0 on success (pong received), -1 on failure.
  */
@@ -2113,8 +2120,10 @@ static int rtpengine_rpc_iterate(rpc_t *rpc, void *ctx, const str *rtpp_url,
 	lock_get(&rtpp_set_list->rset_head_lock);
 	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != NULL;
 			rtpp_list = rtpp_list->rset_next) {
+		lock_release(&rtpp_set_list->rset_head_lock);
 
 		lock_get(&rtpp_list->rset_lock);
+
 		for(crt_rtpp = rtpp_list->rn_first; crt_rtpp != NULL;
 				crt_rtpp = crt_rtpp->rn_next) {
 
@@ -2129,7 +2138,12 @@ static int rtpengine_rpc_iterate(rpc_t *rpc, void *ctx, const str *rtpp_url,
 									   rtpp_url->len)
 									   == 0)) {
 
+				lock_release(&rtpp_list->rset_lock);
+
 				ret = cb(crt_rtpp, rtpp_list, data);
+
+				lock_get(&rtpp_list->rset_lock);
+
 				if(ret) {
 					err = 1;
 					break;
@@ -2141,6 +2155,8 @@ static int rtpengine_rpc_iterate(rpc_t *rpc, void *ctx, const str *rtpp_url,
 			}
 		}
 		lock_release(&rtpp_list->rset_lock);
+
+		lock_get(&rtpp_set_list->rset_head_lock);
 
 		if(err)
 			break;
@@ -2228,6 +2244,8 @@ static int rtpengine_iter_cb_enable(
 {
 	int *flag = flagp;
 
+	lock_get(&crt_rtpp->set->rset_lock);
+
 	/* do ping when try to enable the rtpp */
 	if(*flag) {
 
@@ -2250,6 +2268,8 @@ static int rtpengine_iter_cb_enable(
 		crt_rtpp->rn_disabled = 1;
 		crt_rtpp->rn_recheck_ticks = RTPENGINE_MAX_RECHECK_TICKS;
 	}
+
+	lock_release(&crt_rtpp->set->rset_lock);
 
 	return 0;
 }
@@ -2290,9 +2310,13 @@ static void rtpengine_rpc_enable(rpc_t *rpc, void *ctx)
 static int rtpengine_iter_cb_show(
 		struct rtpp_node *crt_rtpp, struct rtpp_set *rtpp_list, void *ptrsp)
 {
-	if(add_rtpp_node_info(ptrsp, crt_rtpp, rtpp_list) < 0)
-		return -1;
-	return 0;
+	lock_get(&crt_rtpp->set->rset_lock);
+
+	int ret = add_rtpp_node_info(ptrsp, crt_rtpp, rtpp_list);
+
+	lock_release(&crt_rtpp->set->rset_lock);
+
+	return ret;
 }
 
 static void rtpengine_rpc_show(rpc_t *rpc, void *ctx)
@@ -2313,6 +2337,8 @@ static int rtpengine_iter_cb_ping(
 {
 	int *found_rtpp_disabled = data;
 
+	lock_get(&crt_rtpp->set->rset_lock);
+
 	/* if ping fail */
 	if(rtpp_test_ping(crt_rtpp) < 0) {
 		crt_rtpp->rn_recheck_ticks =
@@ -2327,6 +2353,9 @@ static int rtpengine_iter_cb_ping(
 		crt_rtpp->rn_disabled = 0;
 		*found_rtpp_disabled = 0;
 	}
+
+	lock_release(&crt_rtpp->set->rset_lock);
+
 	return 0;
 }
 
@@ -2759,6 +2788,8 @@ static int rtpp_resize_socks(unsigned int num)
 }
 
 
+// return a socket for the node
+// must be called with rset_lock held
 static int rtpp_make_udp_socket(struct rtpp_node *pnode, int ping_test)
 {
 	unsigned int idx = pnode->idx;
@@ -3796,7 +3827,12 @@ select_node:
 			goto error;
 		}
 
+		lock_get(&node->set->rset_lock);
+
 		cp = send_rtpp_command(node, ng_flags.dict, &ret);
+
+		lock_release(&node->set->rset_lock);
+
 		/* if node is disabled permanent, don't recheck it later */
 		if(cp == NULL
 				&& node->rn_recheck_ticks != RTPENGINE_MAX_RECHECK_TICKS) {
@@ -4369,6 +4405,8 @@ free_nodes:
  * @details Similar to rtpp_test_ping but provides additional logic for handling disabled
  * nodes, ping intervals, and recheck ticks.
  *
+ * Must be called with rset_lock held.
+ *
  * @param node The RTP engine node to test.
  * @param isdisabled Flag indicating if the node is currently disabled.
  * @param force Flag to force the test even if the node is disabled or ping_interval is set.
@@ -4457,6 +4495,7 @@ static int rtpengine_poll_ms(struct pollfd *fds, nfds_t nfds, int *time_left_ms)
 	}
 }
 
+// must be called with rset_lock held
 static char *send_rtpp_command(
 		struct rtpp_node *node, bencode_item_t *dict, int *outlen)
 {
