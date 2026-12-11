@@ -2107,6 +2107,22 @@ static void tcp_fd_cache_init(void)
 }
 
 
+static void tcp_fd_cache_cleanup(void)
+{
+	int i;
+	for(i = 0; i < TCP_FD_CACHE_SIZE; i++) {
+		if(unlikely(fd_cache[i].fd > 0 && fd_cache[i].con
+					&& (fd_cache[i].con->state == S_CONN_BAD
+							|| fd_cache[i].con->state == S_CONN_ERROR))) {
+			LM_CRIT("closing stale cached fd %d (slot %d, con %p id %d)\n",
+					fd_cache[i].fd, i, fd_cache[i].con, fd_cache[i].id);
+			tcp_safe_close(fd_cache[i].fd);
+			fd_cache[i].fd = -1;
+		}
+	}
+}
+
+
 inline static struct fd_cache_entry *tcp_fd_cache_get(struct tcp_connection *c)
 {
 	int h;
@@ -2128,6 +2144,9 @@ inline static void tcp_fd_cache_rm(struct fd_cache_entry *e)
 inline static void tcp_fd_cache_add(struct tcp_connection *c, int fd)
 {
 	int h;
+
+	/* clean up any stale cached fds from connections closed by tcp_main */
+	tcp_fd_cache_cleanup();
 
 	h = c->id % TCP_FD_CACHE_SIZE;
 	if(likely(fd_cache[h].fd > 0))
