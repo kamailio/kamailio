@@ -679,6 +679,7 @@ int dlg_cseq_msg_sent(sr_event_param_t *evp)
 	unsigned int new_cseq = 0;
 	unsigned int cseq_diff = 0;
 	unsigned int rack_cseq = 0;
+	unsigned int rack_diff = 0;
 	dlg_cell_t *dlg = NULL;
 	str nval = STR_NULL;
 	str emval = STR_NULL;
@@ -816,11 +817,15 @@ int dlg_cseq_msg_sent(sr_event_param_t *evp)
 		rack = dlg_cseq_get_rack_hdr(&msg);
 		if(rack != NULL
 				&& dlg_cseq_get_rack_cseq(rack, &rack_tok, &rack_cseq) == 0) {
-			if(UINT_MAX - rack_cseq < cseq_diff) {
+			/* RAck refers to the INVITE, which may have been sent with a
+			 * smaller diff than this request */
+			rack_diff = cseq_diff;
+			dlg_cseq_ack_get(dlg, rack_cseq, &rack_diff);
+			if(UINT_MAX - rack_cseq < rack_diff) {
 				LM_ERR("rack cseq would overflow on rewrite\n");
 				goto done;
 			}
-			rack_nval.s = int2str(rack_cseq + cseq_diff, &rack_nval.len);
+			rack_nval.s = int2str(rack_cseq + rack_diff, &rack_nval.len);
 			if(rack_nval.len <= 0
 					|| rack_nval.len >= (int)sizeof(rack_nval_buf)) {
 				LM_ERR("invalid rack cseq rewrite value\n");
