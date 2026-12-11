@@ -234,6 +234,7 @@ static int rtpengine_query1_f(struct sip_msg *, char *, char *);
 static int rtpengine_info1_f(struct sip_msg *, char *, char *);
 static int rtpengine_connect1_f(struct sip_msg *, char *, char *);
 static void rtpengine_ping_check_timer(unsigned int ticks, void *);
+static void rtpengine_ping_all(int *found_disabled);
 
 static int w_rtpengine_query_v(sip_msg_t *msg, char *pfmt, char *pvar);
 static int w_rtpengine_xquery_v(
@@ -2075,9 +2076,8 @@ static int rtpengine_rpc_iterate(rpc_t *rpc, void *ctx, const str *rtpp_url,
 	}
 
 	/* found a matching all - show all rtpp */
-	if(strncmp("all", rtpp_url->s, 3) == 0) {
+	if(str_eq(rtpp_url, "all"))
 		found = RPC_FOUND_ALL;
-	}
 
 	lock_get(&rtpp_set_list->rset_head_lock);
 	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != NULL;
@@ -2318,7 +2318,6 @@ static int rtpengine_iter_cb_ping(struct rtpp_node *crt_rtpp, void *data)
 static void rtpengine_rpc_ping(rpc_t *rpc, void *ctx)
 {
 	void *vh;
-	int found;
 	int found_rtpp_disabled = 0;
 	str rtpp_url;
 
@@ -2327,10 +2326,15 @@ static void rtpengine_rpc_ping(rpc_t *rpc, void *ctx)
 		return;
 	}
 
-	found = rtpengine_rpc_iterate(
-			rpc, ctx, &rtpp_url, rtpengine_iter_cb_ping, &found_rtpp_disabled);
-	if(found == -1)
-		return;
+	// special case "all" to do a parallel ping
+	if(str_eq(&rtpp_url, "all"))
+		rtpengine_ping_all(&found_rtpp_disabled);
+	else {
+		int found = rtpengine_rpc_iterate(rpc, ctx, &rtpp_url,
+				rtpengine_iter_cb_ping, &found_rtpp_disabled);
+		if(found == -1)
+			return;
+	}
 
 	if(rpc->add(ctx, "{", &vh) < 0) {
 		rpc->fault(ctx, 500, "Server error");
