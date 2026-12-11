@@ -653,13 +653,13 @@ event_route[kazoo:consumer-event]
 							<para>routing : str, required</para>
 						</listitem>
 						<listitem>
-							<para>exclusive : int, default 1</para>
+							<para>exclusive : int, default 0</para>
 						</listitem>
 						<listitem>
-							<para>auto_delete : int, default 0</para>
+							<para>auto_delete : int, default 1</para>
 						</listitem>
 						<listitem>
-							<para>durable : int, default 0</para>
+							<para>durable : int, default 1</para>
 						</listitem>
 						<listitem>
 							<para>no_ack : int, default 1</para>
