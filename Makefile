@@ -119,36 +119,23 @@ tar:
 bin:
 	@test -f "$(BUILD_DIR)/CMakeCache.txt" || \
 		{ echo "configure $(BUILD_DIR) with CMake before running make bin" >&2; exit 1; }
-	@$(CMAKE) --build "$(BUILD_DIR)" || exit 1; \
-		cache="$(BUILD_DIR)/CMakeCache.txt"; \
-		name=$$(sed -n 's/^MAIN_NAME:[^=]*=//p' "$$cache"); \
-		version=$$(sed -n '/^project(/,/^)/s/^[[:space:]]*VERSION[[:space:]]*\([^[:space:]]*\).*/\1/p' CMakeLists.txt); \
-		extra=$$(sed -n 's/^set(EXTRAVERSION[[:space:]]*"\([^"]*\)".*/\1/p' CMakeLists.txt); \
-		for system_file in "$(BUILD_DIR)"/CMakeFiles/*/CMakeSystem.cmake; do \
-			test -f "$$system_file" && break; \
-		done; \
-		test -f "$$system_file" || \
-			{ echo "CMake target system details not found in $(BUILD_DIR)" >&2; exit 1; }; \
-		os=$$(sed -n 's/^set(CMAKE_SYSTEM_NAME "\([^"]*\)".*/\1/p' "$$system_file"); \
-		processor=$$(sed -n 's/^set(CMAKE_SYSTEM_PROCESSOR "\([^"]*\)".*/\1/p' "$$system_file"); \
-		test -n "$$name" && test -n "$$version" && test -n "$$os" && \
-			test -n "$$processor" || \
-			{ echo "could not read binary package details from CMake" >&2; exit 1; }; \
-		case "$$processor" in \
-			i386|i486|i586|i686) arch=i386 ;; \
-			x86_64|amd64) arch=x86_64 ;; \
-			arm64) arch=aarch64 ;; \
-			armv8*|armv7*|arm) arch=arm ;; \
-			armv6*) arch=arm6 ;; \
-			ppc64le) arch=ppc64 ;; \
-			*) arch=$$processor ;; \
-		esac; \
-		stage=$$(mktemp -d) || exit 1; \
+	@$(CMAKE) --build "$(BUILD_DIR)"
+	@stage=$$(mktemp -d) || exit 1; \
 		trap 'rm -rf "$$stage"' EXIT; \
+		get_cmake_var() { \
+			varname="$$1" $(CMAKE) --build "$(BUILD_DIR)" --target print-var \
+				> "$$stage/print-var.log" 2>&1 || \
+				{ cat "$$stage/print-var.log" >&2; return 1; }; \
+			IFS= read -r value < "$(BUILD_DIR)/print-var-value" || return 1; \
+			printf '%s\n' "$$value"; \
+		}; \
+		name=$$(get_cmake_var MAIN_NAME) || exit 1; \
+		release=$$(get_cmake_var RELEASE) || exit 1; \
+		os=$$(get_cmake_var CMAKE_SYSTEM_NAME) || exit 1; \
+		arch=$$(get_cmake_var TARGET_ARCH) || exit 1; \
 		DESTDIR="$$stage/install" $(CMAKE) --install "$(BUILD_DIR)" || exit 1; \
 		COPYFILE_DISABLE=1; export COPYFILE_DISABLE; \
 		$(TAR) -C "$$stage/install" --exclude='._*' -zcf "$$stage/bin.tar.gz" . && \
-		mv "$$stage/bin.tar.gz" \
-			"$(CURDIR)/$${name}-$${version}$${extra}_$${os}_$${arch}.tar.gz"
+		mv "$$stage/bin.tar.gz" "$(CURDIR)/$${name}-$${release}_$${os}_$${arch}.tar.gz"
 
 #
