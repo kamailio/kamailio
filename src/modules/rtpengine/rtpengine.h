@@ -121,8 +121,8 @@ struct rtpp_set_head
 
 struct rtpp_node *get_rtpp_node(struct rtpp_set *rtpp_list, str *url);
 struct rtpp_set *get_rtpp_set(unsigned int set_id, unsigned int create_new);
-int add_rtpengine_socks(struct rtpp_set *rtpp_list, char *rtpengine,
-		unsigned int weight, int disabled, unsigned int ticks, int isDB);
+int add_rtpengine_socks(struct rtpp_set *rtpp_list, const str *rtpengine,
+		unsigned int weight, int disabled, unsigned int ticks);
 
 int rtpengine_delete_node(struct rtpp_node *rtpp_node);
 int rtpengine_delete_node_set(struct rtpp_set *rtpp_list);

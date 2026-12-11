@@ -1207,188 +1207,141 @@ struct rtpp_set *get_rtpp_set(unsigned int set_id, unsigned int create_new)
  * It then adds a new RTP engine instance to the specified RTP engine set with the parsed properties.
  *
  * @param rtpp_list The RTP engine set to which the new instance will be added.
- * @param rtpengine The string representation of the RTP engine instance, including its URL and optional weight and disabled flag.
+ * @param rtpengine The URI representation of the RTP engine instance
  * @param weight The weight of the RTP engine instance, used for load balancing.
  * @param disabled A flag indicating if the RTP engine instance is disabled.
  * @param ticks The number of ticks until the RTP engine instance is rechecked.
- * @param isDB A flag indicating if the RTP engine instance is being added from the database.
  *
  * @return Returns 0 on success, -1 on failure.
  */
-int add_rtpengine_socks(struct rtpp_set *rtpp_list, char *rtpengine,
-		unsigned int weight, int disabled, unsigned int ticks, int isDB)
+int add_rtpengine_socks(struct rtpp_set *rtpp_list, const str *rtpengine,
+		unsigned int weight, int disabled, unsigned int ticks)
 {
 	/* Make rtpengine instances list. */
-	char *p, *p1, *p2, *plim;
 	struct rtpp_node *pnode;
 	struct rtpp_node *rtpp_node;
-	unsigned int local_weight, port;
+	unsigned int port;
 	str s1;
 
-	p = rtpengine;
-	plim = p + strlen(p);
+	pnode = shm_mallocxz(sizeof(struct rtpp_node));
+	if(pnode == NULL) {
+		LM_ERR("no shm memory left\n");
+		return -1;
+	}
 
-	for(;;) {
-		local_weight = weight;
-		while(*p && isspace((int)*p))
-			++p;
-		if(p >= plim)
-			break;
-		p1 = p;
-		while(*p && !isspace((int)*p))
-			++p;
-		if(p <= p1)
-			break; /* may happen??? */
-		p2 = p;
+	if(ticks == RTPENGINE_MAX_RECHECK_TICKS) {
+		pnode->rn_recheck_ticks = ticks;
+	} else {
+		pnode->rn_recheck_ticks = ticks + get_ticks();
+	}
+	pnode->rn_weight = weight;
+	pnode->rn_umode = RNU_UNKNOWN;
+	pnode->rn_disabled = disabled;
+	pnode->rn_displayed = 1;
+	pnode->rn_url.s = shm_malloc(rtpengine->len + 1);
+	if(pnode->rn_url.s == NULL) {
+		shm_free(pnode);
+		LM_ERR("no shm memory left\n");
+		return -1;
+	}
+	memcpy(pnode->rn_url.s, rtpengine->s, rtpengine->len);
+	pnode->rn_url.s[rtpengine->len] = '\0';
+	pnode->rn_url.len = rtpengine->len;
 
-		/* if called for database, consider simple, single char *URL */
-		/* if called for config, consider weight URL */
-		if(!isDB) {
-			/* Have weight specified? If yes, scan it */
-			p2 = memchr(p1, '=', p - p1);
-			if(p2 != NULL) {
-				local_weight = strtoul(p2 + 1, NULL, 10);
-			} else {
-				p2 = p;
-			}
-		}
+	/* Leave only address in rn_address */
+	pnode->rn_address = pnode->rn_url.s;
+	if(strncasecmp(pnode->rn_address, "udp:", 4) == 0) {
+		pnode->rn_umode = RNU_UDP;
+		pnode->rn_address += 4;
+	} else if(strncasecmp(pnode->rn_address, "udp6:", 5) == 0) {
+		pnode->rn_umode = RNU_UDP6;
+		pnode->rn_address += 5;
+	} else if(strncasecmp(pnode->rn_address, "ws://", 5) == 0) {
+		pnode->rn_umode = RNU_WS;
+	} else if(strncasecmp(pnode->rn_address, "wss://", 6) == 0) {
+		pnode->rn_umode = RNU_WSS;
+	} else {
+		LM_WARN("Node address must start with 'udp:' or 'udp6:' "
+				"or 'ws://' or 'wss://'. Ignore '%s'.\n",
+				pnode->rn_address);
+		shm_free(pnode->rn_url.s);
+		shm_free(pnode);
 
-		pnode = shm_mallocxz(sizeof(struct rtpp_node));
-		if(pnode == NULL) {
-			LM_ERR("no shm memory left\n");
-			return -1;
-		}
+		return -1;
+	}
 
-		if(ticks == RTPENGINE_MAX_RECHECK_TICKS) {
-			pnode->rn_recheck_ticks = ticks;
-		} else {
-			pnode->rn_recheck_ticks = ticks + get_ticks();
-		}
-		pnode->rn_weight = local_weight;
-		pnode->rn_umode = RNU_UNKNOWN;
-		pnode->rn_disabled = disabled;
-		pnode->rn_displayed = 1;
-		pnode->rn_url.s = shm_malloc(p2 - p1 + 1);
-		if(pnode->rn_url.s == NULL) {
-			shm_free(pnode);
-			LM_ERR("no shm memory left\n");
-			return -1;
-		}
-		memmove(pnode->rn_url.s, p1, p2 - p1);
-		pnode->rn_url.s[p2 - p1] = 0;
-		pnode->rn_url.len = p2 - p1;
-
-		/* Leave only address in rn_address */
-		pnode->rn_address = pnode->rn_url.s;
-		if(strncasecmp(pnode->rn_address, "udp:", 4) == 0) {
-			pnode->rn_umode = RNU_UDP;
-			pnode->rn_address += 4;
-		} else if(strncasecmp(pnode->rn_address, "udp6:", 5) == 0) {
-			pnode->rn_umode = RNU_UDP6;
-			pnode->rn_address += 5;
-		} else if(strncasecmp(pnode->rn_address, "ws://", 5) == 0) {
-			pnode->rn_umode = RNU_WS;
-		} else if(strncasecmp(pnode->rn_address, "wss://", 6) == 0) {
-			pnode->rn_umode = RNU_WSS;
-		} else {
-			LM_WARN("Node address must start with 'udp:' or 'udp6:' "
-					"or 'ws://' or 'wss://'. Ignore '%s'.\n",
-					pnode->rn_address);
-			shm_free(pnode->rn_url.s);
-			shm_free(pnode);
-
-			if(!isDB) {
-				continue;
-			} else {
-				return 0;
-			}
-		}
-
-		if(pnode->rn_umode != RNU_WS && pnode->rn_umode != RNU_WSS) {
-			/* Check the rn_address is 'hostname:port' */
-			/* Check the rn_address port is valid */
-			if(pnode->rn_umode == RNU_UDP6) {
-				p1 = strstr(pnode->rn_address, "]:");
-				if(p1 != NULL) {
-					p1++;
-				}
-			} else {
-				p1 = strchr(pnode->rn_address, ':');
-			}
+	if(pnode->rn_umode != RNU_WS && pnode->rn_umode != RNU_WSS) {
+		/* Check the rn_address is 'hostname:port' */
+		/* Check the rn_address port is valid */
+		char *p1;
+		if(pnode->rn_umode == RNU_UDP6) {
+			p1 = strstr(pnode->rn_address, "]:");
 			if(p1 != NULL) {
 				p1++;
 			}
-
-			if(p1 != NULL && p1[0] != '\0') {
-				s1.s = p1;
-				s1.len = strlen(p1);
-				if(str2int(&s1, &port) < 0 || port > 0xFFFF) {
-					LM_WARN("Node address must end with a valid port number. "
-							"Ignore '%s'.\n",
-							pnode->rn_address);
-					shm_free(pnode->rn_url.s);
-					shm_free(pnode);
-
-					if(!isDB) {
-						continue;
-					} else {
-						return 0;
-					}
-				}
-			}
 		} else {
-			/* websocket */
-			if(_rtpe_lwscb.loaded == 0) {
-				LM_WARN("Websocket protocol requested, but no websocket API "
-						"loaded. Ignore '%s'.\n",
+			p1 = strchr(pnode->rn_address, ':');
+		}
+		if(p1 != NULL) {
+			p1++;
+		}
+
+		if(p1 != NULL && p1[0] != '\0') {
+			s1.s = p1;
+			s1.len = strlen(p1);
+			if(str2int(&s1, &port) < 0 || port > 0xFFFF) {
+				LM_WARN("Node address must end with a valid port number. "
+						"Ignore '%s'.\n",
 						pnode->rn_address);
 				shm_free(pnode->rn_url.s);
 				shm_free(pnode);
 
-				if(!isDB) {
-					continue;
-				} else {
-					return 0;
-				}
+				return -1;
 			}
 		}
-
-		/* If node found in set, update it */
-		rtpp_node = get_rtpp_node(rtpp_list, &pnode->rn_url);
-
-		lock_get(&rtpp_list->rset_lock);
-		if(rtpp_node) {
-			rtpp_node->rn_disabled = pnode->rn_disabled;
-			rtpp_node->rn_displayed = pnode->rn_displayed;
-			rtpp_node->rn_recheck_ticks = pnode->rn_recheck_ticks;
-			rtpp_node->rn_weight = pnode->rn_weight;
-			rtpp_node->gen++;
-
+	} else {
+		/* websocket */
+		if(_rtpe_lwscb.loaded == 0) {
+			LM_WARN("Websocket protocol requested, but no websocket API "
+					"loaded. Ignore '%s'.\n",
+					pnode->rn_address);
 			shm_free(pnode->rn_url.s);
 			shm_free(pnode);
-		} else {
-			if(rtpp_list->rn_first == NULL) {
-				rtpp_list->rn_first = pnode;
-			} else {
-				rtpp_list->rn_last->rn_next = pnode;
-			}
 
-			pnode->gen = 1;
-			pnode->set = rtpp_list;
-			pnode->idx = atomic_add(&rtpp_set_list->num_nodes, 1) - 1;
-
-			rtpp_list->rn_last = pnode;
-			rtpp_list->rtpp_node_count++;
-		}
-
-		lock_release(&rtpp_list->rset_lock);
-
-		if(!isDB) {
-			continue;
-		} else {
-			return 0;
+			return -1;
 		}
 	}
+
+	/* If node found in set, update it */
+	rtpp_node = get_rtpp_node(rtpp_list, &pnode->rn_url);
+
+	lock_get(&rtpp_list->rset_lock);
+	if(rtpp_node) {
+		rtpp_node->rn_disabled = pnode->rn_disabled;
+		rtpp_node->rn_displayed = pnode->rn_displayed;
+		rtpp_node->rn_recheck_ticks = pnode->rn_recheck_ticks;
+		rtpp_node->rn_weight = pnode->rn_weight;
+		rtpp_node->gen++;
+
+		shm_free(pnode->rn_url.s);
+		shm_free(pnode);
+	} else {
+		if(rtpp_list->rn_first == NULL) {
+			rtpp_list->rn_first = pnode;
+		} else {
+			rtpp_list->rn_last->rn_next = pnode;
+		}
+
+		pnode->gen = 1;
+		pnode->set = rtpp_list;
+		pnode->idx = atomic_add(&rtpp_set_list->num_nodes, 1) - 1;
+
+		rtpp_list->rn_last = pnode;
+		rtpp_list->rtpp_node_count++;
+	}
+
+	lock_release(&rtpp_list->rset_lock);
+
 	return 0;
 }
 
@@ -1447,24 +1400,46 @@ static int rtpengine_add_rtpengine_set(char *rtp_proxies, unsigned int weight,
 	if(!(*rtp_proxies)) {
 		LM_ERR("script error -empty rtp_proxy list\n");
 		return -1;
-		;
 	}
 
 	/*search for the current_id*/
 	rtpp_list = get_rtpp_set(my_current_id, 1);
 
-	if(rtpp_list != NULL) {
+	if(!rtpp_list)
+		return -1;
 
-		if(add_rtpengine_socks(
-				   rtpp_list, rtp_proxies, weight, disabled, ticks, 0)
-				!= 0)
-			goto error;
-		else
-			return 0;
+	p = rtp_proxies;
+	char *plim = p + strlen(p);
+
+	for(;;) {
+		while(*p && isspace((int)*p))
+			++p;
+		if(p >= plim)
+			break;
+		char *p1 = p;
+		while(*p && !isspace((int)*p))
+			++p;
+		if(p <= p1)
+			break; /* may happen??? */
+		char *p2;
+
+		/* Have weight specified? If yes, scan it */
+		p2 = memchr(p1, '=', p - p1);
+		if(p2 != NULL) {
+			weight = strtoul(p2 + 1, NULL, 10);
+		} else {
+			p2 = p;
+		}
+
+		str rtpengine = {p1, p2 - p1};
+
+		if(add_rtpengine_socks(rtpp_list, &rtpengine, weight, disabled, ticks))
+			LM_ERR("error inserting '%.*s' into set %d\n", rtpengine.len,
+					rtpengine.s, my_current_id);
 	}
 
-error:
-	return -1;
+
+	return 0;
 }
 
 static int rtpengine_set_dtmf_events_sock(modparam_t type, void *val)
