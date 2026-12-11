@@ -1276,7 +1276,7 @@ modparam("usrloc", "ka_logmsg", " to-uri: [$tu] remote-addr: [$sas]")
    response to keepalive request. It could be useful to skip replies from
    intermediary proxies that could not forward the request.
 
-   Default value is “0” (checking of reply code is not done, are responses
+   Default value is “0” (checking of reply code is not done, all responses
    are considered valid).
 
    Example 1.60. ka_reply_codes parameter usage
