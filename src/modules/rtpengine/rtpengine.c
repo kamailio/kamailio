@@ -2039,10 +2039,8 @@ static void rtpengine_rpc_reload(rpc_t *rpc, void *ctx)
 		return;
 	}
 
-	if(build_rtpp_socks(1, rping)) {
-		rpc->fault(ctx, 500, "Failed to build rtpengine sockets");
-		return;
-	}
+	if(rping)
+		rtpengine_ping_check_timer(0, NULL);
 
 	_rtpe_list_version->vertime = time(NULL);
 	LM_DBG("current rtpengines list version time: %" PRIu64 "\n",
@@ -2075,11 +2073,6 @@ static int rtpengine_rpc_iterate(rpc_t *rpc, void *ctx, const str *rtpp_url,
 
 	if(!sr_instance_ready()) {
 		rpc->fault(ctx, 500, "Initializing - try later");
-		return -1;
-	}
-
-	if(build_rtpp_socks(1, 1)) {
-		rpc->fault(ctx, 500, "Out of memory");
 		return -1;
 	}
 
@@ -3038,12 +3031,6 @@ static int child_init(int rank)
 	/* Iterate known RTPEngine instances - create sockets */
 	if(rank == PROC_SIPINIT) {
 		/* probe rtpengines only in first worker */
-		if(build_rtpp_socks(0, 0))
-			return -1;
-		else {
-			if(build_rtpp_socks(0, 0))
-				return -1;
-		}
 		if(rtpengine_ping_mode) {
 			/* test the rtpengine with ping */
 			rtpengine_ping_check_timer(0, NULL);
