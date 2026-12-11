@@ -357,8 +357,6 @@ static str rtp_inst_pv_param = {NULL, 0};
 static pv_spec_t *rtp_inst_pvar = NULL;
 
 /* array with the sockets used by rtpproxy (per process)*/
-static unsigned int *rtpp_no = 0;
-static gen_lock_t *rtpp_no_lock = 0;
 static rtpe_socks_t *rtpe_socks = 0;
 static unsigned int rtpe_socks_size = 0;
 
@@ -1289,9 +1287,6 @@ int add_rtpengine_socks(struct rtpp_set *rtpp_list, char *rtpengine,
 			return -1;
 		}
 
-		lock_get(rtpp_no_lock);
-		pnode->idx = *rtpp_no;
-
 		if(ticks == RTPENGINE_MAX_RECHECK_TICKS) {
 			pnode->rn_recheck_ticks = ticks;
 		} else {
@@ -1303,7 +1298,6 @@ int add_rtpengine_socks(struct rtpp_set *rtpp_list, char *rtpengine,
 		pnode->rn_displayed = 1;
 		pnode->rn_url.s = shm_malloc(p2 - p1 + 1);
 		if(pnode->rn_url.s == NULL) {
-			lock_release(rtpp_no_lock);
 			shm_free(pnode);
 			LM_ERR("no shm memory left\n");
 			return -1;
@@ -1325,7 +1319,6 @@ int add_rtpengine_socks(struct rtpp_set *rtpp_list, char *rtpengine,
 		} else if(strncasecmp(pnode->rn_address, "wss://", 6) == 0) {
 			pnode->rn_umode = RNU_WSS;
 		} else {
-			lock_release(rtpp_no_lock);
 			LM_WARN("Node address must start with 'udp:' or 'udp6:' "
 					"or 'ws://' or 'wss://'. Ignore '%s'.\n",
 					pnode->rn_address);
@@ -1358,7 +1351,6 @@ int add_rtpengine_socks(struct rtpp_set *rtpp_list, char *rtpengine,
 				s1.s = p1;
 				s1.len = strlen(p1);
 				if(str2int(&s1, &port) < 0 || port > 0xFFFF) {
-					lock_release(rtpp_no_lock);
 					LM_WARN("Node address must end with a valid port number. "
 							"Ignore '%s'.\n",
 							pnode->rn_address);
@@ -1375,7 +1367,6 @@ int add_rtpengine_socks(struct rtpp_set *rtpp_list, char *rtpengine,
 		} else {
 			/* websocket */
 			if(_rtpe_lwscb.loaded == 0) {
-				lock_release(rtpp_no_lock);
 				LM_WARN("Websocket protocol requested, but no websocket API "
 						"loaded. Ignore '%s'.\n",
 						pnode->rn_address);
@@ -1412,15 +1403,13 @@ int add_rtpengine_socks(struct rtpp_set *rtpp_list, char *rtpengine,
 
 			pnode->gen = 1;
 			pnode->set = rtpp_list;
+			pnode->idx = atomic_add(&rtpp_set_list->num_nodes, 1) - 1;
 
 			rtpp_list->rn_last = pnode;
 			rtpp_list->rtpp_node_count++;
-
-			*rtpp_no = *rtpp_no + 1;
 		}
 
 		lock_release(&rtpp_list->rset_lock);
-		lock_release(rtpp_no_lock);
 
 		if(!isDB) {
 			continue;
@@ -2423,24 +2412,6 @@ static int mod_init(void)
 
 	if(rtpengine_rpc_init() < 0) {
 		LM_ERR("failed to register RPC commands\n");
-		return -1;
-	}
-
-	rtpp_no = (unsigned int *)shm_malloc(sizeof(unsigned int));
-	if(!rtpp_no) {
-		LM_ERR("no more shm memory for rtpp_no\n");
-		return -1;
-	}
-	*rtpp_no = 0;
-
-	rtpp_no_lock = lock_alloc();
-	if(!rtpp_no_lock) {
-		LM_ERR("no more shm memory for rtpp_no_lock\n");
-		return -1;
-	}
-
-	if(lock_init(rtpp_no_lock) == 0) {
-		LM_ERR("could not init rtpp_no_lock\n");
 		return -1;
 	}
 
@@ -4281,9 +4252,7 @@ static void rtpengine_ping_check_timer(unsigned int ticks, void *param)
 	}
 
 	/* Alloc local copy of nodes, no locks */
-	lock_get(rtpp_no_lock);
-	total_nodes = *rtpp_no;
-	lock_release(rtpp_no_lock);
+	total_nodes = atomic_get(&rtpp_set_list->num_nodes);
 
 	LM_DBG("Alloc %d nodes to pkg...\n", total_nodes);
 	nodes = (struct rtpp_node *)pkg_mallocxz(

@@ -115,6 +115,7 @@ struct rtpp_set_head
 	struct rtpp_set *rset_first;
 	struct rtpp_set *rset_last;
 	gen_lock_t rset_head_lock;
+	atomic_t num_nodes;
 };
 
 
