@@ -357,6 +357,10 @@ int ul_ka_parse_reply_codes(char *vcodes)
 	p = vcodes;
 	while(nb < UL_KA_REPLY_CODES_SIZE && *p) {
 		_ul_ka_reply_codes[nb] = strtol(p, &e, 10);
+		if(e == p) {
+			LM_ERR("invalid reply code in: %s\n", p);
+			return -1;
+		}
 		if(_ul_ka_reply_codes[nb] > 0) {
 			nb++;
 		} else {
