@@ -61,23 +61,30 @@ cleanall pureall:
 	@rm -rf buildlin
 	@rm -rf buildmac
 
-# Source archive; keep the project and release in sync with CMakeLists.txt.
+# Archive settings; use values from the configured CMake build.
 TAR ?= tar
 CMAKE ?= cmake
 BUILD_DIR ?= build
+
+GET_CMAKE_VAR = get_cmake_var() { \
+	varname="$$1" $(CMAKE) --build "$(BUILD_DIR)" --target print-var \
+		> "$$stage/print-var.log" 2>&1 || \
+		{ cat "$$stage/print-var.log" >&2; return 1; }; \
+	IFS= read -r value < "$(BUILD_DIR)/print-var-value" || return 1; \
+	printf '%s\n' "$$value"; \
+}
 
 .PHONY: tar dist
 dist: tar
 
 tar:
-	@name=$$(sed -n '/^project(/ { n; s/^[[:space:]]*\([^[:space:]]*\).*/\1/p; }' CMakeLists.txt); \
-		version=$$(sed -n '/^project(/,/^)/s/^[[:space:]]*VERSION[[:space:]]*\([^[:space:]]*\).*/\1/p' CMakeLists.txt); \
-		extra=$$(sed -n 's/^set(EXTRAVERSION[[:space:]]*"\([^"]*\)".*/\1/p' CMakeLists.txt); \
-		test -n "$$name" && test -n "$$version" || \
-			{ echo "could not read project name and version from CMakeLists.txt" >&2; exit 1; }; \
-		release="$$version$$extra"; \
-		stage=$$(mktemp -d) || exit 1; \
+	@test -f "$(BUILD_DIR)/CMakeCache.txt" || \
+		{ echo "configure $(BUILD_DIR) with CMake before running make tar" >&2; exit 1; }
+	@stage=$$(mktemp -d) || exit 1; \
 		trap 'rm -rf "$$stage"' EXIT; \
+		$(GET_CMAKE_VAR); \
+		name=$$(get_cmake_var MAIN_NAME) || exit 1; \
+		release=$$(get_cmake_var RELEASE) || exit 1; \
 		COPYFILE_DISABLE=1; export COPYFILE_DISABLE; \
 		$(TAR) -C .. \
 			--exclude='$(notdir $(CURDIR))/test*' \
@@ -122,13 +129,7 @@ bin:
 	@$(CMAKE) --build "$(BUILD_DIR)"
 	@stage=$$(mktemp -d) || exit 1; \
 		trap 'rm -rf "$$stage"' EXIT; \
-		get_cmake_var() { \
-			varname="$$1" $(CMAKE) --build "$(BUILD_DIR)" --target print-var \
-				> "$$stage/print-var.log" 2>&1 || \
-				{ cat "$$stage/print-var.log" >&2; return 1; }; \
-			IFS= read -r value < "$(BUILD_DIR)/print-var-value" || return 1; \
-			printf '%s\n' "$$value"; \
-		}; \
+		$(GET_CMAKE_VAR); \
 		name=$$(get_cmake_var MAIN_NAME) || exit 1; \
 		release=$$(get_cmake_var RELEASE) || exit 1; \
 		os=$$(get_cmake_var CMAKE_SYSTEM_NAME) || exit 1; \
