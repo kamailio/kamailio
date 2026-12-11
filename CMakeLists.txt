@@ -105,3 +105,19 @@ if(NOT TARGET uninstall)
     COMMENT "Uninstalling ${PROJECT_NAME}-${PROJECT_VERSION} from ${CMAKE_INSTALL_PREFIX}"
   )
 endif()
+
+# Usage: varname=RELEASE cmake --build <build-dir> --target print-var
+add_custom_target(
+  print-var
+  COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_SOURCE_DIR}" -B "${CMAKE_BINARY_DIR}"
+  COMMENT "Printing the CMake variable named by varname"
+)
+
+if(DEFINED ENV{varname} AND NOT "$ENV{varname}" STREQUAL "")
+  set(_print_var "$ENV{varname}")
+  if(NOT _print_var MATCHES "^[A-Za-z_][A-Za-z0-9_]*$" OR NOT DEFINED ${_print_var})
+    message(FATAL_ERROR "Unknown CMake variable: ${_print_var}")
+  endif()
+  message(STATUS "${_print_var}=${${_print_var}}")
+  file(WRITE "${CMAKE_BINARY_DIR}/print-var-value" "${${_print_var}}\n")
+endif()
