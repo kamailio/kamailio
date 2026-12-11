@@ -4278,6 +4278,7 @@ static int rtpengine_poll_ms(struct pollfd *fds, nfds_t nfds, int *time_left_ms)
 }
 
 // must be called with rset_lock held
+// may intermittently release rset_lock
 static char *send_rtpp_command(
 		struct rtpp_node *node, bencode_item_t *dict, int *outlen)
 {
@@ -4350,11 +4351,15 @@ static char *send_rtpp_command(
 		}
 		memcpy(buf, response.s + v[0].iov_len, len);
 		pkg_free(response.s);
+
+		goto out;
 	} else {
 		/* UDP or UDP6 */
 		int fd = rtpp_make_udp_socket(node, 0);
 		if(fd == -1)
 			return NULL;
+
+		lock_release(&node->set->rset_lock);
 
 		pollfd.fd = fd;
 		pollfd.events = POLLIN;
@@ -4372,7 +4377,7 @@ static char *send_rtpp_command(
 				LM_ERR("can't send command \"%.*s\" to RTPEngine <%s> "
 					   "(%s:%d)\n",
 						cmd.len, cmd.s, node->rn_url.s, strerror(errno), errno);
-				goto badproxy;
+				goto badproxy_lock;
 			}
 			time_left = rtpengine_tout_ms;
 			while((rtpengine_poll_ms(&pollfd, 1, &time_left) == 1)
@@ -4387,7 +4392,7 @@ static char *send_rtpp_command(
 						   "RTPEngine <%s> (%s:%d)\n",
 							cmd.len, cmd.s, node->rn_url.s, strerror(errno),
 							errno);
-					goto badproxy;
+					goto badproxy_lock;
 				}
 				if(len >= (v[0].iov_len - 1)
 						&& memcmp(buf, v[0].iov_base, (v[0].iov_len - 1))
@@ -4398,7 +4403,7 @@ static char *send_rtpp_command(
 						len--;
 						cp++;
 					}
-					goto out;
+					goto out_lock;
 				}
 				pollfd.revents = 0;
 			}
@@ -4408,15 +4413,21 @@ static char *send_rtpp_command(
 			LM_ERR("timeout waiting reply for command \"%.*s\" from RTPEngine "
 				   "<%s>\n",
 					cmd.len, cmd.s, node->rn_url.s);
-			goto badproxy;
+			goto badproxy_lock;
 		}
+
+		goto out_lock;
 	}
 
+out_lock:
+	lock_get(&node->set->rset_lock);
 out:
 	cp[len] = '\0';
 	*outlen = len;
 	return cp;
 
+badproxy_lock:
+	lock_get(&node->set->rset_lock);
 badproxy:
 	return NULL;
 }
