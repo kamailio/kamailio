@@ -6,6 +6,7 @@ Uploaders:
  Victor Seva <vseva@debian.org>,
 Build-Depends:
  debhelper-compat (= 13),
+ dh-apparmor,
  dh-cmake,
  dh-cmake-compat (= 1),
  dh-sequence-cmake,
