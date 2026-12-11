@@ -1929,42 +1929,45 @@ static int fixup_free_set_id(void **param, int param_no)
  * Must be called with rset_lock held.
  *
  * @param node The RTP engine node to send the ping command to.
- * @return Returns 0 on success (pong received), -1 on failure.
+ * @return Returns 0 on success (pong received), -1 on ping failure, 1 on internal failure.
  */
 static int rtpp_test_ping(struct rtpp_node *node)
 {
 	bencode_buffer_t bencbuf;
 	bencode_item_t *dict;
 	char *cp;
-	int ret;
+	int ret = 1;
 
 	LM_DBG("Sending ping to node %.*s\n", node->rn_url.len, node->rn_url.s);
 	if(bencode_buffer_init(&bencbuf)) {
-		return -1;
+		LM_ERR("out of memory - init failed\n");
+		return 1;
 	}
 	dict = bencode_dictionary(&bencbuf);
 	bencode_dictionary_add_string(dict, "command", command_strings[OP_PING]);
 
 	if(bencbuf.error) {
-		goto error;
+		LM_ERR("out of memory - bencode failed\n");
+		goto out;
 	}
 
 	cp = send_rtpp_command(node, dict, &ret);
 	if(!cp) {
-		goto error;
+		ret = -1;
+		goto out;
 	}
 
 	dict = bencode_decode_expect(&bencbuf, cp, ret, BENCODE_DICTIONARY);
 	if(!dict || bencode_dictionary_get_strcmp(dict, "result", "pong")) {
-		goto error;
+		ret = -1;
+		goto out;
 	}
 
-	bencode_buffer_free(&bencbuf);
-	return 0;
+	ret = 0;
 
-error:
+out:
 	bencode_buffer_free(&bencbuf);
-	return -1;
+	return ret;
 }
 
 
@@ -4196,11 +4199,6 @@ static void rtpengine_ping_check_timer(unsigned int ticks, void *param)
  */
 static int rtpp_test(struct rtpp_node *node, int isdisabled, int force)
 {
-	bencode_buffer_t bencbuf;
-	bencode_item_t *dict;
-	char *cp;
-	int ret;
-
 	if(node->rn_recheck_ticks == RTPENGINE_MAX_RECHECK_TICKS) {
 		LM_DBG("rtpp %s disabled for ever\n", node->rn_url.s);
 		return 1;
@@ -4219,42 +4217,23 @@ static int rtpp_test(struct rtpp_node *node, int isdisabled, int force)
 			return 1;
 	}
 
-	if(bencode_buffer_init(&bencbuf)) {
-		LM_ERR("could not initialized bencode_buffer_t\n");
-		return 1;
-	}
-	dict = bencode_dictionary(&bencbuf);
-	bencode_dictionary_add_string(dict, "command", "ping");
-	if(bencbuf.error)
-		goto benc_error;
+	int ret = rtpp_test_ping(node);
 
-	cp = send_rtpp_command(node, dict, &ret);
-	if(!cp) {
-		node->rn_disabled = 1;
+	if(ret > 0)
+		return ret;
+
+	if(ret < 0) {
 		node->rn_recheck_ticks =
 				get_ticks()
 				+ cfg_get(rtpengine, rtpengine_cfg, rtpengine_disable_tout);
 		LM_ERR("proxy did not respond to ping\n");
-		goto error;
-	}
-
-	dict = bencode_decode_expect(&bencbuf, cp, ret, BENCODE_DICTIONARY);
-	if(!dict || bencode_dictionary_get_strcmp(dict, "result", "pong")) {
-		LM_ERR("proxy responded with invalid response\n");
-		goto error;
+		return 1;
 	}
 
 	LM_INFO("rtpengine instance <%s> found, support for it %senabled\n",
 			node->rn_url.s, force == 0 ? "re-" : "");
 
-	bencode_buffer_free(&bencbuf);
 	return 0;
-
-benc_error:
-	LM_ERR("out of memory - bencode failed\n");
-error:
-	bencode_buffer_free(&bencbuf);
-	return 1;
 }
 
 static int rtpengine_poll_ms(struct pollfd *fds, nfds_t nfds, int *time_left_ms)
