@@ -692,6 +692,7 @@ int imc_handle_invite(struct sip_msg *msg, imc_cmd_t *cmd, struct imc_uri *src,
 	int flag_member = 0;
 	str body;
 	del_member_t *cback_param = NULL;
+	int cback_size;
 	int result;
 	uac_req_t uac_r;
 	struct imc_uri user, room;
@@ -771,18 +772,30 @@ int imc_handle_invite(struct sip_msg *msg, imc_cmd_t *cmd, struct imc_uri *src,
 	if(body.len >= sizeof(imc_body_buf))
 		LM_ERR("Truncated message '%.*s'\n", STR_FMT(&body));
 
-	if((cback_param = (del_member_t *)shm_malloc(sizeof(del_member_t)))
-			== NULL) {
+	/* the callback can run after the member or the room is gone, so keep
+	 * copies of the names instead of pointing into them */
+	cback_size = sizeof(del_member_t) + rm->name.len + rm->domain.len
+				 + member->uri.len;
+	if((cback_param = (del_member_t *)shm_malloc(cback_size)) == NULL) {
 		SHM_MEM_ERROR;
 		goto error;
 	}
 	memset(cback_param, 0, sizeof(del_member_t));
-	cback_param->room_name = rm->name;
-	cback_param->room_domain = rm->domain;
-	cback_param->member_name = member->user;
-	cback_param->member_domain = member->domain;
-	cback_param->inv_uri = member->uri;
-	/*?!?! possible race with 'remove user' */
+	cback_param->room_name.s = (char *)(cback_param + 1);
+	cback_param->room_name.len = rm->name.len;
+	memcpy(cback_param->room_name.s, rm->name.s, rm->name.len);
+	cback_param->room_domain.s = cback_param->room_name.s + rm->name.len;
+	cback_param->room_domain.len = rm->domain.len;
+	memcpy(cback_param->room_domain.s, rm->domain.s, rm->domain.len);
+	cback_param->inv_uri.s = cback_param->room_domain.s + rm->domain.len;
+	cback_param->inv_uri.len = member->uri.len;
+	memcpy(cback_param->inv_uri.s, member->uri.s, member->uri.len);
+	/* member->uri is "sip:" user "@" domain */
+	cback_param->member_name.s = cback_param->inv_uri.s + 4;
+	cback_param->member_name.len = member->user.len;
+	cback_param->member_domain.s =
+			cback_param->member_name.s + member->user.len + 1;
+	cback_param->member_domain.len = member->domain.len;
 
 	set_uac_req(&uac_r, &imc_msg_type, build_headers(msg), &body, 0,
 			TMCB_LOCAL_COMPLETED, imc_inv_callback, (void *)(cback_param));
@@ -1694,11 +1707,10 @@ int imc_send_message(str *src, str *dst, str *headers, str *body)
 
 void imc_inv_callback(struct cell *t, int type, struct tmcb_params *ps)
 {
+	static str not_registered = STR_STATIC_INIT(" is not registered. ");
 	str body_final;
-	char from_uri_buf[256];
-	char to_uri_buf[256];
 	char body_buf[256];
-	str from_uri_s, to_uri_s;
+	str *inv_uri;
 	imc_member_p member = NULL;
 	imc_room_p room = NULL;
 	uac_req_t uac_r;
@@ -1739,35 +1751,24 @@ void imc_inv_callback(struct cell *t, int type, struct tmcb_params *ps)
 	}
 
 build_inform:
-	body_final.s = body_buf;
-	body_final.len = member->uri.len - 4 /* sip: part of URI */ + 20;
-	if(member->uri.len - 4 > sizeof(body_buf)) {
+	/* member was freed by imc_del_member(), use the copy in the param */
+	inv_uri = &((del_member_t *)(*ps->param))->inv_uri;
+	if(inv_uri->len - 4 /* sip: */ + not_registered.len > sizeof(body_buf)) {
+		LM_ERR("uri [%.*s] too long for the notification\n", STR_FMT(inv_uri));
 		goto error;
 	}
-	memcpy(body_final.s, member->uri.s + 4, member->uri.len - 4);
-	memcpy(body_final.s + member->uri.len - 4, " is not registered.  ", 21);
+	body_final.s = body_buf;
+	memcpy(body_final.s, inv_uri->s + 4, inv_uri->len - 4);
+	memcpy(body_final.s + inv_uri->len - 4, not_registered.s,
+			not_registered.len);
+	body_final.len = inv_uri->len - 4 + not_registered.len;
 
-	goto send_message;
-
-send_message:
-
-	from_uri_s.s = from_uri_buf;
-	from_uri_s.len = room->uri.len;
-	strncpy(from_uri_s.s, room->uri.s, room->uri.len);
-
-	LM_DBG("sending message\n");
-
-	to_uri_s.s = to_uri_buf;
-	to_uri_s.len = ((del_member_t *)(*ps->param))->inv_uri.len;
-	strncpy(to_uri_s.s, ((del_member_t *)(*ps->param))->inv_uri.s,
-			((del_member_t *)(*ps->param))->inv_uri.len);
-
-	LM_DBG("to: %.*s\nfrom: %.*s\nbody: %.*s\n", STR_FMT(&to_uri_s),
-			STR_FMT(&from_uri_s), STR_FMT(&body_final));
+	LM_DBG("to: %.*s\nfrom: %.*s\nbody: %.*s\n", STR_FMT(inv_uri),
+			STR_FMT(&room->uri), STR_FMT(&body_final));
 	set_uac_req(&uac_r, &imc_msg_type, &extra_hdrs, &body_final, 0, 0, 0, 0);
 	tmb.t_request(&uac_r, NULL,							/* Request-URI */
-			&to_uri_s,									/* To */
-			&from_uri_s,								/* From */
+			inv_uri,									/* To */
+			&room->uri,									/* From */
 			(outbound_proxy.s) ? &outbound_proxy : NULL /* outbound proxy*/
 	);
 
