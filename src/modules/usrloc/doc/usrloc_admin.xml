@@ -1561,7 +1561,7 @@ modparam("usrloc", "ka_logmsg", " to-uri: [$tu] remote-addr: [$sas]")
 		</para>
 		<para>
 			Default value is <quote>0</quote> (checking of reply code is not done,
-			are responses are considered valid).
+			all responses are considered valid).
 		</para>
 		<example>
 		<title><varname>ka_reply_codes</varname> parameter usage</title>
