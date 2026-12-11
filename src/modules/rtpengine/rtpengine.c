@@ -4125,7 +4125,7 @@ static void rtpengine_ping_nodes_udp_parallel(
 		return;
 	}
 
-	/* BUILD phase: bencode dict + cookie + drain (once per node) */
+	/* BUILD phase: bencode dict + cookie */
 	j = 0;
 	for(idx = 0; idx < total_nodes; idx++) {
 		if(!nodes[idx].rn_displayed)
@@ -4151,12 +4151,6 @@ static void rtpengine_ping_nodes_udp_parallel(
 		fds[j].fd = rtpp_socks[nodes[idx].idx];
 		fds[j].events = POLLIN;
 		fds[j].revents = 0;
-
-		/* Drain stale data from socket (once) */
-		while((poll(&fds[j], 1, 0) == 1) && (fds[j].revents & POLLIN)) {
-			recv(fds[j].fd, recv_buf, sizeof(recv_buf), 0);
-			fds[j].revents = 0;
-		}
 
 		j++;
 	}
@@ -4594,12 +4588,7 @@ static char *send_rtpp_command(
 		pollfd.fd = rtpp_socks[node->idx];
 		pollfd.events = POLLIN;
 		pollfd.revents = 0;
-		/* Drain input buffer */
-		while((poll(&pollfd, 1, 0) == 1) && ((pollfd.revents & POLLIN) != 0)) {
-			/* coverity[check_return : FALSE] */
-			recv(rtpp_socks[node->idx], buf, sizeof(buf) - 1, 0);
-			pollfd.revents = 0;
-		}
+
 		v[0].iov_base = gencookie();
 		v[0].iov_len = strlen(v[0].iov_base);
 		rtpengine_retr = cfg_get(rtpengine, rtpengine_cfg, rtpengine_retr);
