@@ -1199,7 +1199,7 @@ struct rtpp_set *get_rtpp_set(unsigned int set_id, unsigned int create_new)
  * It then adds a new RTP engine instance to the specified RTP engine set with the parsed properties.
  *
  * @param rtpp_list The RTP engine set to which the new instance will be added.
- * @param rtpengine The URI representation of the RTP engine instance
+ * @param rtpengine The URI representation of the RTP engine instanc
  * @param weight The weight of the RTP engine instance, used for load balancing.
  * @param disabled A flag indicating if the RTP engine instance is disabled.
  * @param ticks The number of ticks until the RTP engine instance is rechecked.

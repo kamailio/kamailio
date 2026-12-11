@@ -64,15 +64,6 @@ int rtpengine_hash_table_init(int size)
 		return 0;
 	}
 
-	// init hashtable row_totals
-	rtpengine_hash_table->row_totals =
-			shm_mallocxz(hash_table_size * sizeof(unsigned int));
-	if(!rtpengine_hash_table->row_totals) {
-		LM_ERR("no shm left to create rtpengine_hash_table->row_totals\n");
-		rtpengine_hash_table_destroy();
-		return 0;
-	}
-
 	// init hashtable row_locks[i]
 	for(i = 0; i < hash_table_size; i++) {
 		// init hashtable row_locks[i]
@@ -123,14 +114,6 @@ int rtpengine_hash_table_destroy()
 	} else {
 		shm_free(rtpengine_hash_table->row_entry_list);
 		rtpengine_hash_table->row_entry_list = NULL;
-	}
-
-	// destroy hashtable row_totals
-	if(!rtpengine_hash_table->row_totals) {
-		LM_ERR("NULL rtpengine_hash_table->row_totals\n");
-	} else {
-		shm_free(rtpengine_hash_table->row_totals);
-		rtpengine_hash_table->row_totals = NULL;
 	}
 
 	// destroy hashtable row_locks
@@ -200,7 +183,7 @@ int rtpengine_hash_table_insert(
 			rtpengine_hash_table_free_entry(entry);
 
 			// update total
-			rtpengine_hash_table->row_totals[hash_index]--;
+			atomic_dec(&rtpengine_hash_table->num_entries);
 
 			continue;
 		}
@@ -212,7 +195,7 @@ int rtpengine_hash_table_insert(
 	*last_next = new_entry;
 
 	// update total
-	rtpengine_hash_table->row_totals[hash_index]++;
+	atomic_inc(&rtpengine_hash_table->num_entries);
 
 	// unlock
 	lock_release(&rtpengine_hash_table->row_locks[hash_index]);
@@ -254,7 +237,7 @@ int rtpengine_hash_table_remove(
 			rtpengine_hash_table_free_entry(entry);
 
 			// update total
-			rtpengine_hash_table->row_totals[hash_index]--;
+			atomic_dec(&rtpengine_hash_table->num_entries);
 
 			found = 1;
 
@@ -277,7 +260,7 @@ int rtpengine_hash_table_remove(
 			rtpengine_hash_table_free_entry(entry);
 
 			// update total
-			rtpengine_hash_table->row_totals[hash_index]--;
+			atomic_dec(&rtpengine_hash_table->num_entries);
 
 			continue;
 		}
@@ -335,7 +318,7 @@ struct rtpp_node *rtpengine_hash_table_lookup(
 			rtpengine_hash_table_free_entry(entry);
 
 			// update total
-			rtpengine_hash_table->row_totals[hash_index]--;
+			atomic_dec(&rtpengine_hash_table->num_entries);
 
 			continue;
 		}
@@ -378,7 +361,7 @@ void rtpengine_hash_table_print()
 				rtpengine_hash_table_free_entry(entry);
 
 				// update total
-				rtpengine_hash_table->row_totals[i]--;
+				atomic_dec(&rtpengine_hash_table->num_entries);
 
 				continue;
 			} else {
@@ -406,9 +389,7 @@ unsigned int rtpengine_hash_table_total()
 		return 0;
 	}
 
-	for(i = 0; i < rtpengine_hash_table->size; i++) {
-		total += rtpengine_hash_table->row_totals[i];
-	}
+	total = atomic_get(&rtpengine_hash_table->num_entries);
 
 	return total;
 }
@@ -469,12 +450,6 @@ int rtpengine_hash_table_sanity_checks()
 	// check rtpengine hashtable->row_entry_list
 	if(!rtpengine_hash_table->row_entry_list) {
 		LM_ERR("NULL rtpengine_hash_table->row_entry_list\n");
-		return 0;
-	}
-
-	// check rtpengine hashtable->row_totals
-	if(!rtpengine_hash_table->row_totals) {
-		LM_ERR("NULL rtpengine_hash_table->row_totals\n");
 		return 0;
 	}
 
