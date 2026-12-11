@@ -1,7 +1,8 @@
 /*
  * Short message coding helpers: data coding scheme (3GPP TS 23.038
  * section 4), GSM 7 bit default alphabet and its extension table
- * (section 6.2.1), UCS2/UTF-16 and septet packing (section 6.1.2.1).
+ * (section 6.2.1), national language shift tables (section 6.2.1.2 and
+ * annex A), UCS2/UTF-16 and septet packing (section 6.1.2.1).
  *
  * Written by Abdul Karim Barbour <a(dot)barbour(at)telekom(punkt)de>
  *
@@ -58,6 +59,23 @@ int sms_gsm7_to_utf8(
  * character the alphabet does not have, -3 on malformed UTF-8 */
 int sms_utf8_to_gsm7(
 		const char *in, int inlen, unsigned char *out, int outsize);
+
+/* highest national language identifier with a table (TS 23.038 6.2.1.2.4) */
+#define SMS_LANG_MAX 13
+
+/* single shift / locking shift table of a national language identifier:
+ * 128 Unicode code points indexed by the septet, 0 for a position without
+ * a character; 0 when the language has no such table */
+const unsigned short *sms_lang_single_table(int lang);
+const unsigned short *sms_lang_locking_table(int lang);
+
+/* as sms_gsm7_to_utf8 and sms_utf8_to_gsm7, with the national language
+ * locking shift table and single shift table in use (0: the default
+ * alphabet / its extension table) */
+int sms_gsm7_to_utf8_lang(const unsigned char *septets, int nseptets,
+		int locking, int single, char *out, int outsize);
+int sms_utf8_to_gsm7_lang(const char *in, int inlen, int locking, int single,
+		unsigned char *out, int outsize);
 
 /* UCS2 as used in short messages (UTF-16, big endian) to UTF-8; returns
  * the length written, -1 when outsize is too small */

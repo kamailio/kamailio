@@ -89,7 +89,16 @@ enum SMS_DATA
 	SMS_TPDU_UDL,
 	SMS_TPDU_STATUS,
 	SMS_TPDU_SCTS,
-	SMS_TPDU_DISCHARGE
+	SMS_TPDU_DISCHARGE,
+	SMS_TPDU_SINGLE_SHIFT,
+	SMS_TPDU_LOCKING_SHIFT,
+	SMS_TPDU_UDH,
+	SMS_TPDU_MMS,
+	SMS_TPDU_AUTO_ALPHABET,
+	SMS_TPDU_PART,
+	SMS_TPDU_COMMAND,
+	SMS_TPDU_NUMBER,
+	SMS_TPDU_FCS
 };
 
 // Types of the PDU-Message
@@ -112,6 +121,9 @@ typedef enum _pdu_message_type
 // Only the supported ones are listed.
 // Defined in TS 23.040, Sec. 9.2.3.24 and 9.2.3.24.1
 #define TP_UDH_IE_CONCAT_SM_8BIT_REF 0x00 // 9.2.3.24
+#define TP_UDH_IE_CONCAT_SM_16BIT_REF 0x08		   // 9.2.3.24.8
+#define TP_UDH_IE_NATIONAL_LANG_SINGLE_SHIFT 0x24  // 9.2.3.24.15
+#define TP_UDH_IE_NATIONAL_LANG_LOCKING_SHIFT 0x25 // 9.2.3.24.16
 struct ie_concat_sm_8bit_ref
 {
 	unsigned char ref; //Concatenated short message reference number
@@ -161,6 +173,22 @@ typedef struct _sms_pdu
 	time_t scts;		  // TP-SCTS (DELIVER, STATUS-REPORT), 0: now
 	time_t discharge;	  // TP-DT (STATUS-REPORT), 0: now
 	unsigned char status; // TP-ST (STATUS-REPORT)
+	// National language identifiers (3GPP TS 23.038 6.2.1.2.4), 0: none
+	unsigned char lang_single;	// single shift table of the text
+	unsigned char lang_locking; // locking shift table of the text
+	// Concatenated short message (3GPP TS 23.040 9.2.3.24.1, 9.2.3.24.8)
+	unsigned char mp_present; // received: the header has the element
+	unsigned short mp_ref;	  // reference number, above 255: 16 bit element
+	unsigned char mp_max;	  // number of parts
+	unsigned char mp_seq;	  // number of this part
+	str udh; // received: the header elements; sending: further elements
+	unsigned char more_messages; // sending: TP-MMS says more are waiting
+	unsigned char
+			auto_alphabet; // sending: UCS2 when 7 bit cannot hold the text
+	int part; // sending: the part of a long text that $smsbody builds
+	unsigned char command_type;	  // TP-CT (COMMAND)
+	unsigned char message_number; // TP-MN (COMMAND)
+	unsigned char fcs; // TP-FCS of the report in an RP-ERROR, 0: none
 } sms_pdu_t;
 
 // RP-Data of the message
@@ -215,6 +243,8 @@ void freeRP_DATA(sms_rp_data_t *rpdata)
 			pkg_free(rpdata->pdu.payload.sm.s);
 		if(rpdata->pdu.ud.s)
 			pkg_free(rpdata->pdu.ud.s);
+		if(rpdata->pdu.udh.s)
+			pkg_free(rpdata->pdu.udh.s);
 	}
 }
 
@@ -222,6 +252,9 @@ void freeRP_DATA(sms_rp_data_t *rpdata)
 #define BITMASK_8BITS 0xFF
 #define BITMASK_HIGH_4BITS 0xF0
 #define BITMASK_LOW_4BITS 0x0F
+// Type-of-number "alphanumeric" in an address (3GPP TS 23.040 9.1.2.5)
+#define SMS_TON_MASK 0x70
+#define SMS_TON_ALPHANUMERIC 0x50
 #define BITMASK_TP_UDHI 0x40
 #define BITMASK_TP_VPF 0x18
 #define BITMASK_TP_VPF_RELATIVE 0x10
@@ -357,44 +390,6 @@ static void DecodeTime(char *buffer, struct tm *decoded_time)
 			((buffer[5] & 0x0F) * 10) + ((buffer[5] >> 4) & 0x0F);
 }
 
-//The function is called GetXXX but it actually creates the IE if it doesn't exist
-static struct ie_concat_sm_8bit_ref *GetConcatShortMsg8bitRefIE(
-		sms_rp_data_t *rp_data)
-{
-	tp_udh_inf_element_t *ie = rp_data->pdu.payload.header;
-	tp_udh_inf_element_t *prev = rp_data->pdu.payload.header;
-	//Look for Concatenated SM 8bit Reference IE
-	while(ie) {
-		if(ie->identifier == TP_UDH_IE_CONCAT_SM_8BIT_REF)
-			break;
-		prev = ie;
-		ie = ie->next;
-	}
-
-	if(ie == NULL) {
-		//If not found - create it
-		ie = pkg_malloc(sizeof(tp_udh_inf_element_t));
-		if(ie == NULL) {
-			LM_ERR("no more pkg\n");
-			return NULL;
-		}
-		memset(ie, 0, sizeof(tp_udh_inf_element_t));
-		ie->identifier = TP_UDH_IE_CONCAT_SM_8BIT_REF;
-
-		if(prev) {
-			//If the previous IE is not NULL - link to it
-			prev->next = ie;
-		} else {
-			//There are not IEs at all
-			rp_data->pdu.payload.header = ie;
-			//Set TP-UDHI flag to 1
-			rp_data->pdu.flags |= BITMASK_TP_UDHI;
-		}
-	}
-
-	return &(ie->concat_sm_8bit_ref);
-}
-
 // Fail the decoding unless n more octets are left in the body at offset p
 #define SMS_BODY_CHECK(n)                                                \
 	do {                                                                 \
@@ -407,6 +402,49 @@ static struct ie_concat_sm_8bit_ref *GetConcatShortMsg8bitRefIE(
 	} while(0)
 
 // Decode SMS-Body into the given structure:
+// Decodes a TP address field at offset *pp (3GPP TS 23.040 9.1.2.5): the
+// number of useful semi-octets, the type octet, the value. An alphanumeric
+// address comes out as UTF-8 text, any other as its digits.
+static int DecodeTPAddress(str body, int *pp, unsigned char *flags, str *out)
+{
+	int p = *pp;
+	int len, octets, n;
+
+	SMS_BODY_CHECK(2);
+	len = (unsigned char)body.s[p++];
+	if(len > 20) {
+		LM_ERR("address of %d semi-octets is too long\n", len);
+		return -1;
+	}
+	*flags = (unsigned char)body.s[p++];
+	octets = (len + 1) / 2;
+	SMS_BODY_CHECK(octets);
+	if(len > 0) {
+		if((*flags & SMS_TON_MASK) == SMS_TON_ALPHANUMERIC) {
+			unsigned char septets[12];
+			n = sms_unpack7((unsigned char *)&body.s[p], octets, 0, len * 4 / 7,
+					septets);
+			out->s = pkg_malloc(3 * n + 1);
+			if(out->s == NULL) {
+				LM_ERR("no more pkg\n");
+				return -1;
+			}
+			out->len = sms_gsm7_to_utf8(septets, n, out->s, 3 * n + 1);
+			if(out->len < 0)
+				out->len = 0;
+		} else {
+			out->s = pkg_malloc(len);
+			if(out->s == NULL) {
+				LM_ERR("no more pkg\n");
+				return -1;
+			}
+			out->len = DecodePhoneNumber(&body.s[p], len, *out);
+		}
+	}
+	*pp = p + octets;
+	return 0;
+}
+
 int decode_3gpp_sms(struct sip_msg *msg)
 {
 	str body;
@@ -506,25 +544,16 @@ int decode_3gpp_sms(struct sip_msg *msg)
 				// 3GPP TS 23.040 9.2.2.3 SMS-STATUS-REPORT
 				if(_smsops_rp_data->msg_type == RP_DATA_NETWORK_TO_MS
 						&& _smsops_rp_data->pdu.msg_type == STATUS_REPORT) {
-					SMS_BODY_CHECK(2);
+					SMS_BODY_CHECK(1);
 					_smsops_rp_data->pdu.reference = (unsigned char)body.s[p++];
 					// TP-RA
-					len = (unsigned char)body.s[p++];
-					// flags, digits, TP-SCTS, TP-DT, TP-ST
-					SMS_BODY_CHECK(1 + (len + 1) / 2 + 7 + 7 + 1);
-					_smsops_rp_data->pdu.destination_flags =
-							(unsigned char)body.s[p++];
-					if(len > 0) {
-						_smsops_rp_data->pdu.destination.s = pkg_malloc(len);
-						if(_smsops_rp_data->pdu.destination.s == NULL) {
-							LM_ERR("no more pkg\n");
-							return -1;
-						}
-						_smsops_rp_data->pdu.destination.len = len;
-						DecodePhoneNumber(&body.s[p], len,
-								_smsops_rp_data->pdu.destination);
-						p += (len + 1) / 2;
-					}
+					if(DecodeTPAddress(body, &p,
+							   &_smsops_rp_data->pdu.destination_flags,
+							   &_smsops_rp_data->pdu.destination)
+							< 0)
+						return -1;
+					// TP-SCTS, TP-DT, TP-ST
+					SMS_BODY_CHECK(7 + 7 + 1);
 					_smsops_rp_data->pdu.scts = DecodeTimestamp(&body.s[p]);
 					p += 7;
 					_smsops_rp_data->pdu.discharge =
@@ -534,65 +563,56 @@ int decode_3gpp_sms(struct sip_msg *msg)
 					return 1;
 				}
 
-				if(_smsops_rp_data->pdu.msg_type == SUBMIT
-						|| _smsops_rp_data->pdu.msg_type == COMMAND) {
-					SMS_BODY_CHECK(1);
+				// 3GPP TS 23.040 9.2.2.4 SMS-COMMAND
+				if(_smsops_rp_data->msg_type == RP_DATA_MS_TO_NETWORK
+						&& _smsops_rp_data->pdu.msg_type == COMMAND) {
+					// TP-MR, TP-PID, TP-CT, TP-MN
+					SMS_BODY_CHECK(4);
 					_smsops_rp_data->pdu.reference = (unsigned char)body.s[p++];
+					_smsops_rp_data->pdu.pid = (unsigned char)body.s[p++];
+					_smsops_rp_data->pdu.command_type =
+							(unsigned char)body.s[p++];
+					_smsops_rp_data->pdu.message_number =
+							(unsigned char)body.s[p++];
+					// TP-DA
+					if(DecodeTPAddress(body, &p,
+							   &_smsops_rp_data->pdu.destination_flags,
+							   &_smsops_rp_data->pdu.destination)
+							< 0)
+						return -1;
+					// TP-CDL, TP-CD: kept as user data
+					SMS_BODY_CHECK(1);
+					len = (unsigned char)body.s[p++];
+					_smsops_rp_data->pdu.udl = (unsigned char)len;
+					if(len > 0) {
+						SMS_BODY_CHECK(len);
+						_smsops_rp_data->pdu.ud.s = pkg_malloc(len);
+						if(_smsops_rp_data->pdu.ud.s == NULL) {
+							LM_ERR("no more pkg\n");
+							return -1;
+						}
+						memcpy(_smsops_rp_data->pdu.ud.s, &body.s[p], len);
+						_smsops_rp_data->pdu.ud.len = len;
+					}
+					return 1;
 				}
 
 				if(_smsops_rp_data->pdu.msg_type == SUBMIT) {
-					// TP-DA
 					SMS_BODY_CHECK(1);
-					_smsops_rp_data->pdu.destination.len =
-							(unsigned char)body.s[p++];
-					if(_smsops_rp_data->pdu.destination.len > 0) {
-						// flags octet plus the BCD digits
-						SMS_BODY_CHECK(
-								1
-								+ (_smsops_rp_data->pdu.destination.len + 1)
-										  / 2);
-						_smsops_rp_data->pdu.destination_flags =
-								(unsigned char)body.s[p++];
-						_smsops_rp_data->pdu.destination.s = pkg_malloc(
-								_smsops_rp_data->pdu.destination.len);
-						DecodePhoneNumber(&body.s[p],
-								_smsops_rp_data->pdu.destination.len,
-								_smsops_rp_data->pdu.destination);
-						if(_smsops_rp_data->pdu.destination.len % 2 == 0) {
-							p += _smsops_rp_data->pdu.destination.len / 2;
-						} else {
-							p += (_smsops_rp_data->pdu.destination.len / 2) + 1;
-						}
-					}
+					_smsops_rp_data->pdu.reference = (unsigned char)body.s[p++];
+					// TP-DA
+					if(DecodeTPAddress(body, &p,
+							   &_smsops_rp_data->pdu.destination_flags,
+							   &_smsops_rp_data->pdu.destination)
+							< 0)
+						return -1;
 				} else if(_smsops_rp_data->pdu.msg_type == DELIVER) {
 					// TP-OA
-					SMS_BODY_CHECK(1);
-					_smsops_rp_data->pdu.originating_address.len =
-							(unsigned char)body.s[p++];
-					if(_smsops_rp_data->pdu.originating_address.len > 0) {
-						// flags octet plus the BCD digits
-						SMS_BODY_CHECK(
-								1
-								+ (_smsops_rp_data->pdu.originating_address.len
-										  + 1)
-										  / 2);
-						_smsops_rp_data->pdu.originating_address_flags =
-								(unsigned char)body.s[p++];
-						_smsops_rp_data->pdu.originating_address.s = pkg_malloc(
-								_smsops_rp_data->pdu.originating_address.len);
-						DecodePhoneNumber(&body.s[p],
-								_smsops_rp_data->pdu.originating_address.len,
-								_smsops_rp_data->pdu.originating_address);
-						if(_smsops_rp_data->pdu.originating_address.len % 2
-								== 0) {
-							p += _smsops_rp_data->pdu.originating_address.len
-								 / 2;
-						} else {
-							p += (_smsops_rp_data->pdu.originating_address.len
-										 / 2)
-								 + 1;
-						}
-					}
+					if(DecodeTPAddress(body, &p,
+							   &_smsops_rp_data->pdu.originating_address_flags,
+							   &_smsops_rp_data->pdu.originating_address)
+							< 0)
+						return -1;
 				}
 
 				SMS_BODY_CHECK(1);
@@ -676,6 +696,18 @@ int decode_3gpp_sms(struct sip_msg *msg)
 								LM_ERR("TP-User-Data-Length is bigger than the "
 									   "remaining message buffer!\n");
 								return -1;
+							}
+							// Keep the header elements as received
+							if(udh_len > 0) {
+								_smsops_rp_data->pdu.udh.s =
+										pkg_malloc(udh_len);
+								if(_smsops_rp_data->pdu.udh.s == NULL) {
+									LM_ERR("no more pkg\n");
+									return -1;
+								}
+								memcpy(_smsops_rp_data->pdu.udh.s, &body.s[p],
+										udh_len);
+								_smsops_rp_data->pdu.udh.len = udh_len;
 							}
 
 							//User-Data-Header
@@ -775,6 +807,55 @@ int decode_3gpp_sms(struct sip_msg *msg)
 							}
 						}
 
+						// 3GPP TS 23.038 6.2.1.2.5: national language shift
+						// tables named in the header; an element with a
+						// reserved or unknown identifier is ignored
+						{
+							tp_udh_inf_element_t *lang_ie =
+									_smsops_rp_data->pdu.payload.header;
+							for(; lang_ie; lang_ie = lang_ie->next) {
+								unsigned char id;
+								// Concatenation, 8 bit or 16 bit reference
+								if(lang_ie->identifier
+										== TP_UDH_IE_CONCAT_SM_8BIT_REF) {
+									_smsops_rp_data->pdu.mp_present = 1;
+									_smsops_rp_data->pdu.mp_ref =
+											lang_ie->concat_sm_8bit_ref.ref;
+									_smsops_rp_data->pdu.mp_max =
+											lang_ie->concat_sm_8bit_ref
+													.max_num_sm;
+									_smsops_rp_data->pdu.mp_seq =
+											lang_ie->concat_sm_8bit_ref.seq;
+									continue;
+								}
+								if(lang_ie->identifier
+												== TP_UDH_IE_CONCAT_SM_16BIT_REF
+										&& lang_ie->data.len == 4
+										&& lang_ie->data.s != NULL) {
+									unsigned char *v =
+											(unsigned char *)lang_ie->data.s;
+									_smsops_rp_data->pdu.mp_present = 1;
+									_smsops_rp_data->pdu.mp_ref =
+											(v[0] << 8) | v[1];
+									_smsops_rp_data->pdu.mp_max = v[2];
+									_smsops_rp_data->pdu.mp_seq = v[3];
+									continue;
+								}
+								if(lang_ie->data.len != 1
+										|| lang_ie->data.s == NULL)
+									continue;
+								id = (unsigned char)lang_ie->data.s[0];
+								if(lang_ie->identifier
+												== TP_UDH_IE_NATIONAL_LANG_SINGLE_SHIFT
+										&& sms_lang_single_table(id))
+									_smsops_rp_data->pdu.lang_single = id;
+								else if(lang_ie->identifier
+												== TP_UDH_IE_NATIONAL_LANG_LOCKING_SHIFT
+										&& id >= 1 && id <= SMS_LANG_MAX)
+									_smsops_rp_data->pdu.lang_locking = id;
+							}
+						}
+
 						// Check for malicious length
 						if(len <= 0) {
 							LM_ERR("Length of TP-User-Data payload is less "
@@ -810,7 +891,9 @@ int decode_3gpp_sms(struct sip_msg *msg)
 							unsigned char septets[160];
 							j = sms_unpack7((unsigned char *)&body.s[p],
 									body.len - p, fill_bits, len, septets);
-							j = sms_gsm7_to_utf8(septets, j,
+							j = sms_gsm7_to_utf8_lang(septets, j,
+									_smsops_rp_data->pdu.lang_locking,
+									_smsops_rp_data->pdu.lang_single,
 									_smsops_rp_data->pdu.payload.sm.s, blen);
 						} else if(alphabet == SMS_ALPHABET_UCS2) {
 							// UCS2 (UTF-16) to UTF-8
@@ -835,7 +918,14 @@ int decode_3gpp_sms(struct sip_msg *msg)
 			if(len > 0) {
 				SMS_BODY_CHECK(len);
 				_smsops_rp_data->cause = (unsigned char)body.s[p] & 0x7F;
+				p += len;
 			}
+			// RP-User Data (IEI 0x41) with an SMS-DELIVER-REPORT or
+			// SMS-SUBMIT-REPORT for RP-ERROR: its second octet is TP-FCS
+			// (3GPP TS 23.040 9.2.2.1a, 9.2.2.2a)
+			if(body.len - p >= 4 && (unsigned char)body.s[p] == 0x41
+					&& (unsigned char)body.s[p + 1] >= 2)
+				_smsops_rp_data->pdu.fcs = (unsigned char)body.s[p + 3];
 		}
 	}
 
@@ -940,23 +1030,218 @@ int pv_sms_ack(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 
 
 #define SMS_BODY_SIZE 512
+// Octets of user data in a short message, and of the header elements next
+// to the length octet of the header (3GPP TS 23.040 9.2.3.24)
+#define SMS_UD_MAX 140
+#define SMS_UDH_MAX (SMS_UD_MAX - 1)
 #define SMS_MAX_ADDRESS_DIGITS 20
 
-// The concatenation element set for sending, NULL when there is none
-static struct ie_concat_sm_8bit_ref *FindConcatShortMsg8bitRefIE(
-		sms_rp_data_t *rp_data)
+// What $smsbody sends as user data when the text is given as $tpdu(payload)
+typedef struct sms_send_text
 {
-	tp_udh_inf_element_t *ie = rp_data->pdu.payload.header;
+	int alphabet;	   // SMS_ALPHABET_*
+	unsigned char dcs; // TP-DCS, changed when the alphabet was chosen here
+	int lang_locking;  // national language tables in use
+	int lang_single;
+	unsigned char *units; // septets (7 bit) or octets
+	int own;			  // units is pkg memory
+	int count;			  // number of units
+	int parts;			  // short messages the text needs
+	int concat;			  // a concatenation element is written
+	int manual;			  // ... with the values the script gave
+	int udh_len;		  // octets of the header with its length octet, 0: none
+	int start;			  // the units of the part to build
+	int len;
+} sms_send_text_t;
 
-	while(ie) {
-		if(ie->identifier == TP_UDH_IE_CONCAT_SM_8BIT_REF)
-			return (ie->concat_sm_8bit_ref.max_num_sm
-						   && ie->concat_sm_8bit_ref.seq)
-						   ? &ie->concat_sm_8bit_ref
-						   : NULL;
-		ie = ie->next;
+static void sms_send_text_free(sms_send_text_t *t)
+{
+	if(t->own && t->units)
+		pkg_free(t->units);
+	t->units = NULL;
+}
+
+// Header elements: identifier, length, data; repeated
+static int sms_udh_valid(str *udh)
+{
+	int i = 0;
+
+	while(i < udh->len) {
+		if(i + 2 > udh->len)
+			return 0;
+		i += 2 + (unsigned char)udh->s[i + 1];
 	}
-	return NULL;
+	return i == udh->len;
+}
+
+// Units of text a short message holds next to a header of udh_len octets
+// (3GPP TS 23.040 9.2.3.24: 140 octets, 7 bit text on a septet boundary)
+static int sms_part_capacity(int alphabet, int udh_len)
+{
+	int octets = SMS_UD_MAX - udh_len;
+
+	if(octets <= 0)
+		return 0;
+	if(alphabet == SMS_ALPHABET_GSM7)
+		return octets * 8 / 7;
+	if(alphabet == SMS_ALPHABET_UCS2)
+		return octets & ~1;
+	return octets;
+}
+
+// End of the part that starts at pos and holds up to cap units. An escape
+// and its character, and the two halves of a surrogate pair, stay together.
+static int sms_part_end(sms_send_text_t *t, int pos, int cap)
+{
+	int i = pos, step;
+
+	while(i < t->count) {
+		if(t->alphabet == SMS_ALPHABET_GSM7)
+			step = (t->units[i] == 0x1B && i + 1 < t->count) ? 2 : 1;
+		else if(t->alphabet == SMS_ALPHABET_UCS2)
+			step = ((t->units[i] & 0xFC) == 0xD8 && i + 3 < t->count) ? 4 : 2;
+		else
+			step = 1;
+		if(i + step - pos > cap)
+			break;
+		i += step;
+	}
+	return i;
+}
+
+// Converts $tpdu(payload) to the alphabet of the message and works out the
+// header and the parts. sms_send_text_free() has to follow a return of 0.
+static int sms_send_text_prepare(sms_rp_data_t *d, sms_send_text_t *t)
+{
+	str *text = &d->pdu.payload.sm;
+	int fixed, cap, pos, end, r, size;
+
+	memset(t, 0, sizeof(sms_send_text_t));
+	if(d->pdu.udh.len > 0 && !sms_udh_valid(&d->pdu.udh)) {
+		LM_ERR("the header elements given are not well formed\n");
+		return -1;
+	}
+	t->dcs = d->pdu.coding;
+	t->alphabet = sms_dcs_alphabet(t->dcs);
+
+	if(t->alphabet == SMS_ALPHABET_GSM7) {
+		// National language shift tables apply to 7 bit text only; a
+		// language without a locking shift table uses the default alphabet
+		if(sms_lang_single_table(d->pdu.lang_single))
+			t->lang_single = d->pdu.lang_single;
+		if(sms_lang_locking_table(d->pdu.lang_locking))
+			t->lang_locking = d->pdu.lang_locking;
+		size = 2 * text->len + 2;
+		t->units = pkg_malloc(size);
+		if(t->units == NULL) {
+			LM_ERR("no more pkg\n");
+			return -1;
+		}
+		t->own = 1;
+		r = sms_utf8_to_gsm7_lang(text->s, text->len, t->lang_locking,
+				t->lang_single, t->units, size);
+		if(r == -2 && d->pdu.auto_alphabet) {
+			// UCS2 instead, the group and message class of TP-DCS kept
+			// (3GPP TS 23.038 4)
+			sms_send_text_free(t);
+			t->alphabet = SMS_ALPHABET_UCS2;
+			t->lang_single = 0;
+			t->lang_locking = 0;
+			if((t->dcs & 0x80) == 0x00)
+				t->dcs = (t->dcs & 0xF3) | 0x08;
+			else if((t->dcs & 0xF0) == 0xF0)
+				t->dcs = 0x18 | (t->dcs & 0x03);
+			else if((t->dcs & 0xE0) == 0xC0)
+				t->dcs = 0xE0 | (t->dcs & 0x0F);
+			else
+				t->dcs = 0x08;
+		} else if(r < 0) {
+			if(r == -2)
+				LM_ERR("the text has characters the 7 bit alphabet in use "
+					   "does not have (locking shift %d, single shift %d), "
+					   "use UCS2 (coding 8) or $tpdu(auto_alphabet)\n",
+						t->lang_locking, t->lang_single);
+			else
+				LM_ERR("the text is not valid UTF-8\n");
+			sms_send_text_free(t);
+			return -1;
+		} else {
+			t->count = r;
+		}
+	}
+	if(t->alphabet == SMS_ALPHABET_UCS2) {
+		size = 2 * text->len + 4;
+		t->units = pkg_malloc(size);
+		if(t->units == NULL) {
+			LM_ERR("no more pkg\n");
+			return -1;
+		}
+		t->own = 1;
+		r = sms_utf8_to_ucs2(text->s, text->len, t->units, size);
+		if(r < 0) {
+			LM_ERR("the text is not valid UTF-8\n");
+			sms_send_text_free(t);
+			return -1;
+		}
+		t->count = r;
+	} else if(t->alphabet == SMS_ALPHABET_8BIT) {
+		t->units = (unsigned char *)text->s;
+		t->count = text->len;
+	}
+
+	// Header: shift tables, further elements, concatenation
+	fixed = (t->lang_single ? 3 : 0) + (t->lang_locking ? 3 : 0)
+			+ d->pdu.udh.len;
+	t->manual = (d->pdu.mp_max && d->pdu.mp_seq && d->pdu.part == 0);
+	if(t->manual) {
+		t->concat = 1;
+	} else if(t->count
+			  > sms_part_capacity(t->alphabet, fixed ? fixed + 1 : 0)) {
+		t->concat = 1;
+	}
+	if(t->concat)
+		fixed += (d->pdu.mp_ref > 255) ? 6 : 5;
+	t->udh_len = fixed ? fixed + 1 : 0;
+	// The user data of a short message, header included, has 140 octets
+	// (3GPP TS 23.040 9.2.3.24). The elements given with $tpdu(udh) and
+	// those written here for the shift tables and the concatenation have
+	// to fit, whatever the length of the text.
+	if(t->udh_len > SMS_UD_MAX) {
+		LM_ERR("the header of %d octets does not fit into a short message\n",
+				t->udh_len);
+		sms_send_text_free(t);
+		return -1;
+	}
+	cap = sms_part_capacity(t->alphabet, t->udh_len);
+
+	if(t->manual || !t->concat) {
+		if(t->count > cap) {
+			LM_ERR("the text is too long for one short message\n");
+			sms_send_text_free(t);
+			return -1;
+		}
+		t->parts = 1;
+		t->start = 0;
+		t->len = t->count;
+		return 0;
+	}
+	// Parts of a long text (3GPP TS 23.040 9.2.3.24.1)
+	pos = 0;
+	while(pos < t->count) {
+		end = sms_part_end(t, pos, cap);
+		if(end == pos || t->parts == 255) {
+			LM_ERR("the text does not fit into 255 short messages\n");
+			sms_send_text_free(t);
+			return -1;
+		}
+		t->parts++;
+		if(t->parts == d->pdu.part) {
+			t->start = pos;
+			t->len = end - pos;
+		}
+		pos = end;
+	}
+	return 0;
 }
 
 // Writes an address: the given length octet, the type octet, the digits
@@ -965,6 +1250,20 @@ static int PutAddress(
 {
 	int i;
 
+	if(!rp_layer && (flags & SMS_TON_MASK) == SMS_TON_ALPHANUMERIC) {
+		// Text of the GSM 7 bit default alphabet; the length field counts
+		// the useful semi-octets (3GPP TS 23.040 9.1.2.5)
+		unsigned char septets[11];
+		int n = sms_utf8_to_gsm7(number.s, number.len, septets, 11);
+		if(n < 0)
+			return -1;
+		i = sms_pack7(septets, n, 0, &out[2], 10);
+		if(i < 0)
+			return -1;
+		out[0] = (unsigned char)((n * 7 + 3) / 4);
+		out[1] = flags;
+		return 2 + i;
+	}
 	if(number.len > SMS_MAX_ADDRESS_DIGITS)
 		return -1;
 	i = EncodePhoneNumber(
@@ -987,8 +1286,8 @@ int pv_sms_body(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 	static str body = {buffer, 0};
 	unsigned char *b = (unsigned char *)buffer;
 	sms_rp_data_t *d = _smsops_rp_send_data;
-	struct ie_concat_sm_8bit_ref *concat = NULL;
-	int n = 0, i, lenpos, udlpos, udh_len = 0, fill_bits = 0;
+	sms_send_text_t text;
+	int n = 0, i, lenpos, udlpos, fill_bits = 0, have_text = 0;
 
 	if(d == NULL) {
 		LM_ERR("no short message data was set\n");
@@ -1009,6 +1308,17 @@ int pv_sms_body(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 			|| d->msg_type == RP_ERROR_MS_TO_NETWORK) {
 		b[n++] = 1; // RP-Cause: one octet follows
 		b[n++] = d->cause & 0x7F;
+		if(d->pdu.fcs) {
+			// RP-User Data with an SMS-SUBMIT-REPORT for RP-ERROR
+			// (3GPP TS 23.040 9.2.2.2a): TP-MTI, TP-FCS, TP-PI, TP-SCTS
+			b[n++] = 0x41;
+			b[n++] = 10;
+			b[n++] = SUBMIT;
+			b[n++] = d->pdu.fcs;
+			b[n++] = 0x00;
+			EncodeTimeAt((char *)&b[n], d->pdu.scts);
+			n += 7;
+		}
 		body.len = n;
 		return pv_get_strval(msg, param, res, &body);
 	}
@@ -1043,7 +1353,10 @@ int pv_sms_body(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 	///////////////////////////////////////////////////
 	if(d->pdu.msg_type == STATUS_REPORT) {
 		// 3GPP TS 23.040 9.2.2.3 SMS-STATUS-REPORT, no more messages to send
-		b[n++] = STATUS_REPORT | (d->pdu.flags & 0xF8) | 0x4;
+		b[n] = STATUS_REPORT | (d->pdu.flags & 0xF8) | 0x4;
+		if(d->pdu.more_messages)
+			b[n] &= ~0x4;
+		n++;
 		b[n++] = d->pdu.reference;
 		// TP-RA: the recipient of the message the report is about
 		i = PutAddress(&b[n], d->pdu.destination, d->pdu.destination_flags, 0);
@@ -1063,34 +1376,50 @@ int pv_sms_body(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 	}
 
 	// 3GPP TS 23.040 9.2.2.1 SMS-DELIVER
-	if(d->pdu.ud.s == NULL)
-		concat = FindConcatShortMsg8bitRefIE(d);
-	// We've always got no more messages to send.
+	if(d->pdu.ud.s == NULL) {
+		if(sms_send_text_prepare(d, &text) < 0)
+			return -1;
+		have_text = 1;
+		if(text.parts > 1 && (d->pdu.part < 1 || d->pdu.part > text.parts)) {
+			LM_ERR("the text needs %d short messages: set $tpdu(part) to "
+				   "the part to build, 1 to $smsparts\n",
+					text.parts);
+			sms_send_text_free(&text);
+			return -1;
+		}
+	}
+	// 3GPP TS 23.040 9.2.3.2: bit 2 set says no more messages are waiting
 	b[n] = d->pdu.msg_type | d->pdu.flags | 0x4;
-	if(concat)
-		b[n] |= BITMASK_TP_UDHI;
-	else if(d->pdu.ud.s == NULL)
-		b[n] &= ~BITMASK_TP_UDHI;
+	if(d->pdu.more_messages)
+		b[n] &= ~0x4;
+	if(have_text) {
+		if(text.udh_len)
+			b[n] |= BITMASK_TP_UDHI;
+		else
+			b[n] &= ~BITMASK_TP_UDHI;
+	}
 	n++;
 	// Originating Address:
 	i = PutAddress(&b[n], d->pdu.originating_address,
 			d->pdu.originating_address_flags, 0);
 	if(i < 0) {
 		LM_ERR("invalid originating address\n");
+		if(have_text)
+			sms_send_text_free(&text);
 		return -1;
 	}
 	n += i;
 	// Protocol ID
 	b[n++] = d->pdu.pid;
 	// Data coding scheme (0 => default 7 Bit)
-	b[n++] = d->pdu.coding;
+	b[n++] = have_text ? text.dcs : d->pdu.coding;
 	// Service-Center-Timestamp (always 7 octets)
 	EncodeTimeAt((char *)&b[n], d->pdu.scts);
 	n += 7;
 	udlpos = n;
 	b[n++] = 0x00;
 
-	if(d->pdu.ud.s) {
+	if(!have_text) {
 		// User data given as on the wire: length and octets unchanged
 		if(d->pdu.ud.len > 140) {
 			LM_ERR("user data of %d octets is too long\n", d->pdu.ud.len);
@@ -1100,72 +1429,90 @@ int pv_sms_body(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 		memcpy(&b[n], d->pdu.ud.s, d->pdu.ud.len);
 		n += d->pdu.ud.len;
 	} else {
-		if(concat) {
-			b[n++] = 5; // always 5 for TP_UDH_IE_CONCAT_SM_8BIT_REF
-			b[n++] = TP_UDH_IE_CONCAT_SM_8BIT_REF;
-			b[n++] = 3; // always 3 for TP_UDH_IE_CONCAT_SM_8BIT_REF
-			b[n++] = concat->ref;
-			b[n++] = concat->max_num_sm;
-			b[n++] = concat->seq;
-			udh_len = 6;
-		}
-		switch(sms_dcs_alphabet(d->pdu.coding)) {
-			case SMS_ALPHABET_GSM7: {
-				unsigned char septets[160];
-				int udh_septets;
-				// 3GPP TS 23.040 9.2.3.24: the text starts on a septet boundary
-				fill_bits = (7 - (udh_len * 8) % 7) % 7;
-				udh_septets = (udh_len * 8 + fill_bits) / 7;
-				i = sms_utf8_to_gsm7(d->pdu.payload.sm.s, d->pdu.payload.sm.len,
-						septets, 160 - udh_septets);
-				if(i == -2) {
-					LM_ERR("the text has characters the GSM 7 bit default "
-						   "alphabet does not have, use UCS2 (coding 8)\n");
-					return -1;
+		// User data header: length octet, then the elements
+		if(text.udh_len) {
+			b[n++] = (unsigned char)(text.udh_len - 1);
+			if(text.concat) {
+				unsigned char max = text.manual ? d->pdu.mp_max : text.parts;
+				unsigned char seq = text.manual ? d->pdu.mp_seq : d->pdu.part;
+				if(d->pdu.mp_ref > 255) {
+					// 3GPP TS 23.040 9.2.3.24.8
+					b[n++] = TP_UDH_IE_CONCAT_SM_16BIT_REF;
+					b[n++] = 4;
+					b[n++] = (unsigned char)(d->pdu.mp_ref >> 8);
+					b[n++] = (unsigned char)(d->pdu.mp_ref & 0xFF);
+				} else {
+					// 3GPP TS 23.040 9.2.3.24.1
+					b[n++] = TP_UDH_IE_CONCAT_SM_8BIT_REF;
+					b[n++] = 3;
+					b[n++] = (unsigned char)d->pdu.mp_ref;
 				}
-				if(i < 0) {
-					LM_ERR("the text is %s\n",
-							i == -1 ? "too long for one short message"
-									: "not valid UTF-8");
-					return -1;
-				}
-				b[udlpos] = (unsigned char)(udh_septets + i);
-				i = sms_pack7(septets, i, fill_bits, &b[n], 140 - udh_len);
-				if(i < 0) {
-					LM_ERR("the text is too long for one short message\n");
-					return -1;
-				}
-				n += i;
-				break;
+				b[n++] = max;
+				b[n++] = seq;
 			}
-			case SMS_ALPHABET_UCS2:
-				i = sms_utf8_to_ucs2(d->pdu.payload.sm.s, d->pdu.payload.sm.len,
-						&b[n], 140 - udh_len);
-				if(i < 0) {
-					LM_ERR("the text is %s\n",
-							i == -1 ? "too long for one short message"
-									: "not valid UTF-8");
-					return -1;
-				}
-				b[udlpos] = (unsigned char)(udh_len + i);
-				n += i;
-				break;
-			default: // 8 bit data
-				if(d->pdu.payload.sm.len > 140 - udh_len) {
-					LM_ERR("the data is too long for one short message\n");
-					return -1;
-				}
-				memcpy(&b[n], d->pdu.payload.sm.s, d->pdu.payload.sm.len);
-				b[udlpos] = (unsigned char)(udh_len + d->pdu.payload.sm.len);
-				n += d->pdu.payload.sm.len;
-				break;
+			// 3GPP TS 23.040 9.2.3.24.15 and 9.2.3.24.16
+			if(text.lang_single) {
+				b[n++] = TP_UDH_IE_NATIONAL_LANG_SINGLE_SHIFT;
+				b[n++] = 1;
+				b[n++] = (unsigned char)text.lang_single;
+			}
+			if(text.lang_locking) {
+				b[n++] = TP_UDH_IE_NATIONAL_LANG_LOCKING_SHIFT;
+				b[n++] = 1;
+				b[n++] = (unsigned char)text.lang_locking;
+			}
+			if(d->pdu.udh.len > 0) {
+				memcpy(&b[n], d->pdu.udh.s, d->pdu.udh.len);
+				n += d->pdu.udh.len;
+			}
 		}
+		if(text.alphabet == SMS_ALPHABET_GSM7) {
+			// 3GPP TS 23.040 9.2.3.24: the text starts on a septet boundary
+			fill_bits = (7 - (text.udh_len * 8) % 7) % 7;
+			b[udlpos] = (unsigned char)((text.udh_len * 8 + fill_bits) / 7
+										+ text.len);
+			i = sms_pack7(text.units + text.start, text.len, fill_bits, &b[n],
+					140 - text.udh_len);
+			if(i < 0) {
+				LM_ERR("the text is too long for one short message\n");
+				sms_send_text_free(&text);
+				return -1;
+			}
+			n += i;
+		} else {
+			memcpy(&b[n], text.units + text.start, text.len);
+			b[udlpos] = (unsigned char)(text.udh_len + text.len);
+			n += text.len;
+		}
+		sms_send_text_free(&text);
 	}
 
 	// Update the len of the PDU
 	b[lenpos] = (unsigned char)(n - lenpos - 1);
 	body.len = n;
 	return pv_get_strval(msg, param, res, &body);
+}
+
+/*
+ * Number of short messages the text set for sending needs
+ */
+int pv_sms_parts(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
+{
+	sms_rp_data_t *d = _smsops_rp_send_data;
+	sms_send_text_t text;
+	int parts;
+
+	if(d == NULL)
+		return -1;
+	if(d->pdu.ud.s != NULL || d->pdu.msg_type == STATUS_REPORT
+			|| (d->msg_type != RP_DATA_NETWORK_TO_MS
+					&& d->msg_type != RP_DATA_MS_TO_NETWORK))
+		return pv_get_sintval(msg, param, res, 1);
+	if(sms_send_text_prepare(d, &text) < 0)
+		return -1;
+	parts = text.parts;
+	sms_send_text_free(&text);
+	return pv_get_sintval(msg, param, res, parts);
 }
 
 int pv_get_sms(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
@@ -1218,36 +1565,21 @@ int pv_get_sms(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 		case SMS_TPDU_ORIGINATING_ADDRESS:
 			return pv_get_strval(
 					msg, param, res, &_smsops_rp_data->pdu.originating_address);
-		case SMS_UDH_CONCATSM_REF: {
-			tp_udh_inf_element_t *ie = _smsops_rp_data->pdu.payload.header;
-			while(ie) {
-				if(ie->identifier == TP_UDH_IE_CONCAT_SM_8BIT_REF)
-					return pv_get_uintval(msg, param, res,
-							(unsigned int)ie->concat_sm_8bit_ref.ref);
-				ie = ie->next;
-			}
-			return -1;
-		}
-		case SMS_UDH_CONCATSM_MAX_NUM_SM: {
-			tp_udh_inf_element_t *ie = _smsops_rp_data->pdu.payload.header;
-			while(ie) {
-				if(ie->identifier == TP_UDH_IE_CONCAT_SM_8BIT_REF)
-					return pv_get_uintval(msg, param, res,
-							(unsigned int)ie->concat_sm_8bit_ref.max_num_sm);
-				ie = ie->next;
-			}
-			return -1;
-		}
-		case SMS_UDH_CONCATSM_SEQ: {
-			tp_udh_inf_element_t *ie = _smsops_rp_data->pdu.payload.header;
-			while(ie) {
-				if(ie->identifier == TP_UDH_IE_CONCAT_SM_8BIT_REF)
-					return pv_get_uintval(msg, param, res,
-							(unsigned int)ie->concat_sm_8bit_ref.seq);
-				ie = ie->next;
-			}
-			return -1;
-		}
+		case SMS_UDH_CONCATSM_REF:
+			if(!_smsops_rp_data->pdu.mp_present)
+				return -1;
+			return pv_get_uintval(
+					msg, param, res, (unsigned int)_smsops_rp_data->pdu.mp_ref);
+		case SMS_UDH_CONCATSM_MAX_NUM_SM:
+			if(!_smsops_rp_data->pdu.mp_present)
+				return -1;
+			return pv_get_uintval(
+					msg, param, res, (unsigned int)_smsops_rp_data->pdu.mp_max);
+		case SMS_UDH_CONCATSM_SEQ:
+			if(!_smsops_rp_data->pdu.mp_present)
+				return -1;
+			return pv_get_uintval(
+					msg, param, res, (unsigned int)_smsops_rp_data->pdu.mp_seq);
 		case SMS_TPDU_ORIGINATING_ADDRESS_FLAGS:
 			return pv_get_sintval(msg, param, res,
 					(int)_smsops_rp_data->pdu.originating_address_flags);
@@ -1290,6 +1622,39 @@ int pv_get_sms(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 		case SMS_TPDU_DISCHARGE:
 			return pv_get_sintval(
 					msg, param, res, (int)_smsops_rp_data->pdu.discharge);
+		case SMS_TPDU_UDH: {
+			static char udh_hex[2 * 256];
+			str val = {udh_hex, 0};
+			if(_smsops_rp_data->pdu.udh.len > 255)
+				return -1;
+			sms_hex_encode((unsigned char *)_smsops_rp_data->pdu.udh.s,
+					_smsops_rp_data->pdu.udh.len, udh_hex);
+			val.len = 2 * _smsops_rp_data->pdu.udh.len;
+			return pv_get_strval(msg, param, res, &val);
+		}
+		case SMS_TPDU_MMS:
+			// 3GPP TS 23.040 9.2.3.2: bit 2 set means no more messages
+			return pv_get_sintval(msg, param, res,
+					(_smsops_rp_data->pdu.flags & 0x04) ? 0 : 1);
+		case SMS_TPDU_AUTO_ALPHABET:
+		case SMS_TPDU_PART:
+			// only for sending
+			return -1;
+		case SMS_TPDU_COMMAND:
+			return pv_get_sintval(
+					msg, param, res, (int)_smsops_rp_data->pdu.command_type);
+		case SMS_TPDU_NUMBER:
+			return pv_get_sintval(
+					msg, param, res, (int)_smsops_rp_data->pdu.message_number);
+		case SMS_TPDU_FCS:
+			return pv_get_sintval(
+					msg, param, res, (int)_smsops_rp_data->pdu.fcs);
+		case SMS_TPDU_SINGLE_SHIFT:
+			return pv_get_sintval(
+					msg, param, res, (int)_smsops_rp_data->pdu.lang_single);
+		case SMS_TPDU_LOCKING_SHIFT:
+			return pv_get_sintval(
+					msg, param, res, (int)_smsops_rp_data->pdu.lang_locking);
 	}
 	return 0;
 }
@@ -1532,6 +1897,30 @@ int pv_set_sms(struct sip_msg *msg, pv_param_t *param, int op, pv_value_t *val)
 			}
 			_smsops_rp_send_data->pdu.discharge = (time_t)val->ri;
 			break;
+		case SMS_TPDU_SINGLE_SHIFT:
+			if(val == NULL) {
+				_smsops_rp_send_data->pdu.lang_single = 0;
+				return 0;
+			}
+			if(!(val->flags & PV_VAL_INT) || val->ri < 0
+					|| val->ri > SMS_LANG_MAX) {
+				LM_ERR("Invalid national language identifier\n");
+				return -1;
+			}
+			_smsops_rp_send_data->pdu.lang_single = (unsigned char)val->ri;
+			break;
+		case SMS_TPDU_LOCKING_SHIFT:
+			if(val == NULL) {
+				_smsops_rp_send_data->pdu.lang_locking = 0;
+				return 0;
+			}
+			if(!(val->flags & PV_VAL_INT) || val->ri < 0
+					|| val->ri > SMS_LANG_MAX) {
+				LM_ERR("Invalid national language identifier\n");
+				return -1;
+			}
+			_smsops_rp_send_data->pdu.lang_locking = (unsigned char)val->ri;
+			break;
 		case SMS_TPDU_UD:
 			// TP-User-Data as hex digits, sent as it is (see also "udl")
 			if(_smsops_rp_send_data->pdu.ud.s) {
@@ -1605,51 +1994,128 @@ int pv_set_sms(struct sip_msg *msg, pv_param_t *param, int op, pv_value_t *val)
 			memcpy(_smsops_rp_send_data->pdu.originating_address.s, val->rs.s,
 					val->rs.len);
 			break;
-		case SMS_UDH_CONCATSM_REF: {
+		case SMS_UDH_CONCATSM_REF:
+			if(val == NULL) {
+				_smsops_rp_send_data->pdu.mp_ref = 0;
+				return 0;
+			}
+			if(!(val->flags & PV_VAL_INT) || val->ri < 0 || val->ri > 65535) {
+				LM_ERR("Invalid value\n");
+				return -1;
+			}
+			_smsops_rp_send_data->pdu.mp_ref = (unsigned short)val->ri;
+			break;
+		case SMS_UDH_CONCATSM_MAX_NUM_SM:
+			if(val == NULL) {
+				_smsops_rp_send_data->pdu.mp_max = 0;
+				return 0;
+			}
+			if(!(val->flags & PV_VAL_INT) || val->ri < 0 || val->ri > 255) {
+				LM_ERR("Invalid value\n");
+				return -1;
+			}
+			_smsops_rp_send_data->pdu.mp_max = (unsigned char)val->ri;
+			break;
+		case SMS_UDH_CONCATSM_SEQ:
+			if(val == NULL) {
+				_smsops_rp_send_data->pdu.mp_seq = 0;
+				return 0;
+			}
+			if(!(val->flags & PV_VAL_INT) || val->ri < 0 || val->ri > 255) {
+				LM_ERR("Invalid value\n");
+				return -1;
+			}
+			_smsops_rp_send_data->pdu.mp_seq = (unsigned char)val->ri;
+			break;
+		case SMS_TPDU_MMS:
+			if(val == NULL) {
+				_smsops_rp_send_data->pdu.more_messages = 0;
+				return 0;
+			}
+			if(!(val->flags & PV_VAL_INT) || val->ri < 0 || val->ri > 1) {
+				LM_ERR("Invalid value\n");
+				return -1;
+			}
+			_smsops_rp_send_data->pdu.more_messages = (unsigned char)val->ri;
+			break;
+		case SMS_TPDU_AUTO_ALPHABET:
+			if(val == NULL) {
+				_smsops_rp_send_data->pdu.auto_alphabet = 0;
+				return 0;
+			}
+			if(!(val->flags & PV_VAL_INT) || val->ri < 0 || val->ri > 1) {
+				LM_ERR("Invalid value\n");
+				return -1;
+			}
+			_smsops_rp_send_data->pdu.auto_alphabet = (unsigned char)val->ri;
+			break;
+		case SMS_TPDU_PART:
+			if(val == NULL) {
+				_smsops_rp_send_data->pdu.part = 0;
+				return 0;
+			}
+			if(!(val->flags & PV_VAL_INT) || val->ri < 0 || val->ri > 255) {
+				LM_ERR("Invalid value\n");
+				return -1;
+			}
+			_smsops_rp_send_data->pdu.part = (int)val->ri;
+			break;
+		case SMS_TPDU_FCS:
+			if(val == NULL) {
+				_smsops_rp_send_data->pdu.fcs = 0;
+				return 0;
+			}
+			if(!(val->flags & PV_VAL_INT) || val->ri < 0 || val->ri > 255) {
+				LM_ERR("Invalid value\n");
+				return -1;
+			}
+			_smsops_rp_send_data->pdu.fcs = (unsigned char)val->ri;
+			break;
+		case SMS_TPDU_UDH:
+			// Further header elements as hex digits (element identifier,
+			// length, data; repeated)
+			if(_smsops_rp_send_data->pdu.udh.s) {
+				pkg_free(_smsops_rp_send_data->pdu.udh.s);
+				_smsops_rp_send_data->pdu.udh.s = 0;
+				_smsops_rp_send_data->pdu.udh.len = 0;
+			}
 			if(val == NULL)
 				return 0;
-			if(!(val->flags & PV_VAL_INT)) {
+			if(!(val->flags & PV_VAL_STR)) {
 				LM_ERR("Invalid type\n");
 				return -1;
 			}
-			struct ie_concat_sm_8bit_ref *concat =
-					GetConcatShortMsg8bitRefIE(_smsops_rp_send_data);
-			if(concat == NULL)
-				return -1;
-
-			concat->ref = (unsigned char)val->ri;
-			break;
-		}
-		case SMS_UDH_CONCATSM_MAX_NUM_SM: {
-			if(val == NULL)
-				return 0;
-			if(!(val->flags & PV_VAL_INT)) {
-				LM_ERR("Invalid type\n");
+			// Next to its length octet the header has at most 139 octets
+			// (3GPP TS 23.040 9.2.3.24); checked here, so that no value
+			// of any origin reaches $smsbody that cannot be sent
+			if(val->rs.len > 2 * SMS_UDH_MAX) {
+				LM_ERR("header elements of more than %d octets\n", SMS_UDH_MAX);
 				return -1;
 			}
-			struct ie_concat_sm_8bit_ref *concat =
-					GetConcatShortMsg8bitRefIE(_smsops_rp_send_data);
-			if(concat == NULL)
-				return -1;
-
-			concat->max_num_sm = (unsigned char)val->ri;
-			break;
-		}
-		case SMS_UDH_CONCATSM_SEQ: {
-			if(val == NULL)
-				return 0;
-			if(!(val->flags & PV_VAL_INT)) {
-				LM_ERR("Invalid type\n");
+			_smsops_rp_send_data->pdu.udh.s = pkg_malloc(val->rs.len / 2 + 1);
+			if(_smsops_rp_send_data->pdu.udh.s == NULL) {
+				LM_ERR("no more pkg\n");
 				return -1;
 			}
-			struct ie_concat_sm_8bit_ref *concat =
-					GetConcatShortMsg8bitRefIE(_smsops_rp_send_data);
-			if(concat == NULL)
+			_smsops_rp_send_data->pdu.udh.len =
+					sms_hex_decode(val->rs.s, val->rs.len,
+							(unsigned char *)_smsops_rp_send_data->pdu.udh.s,
+							val->rs.len / 2 + 1);
+			if(_smsops_rp_send_data->pdu.udh.len < 0) {
+				LM_ERR("header elements are not a string of hex digits\n");
+				pkg_free(_smsops_rp_send_data->pdu.udh.s);
+				_smsops_rp_send_data->pdu.udh.s = 0;
+				_smsops_rp_send_data->pdu.udh.len = 0;
 				return -1;
-
-			concat->seq = (unsigned char)val->ri;
+			}
+			if(!sms_udh_valid(&_smsops_rp_send_data->pdu.udh)) {
+				LM_ERR("header elements are not well formed\n");
+				pkg_free(_smsops_rp_send_data->pdu.udh.s);
+				_smsops_rp_send_data->pdu.udh.s = 0;
+				_smsops_rp_send_data->pdu.udh.len = 0;
+				return -1;
+			}
 			break;
-		}
 		case SMS_TPDU_ORIGINATING_ADDRESS_FLAGS: {
 			if(val == NULL) {
 				_smsops_rp_send_data->pdu.originating_address_flags = 0;
@@ -1788,6 +2254,12 @@ int pv_parse_tpdu_name(pv_spec_p sp, str *in)
 				sp->pvp.pvn.u.isname.name.n = SMS_ALL;
 			else if(strncmp(in->s, "udl", 3) == 0)
 				sp->pvp.pvn.u.isname.name.n = SMS_TPDU_UDL;
+			else if(strncmp(in->s, "udh", 3) == 0)
+				sp->pvp.pvn.u.isname.name.n = SMS_TPDU_UDH;
+			else if(strncmp(in->s, "mms", 3) == 0)
+				sp->pvp.pvn.u.isname.name.n = SMS_TPDU_MMS;
+			else if(strncmp(in->s, "fcs", 3) == 0)
+				sp->pvp.pvn.u.isname.name.n = SMS_TPDU_FCS;
 			else
 				goto error;
 			break;
@@ -1796,6 +2268,8 @@ int pv_parse_tpdu_name(pv_spec_p sp, str *in)
 				sp->pvp.pvn.u.isname.name.n = SMS_TPDU_TYPE;
 			else if(strncmp(in->s, "scts", 4) == 0)
 				sp->pvp.pvn.u.isname.name.n = SMS_TPDU_SCTS;
+			else if(strncmp(in->s, "part", 4) == 0)
+				sp->pvp.pvn.u.isname.name.n = SMS_TPDU_PART;
 			else
 				goto error;
 			break;
@@ -1816,12 +2290,16 @@ int pv_parse_tpdu_name(pv_spec_p sp, str *in)
 				sp->pvp.pvn.u.isname.name.n = SMS_TPDU_ORIGINATING_ADDRESS;
 			else if(strncmp(in->s, "status", 6) == 0)
 				sp->pvp.pvn.u.isname.name.n = SMS_TPDU_STATUS;
+			else if(strncmp(in->s, "number", 6) == 0)
+				sp->pvp.pvn.u.isname.name.n = SMS_TPDU_NUMBER;
 			else
 				goto error;
 			break;
 		case 7:
 			if(strncmp(in->s, "payload", 7) == 0)
 				sp->pvp.pvn.u.isname.name.n = SMS_TPDU_PAYLOAD;
+			else if(strncmp(in->s, "command", 7) == 0)
+				sp->pvp.pvn.u.isname.name.n = SMS_TPDU_COMMAND;
 			else
 				goto error;
 			break;
@@ -1857,6 +2335,16 @@ int pv_parse_tpdu_name(pv_spec_p sp, str *in)
 			if(strncmp(in->s, "origen_flags", 12) == 0)
 				sp->pvp.pvn.u.isname.name.n =
 						SMS_TPDU_ORIGINATING_ADDRESS_FLAGS;
+			else if(strncmp(in->s, "single_shift", 12) == 0)
+				sp->pvp.pvn.u.isname.name.n = SMS_TPDU_SINGLE_SHIFT;
+			else
+				goto error;
+			break;
+		case 13:
+			if(strncmp(in->s, "locking_shift", 13) == 0)
+				sp->pvp.pvn.u.isname.name.n = SMS_TPDU_LOCKING_SHIFT;
+			else if(strncmp(in->s, "auto_alphabet", 13) == 0)
+				sp->pvp.pvn.u.isname.name.n = SMS_TPDU_AUTO_ALPHABET;
 			else
 				goto error;
 			break;

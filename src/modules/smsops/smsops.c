@@ -40,6 +40,7 @@ static pv_export_t mod_pvs[] = {
 	{{"tpdu", sizeof("tpdu") - 1}, PVT_OTHER, pv_get_sms, pv_set_sms,
 				pv_parse_tpdu_name, 0, 0, 0},
 	{{"smsbody", sizeof("smsbody") - 1}, PVT_OTHER, pv_sms_body, 0, 0, 0, 0, 0},
+	{{"smsparts", sizeof("smsparts") - 1}, PVT_OTHER, pv_sms_parts, 0, 0, 0, 0, 0},
 
 	{{0, 0}, 0, 0, 0, 0, 0, 0, 0}
 };
