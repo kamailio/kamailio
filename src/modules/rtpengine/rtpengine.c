@@ -194,12 +194,6 @@ struct minmax_stats_vals {
 	long long int
 			avg_samples; /* our own running count to average the averages */
 };
-
-#define RTPE_LIST_VERSION_DELAY 10
-
-typedef struct rtpe_list_version {
-	time_t vertime;
-} rtpe_list_version_t;
 /* clang-format on */
 
 typedef struct
@@ -208,8 +202,6 @@ typedef struct
 	unsigned int gen;
 	struct rtpp_node *node;
 } rtpe_socks_t;
-
-static rtpe_list_version_t *_rtpe_list_version = NULL;
 
 static char *gencookie();
 static int rtpp_test(struct rtpp_node *, int, int);
@@ -1978,7 +1970,6 @@ error:
 
 static void rtpengine_rpc_reload(rpc_t *rpc, void *ctx)
 {
-	time_t tnow;
 	int rping = 1;
 	int n = 0;
 
@@ -2000,13 +1991,6 @@ static void rtpengine_rpc_reload(rpc_t *rpc, void *ctx)
 		rping = 1;
 	}
 
-	tnow = time(NULL);
-	if(tnow - _rtpe_list_version->vertime < RTPE_LIST_VERSION_DELAY) {
-		rpc->fault(ctx, 500, "Too short reload interval - try later");
-		return;
-	}
-	_rtpe_list_version->vertime = tnow;
-
 	if(init_rtpengine_db() < 0) {
 		// fail reloading from database
 		rpc->fault(ctx, 500, "Failed reloading db");
@@ -2016,9 +2000,6 @@ static void rtpengine_rpc_reload(rpc_t *rpc, void *ctx)
 	if(rping)
 		rtpengine_ping_check_timer(0, NULL);
 
-	_rtpe_list_version->vertime = time(NULL);
-	LM_DBG("current rtpengines list version time: %" PRIu64 "\n",
-			(uint64_t)_rtpe_list_version->vertime);
 	rpc->rpl_printf(ctx, "Ok. Reload successful.");
 }
 
@@ -2362,14 +2343,6 @@ static int mod_init(void)
 	pv_spec_t *avp_spec;
 	avp_flags_t avp_flags;
 	str s;
-
-	_rtpe_list_version =
-			(rtpe_list_version_t *)shm_mallocxz(sizeof(rtpe_list_version_t));
-	if(_rtpe_list_version == NULL) {
-		LM_ERR("no more shm memory for rtpe list version\n");
-		return -1;
-	}
-	_rtpe_list_version->vertime = time(NULL);
 
 	if(rtpengine_rpc_init() < 0) {
 		LM_ERR("failed to register RPC commands\n");
