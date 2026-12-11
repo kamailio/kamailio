@@ -84,6 +84,7 @@ int _ip_is_in_subnet_v4(
 		struct in_addr *ip, char *net, size_t netlen, int netmask);
 int _ip_is_in_subnet_v6(
 		struct in6_addr *ip, char *net, size_t netlen, int netmask);
+int _ip_parse_netmask(char *s, int len);
 int _ip_is_in_subnet_str(void *ip, enum enum_ip_type type, char *s, int slen);
 int _ip_is_in_subnet_str_trimmed(
 		void *ip, enum enum_ip_type type, char *b, char *e);
@@ -470,6 +471,26 @@ int _ip_is_in_subnet_v6(
 	return 0;
 }
 
+/*! \brief Parse the netmask after the '/' of a subnet, len is its length.
+ * Return the value (0 to 128), or -1 if it is empty, has a character that
+ * is not a digit or is above 128. */
+int _ip_parse_netmask(char *s, int len)
+{
+	int netmask = 0;
+	int i;
+
+	if(len <= 0)
+		return -1;
+	for(i = 0; i < len; i++) {
+		if(s[i] < '0' || s[i] > '9')
+			return -1;
+		netmask = netmask * 10 + (s[i] - '0');
+		if(netmask > 128)
+			return -1;
+	}
+	return netmask;
+}
+
 int _ip_is_in_subnet_str(void *ip, enum enum_ip_type type, char *s, int slen)
 {
 	enum enum_ip_type ip2_type;
@@ -479,8 +500,10 @@ int _ip_is_in_subnet_str(void *ip, enum enum_ip_type type, char *s, int slen)
 	cidr_pos = s + slen - 1;
 	while(cidr_pos > s) {
 		if(*cidr_pos == '/') {
+			netmask = _ip_parse_netmask(cidr_pos + 1, s + slen - cidr_pos - 1);
+			if(netmask < 0)
+				return -1;
 			slen = (cidr_pos - s);
-			netmask = atoi(cidr_pos + 1);
 			break;
 		}
 		cidr_pos--;
