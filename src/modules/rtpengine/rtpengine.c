@@ -1329,7 +1329,6 @@ int add_rtpengine_socks(struct rtpp_set *rtpp_list, const str *rtpengine,
 		pnode->idx = atomic_add(&rtpp_set_list->num_nodes, 1) - 1;
 
 		rtpp_list->rn_last = pnode;
-		rtpp_list->rtpp_node_count++;
 	}
 
 	lock_release(&rtpp_list->rset_lock);

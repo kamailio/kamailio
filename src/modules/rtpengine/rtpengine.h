@@ -100,7 +100,6 @@ struct rtpp_set
 {
 	unsigned int id_set;
 	unsigned int weight_sum;
-	unsigned int rtpp_node_count;
 	int set_disabled;
 	unsigned int set_recheck_ticks;
 	struct rtpp_node *rn_first;
