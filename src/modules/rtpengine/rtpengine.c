@@ -292,8 +292,7 @@ static int set_rtpengine_set_f(struct sip_msg *msg, char *str1, char *str2);
 static struct rtpp_set *select_rtpp_set(unsigned int id_set);
 static struct rtpp_node *select_rtpp_node_new(
 		str, str, int, struct rtpp_node **, int);
-static struct rtpp_node *select_rtpp_node_old(
-		str, str, int, enum rtpe_operation);
+static struct rtpp_node *select_rtpp_node_old(str, str, enum rtpe_operation);
 static struct rtpp_node *select_rtpp_node(
 		str, str, int, struct rtpp_node **, int, enum rtpe_operation);
 static int is_queried_node(struct rtpp_node *, struct rtpp_node **, int);
@@ -4562,7 +4561,11 @@ static char *send_rtpp_command(
 		pkg_free(response.s);
 	} else {
 		/* UDP or UDP6 */
-		pollfd.fd = rtpe_socks[node->idx].fd;
+		int fd = rtpp_make_udp_socket(node, 0);
+		if(fd == -1)
+			return NULL;
+
+		pollfd.fd = fd;
 		pollfd.events = POLLIN;
 		pollfd.revents = 0;
 
@@ -4571,7 +4574,7 @@ static char *send_rtpp_command(
 		rtpengine_retr = cfg_get(rtpengine, rtpengine_cfg, rtpengine_retr);
 		for(i = 0; i < rtpengine_retr; i++) {
 			do {
-				len = writev(rtpe_socks[node->idx].fd, v, vcnt + 1);
+				len = writev(fd, v, vcnt + 1);
 			} while(len == -1 && (errno == EINTR || errno == ENOBUFS));
 			if(len <= 0) {
 				bencode_get_str(bencode_dictionary_get(dict, "command"), &cmd);
@@ -4584,8 +4587,7 @@ static char *send_rtpp_command(
 			while((rtpengine_poll_ms(&pollfd, 1, &time_left) == 1)
 					&& (pollfd.revents & (POLLIN | POLLERR | POLLHUP)) != 0) {
 				do {
-					len = recv(
-							rtpe_socks[node->idx].fd, buf, sizeof(buf) - 1, 0);
+					len = recv(fd, buf, sizeof(buf) - 1, 0);
 				} while(len == -1 && errno == EINTR);
 				if(len <= 0) {
 					bencode_get_str(
@@ -4796,7 +4798,7 @@ found:
  * lookup the hastable (key=callid value=node) and get the old node (e.g. for answer/delete)
  */
 static struct rtpp_node *select_rtpp_node_old(
-		str callid, str viabranch, int do_test, enum rtpe_operation op)
+		str callid, str viabranch, enum rtpe_operation op)
 {
 	struct rtpp_node *node = NULL;
 
@@ -4838,11 +4840,6 @@ static struct rtpp_node *select_rtpp_node(str callid, str viabranch,
 {
 	struct rtpp_node *node = NULL;
 
-	if(build_rtpp_socks(1, 0)) {
-		LM_ERR("out of memory\n");
-		return NULL;
-	}
-
 	if(!active_rtpp_set) {
 		default_rtpp_set = select_rtpp_set(setid_default);
 		active_rtpp_set = default_rtpp_set;
@@ -4854,7 +4851,7 @@ static struct rtpp_node *select_rtpp_node(str callid, str viabranch,
 	}
 
 	// lookup node
-	node = select_rtpp_node_old(callid, viabranch, do_test, op);
+	node = select_rtpp_node_old(callid, viabranch, op);
 
 	if(node && is_queried_node(node, queried_nodes_list, queried_nodes)) {
 		LM_ERR("rtpengine node for callid=%.*s is known (%.*s) but it has "
