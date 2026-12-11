@@ -701,11 +701,11 @@ int dlg_request_within(struct sip_msg *msg, struct dlg_cell *dlg, int side,
 			LM_ERR("failed to create dlg_t\n");
 			goto err;
 		}
-		/* continue after the requests already sent to this side */
-		if(dlg_cseq_local_request(dlg, side, dialog_info) < 0) {
-			LM_ERR("failed to set the cseq\n");
-			goto err;
-		}
+	}
+	/* continue after the requests already sent to this side */
+	if(dlg_cseq_local_request(dlg, side, dialog_info) < 0) {
+		LM_ERR("failed to set the cseq\n");
+		goto err;
 	}
 
 	LM_DBG("sending %.*s to %s\n", method->len, method->s,
