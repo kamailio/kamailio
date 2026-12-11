@@ -85,10 +85,10 @@ struct rtpp_node
 		RNU_WS = 2,
 		RNU_WSS = 3,
 	} rn_umode;
-	char *rn_address;		   /* substring of rn_url */
-	int rn_disabled;		   /* found unaccessible? */
-	unsigned int rn_weight;	   /* for load balancing */
-	unsigned int rn_displayed; /* for delete at db reload */
+	char *rn_address;		/* substring of rn_url */
+	int rn_disabled;		/* found unaccessible? */
+	unsigned int rn_weight; /* for load balancing */
+	int rn_displayed;		/* for delete at db reload */
 	unsigned int rn_recheck_ticks;
 	unsigned int gen;
 	struct rtpp_set *set;
@@ -120,12 +120,11 @@ struct rtpp_set_head
 
 struct rtpp_node *get_rtpp_node(struct rtpp_set *rtpp_list, str *url);
 struct rtpp_set *get_rtpp_set(unsigned int set_id, unsigned int create_new);
-int add_rtpengine_socks(struct rtpp_set *rtpp_list, const str *rtpengine,
+int add_rtpengine(struct rtpp_set *rtpp_list, const str *rtpengine,
 		unsigned int weight, int disabled, unsigned int ticks);
 
-int rtpengine_delete_node(struct rtpp_node *rtpp_node);
-int rtpengine_delete_node_set(struct rtpp_set *rtpp_list);
-int rtpengine_delete_node_all();
+void rtpengine_undisplay_all(void);
+void rtpengine_remove_all(void);
 
 
 int init_rtpengine_db(void);

@@ -736,56 +736,9 @@ static int is_queried_node(struct rtpp_node *node,
 	return 0;
 }
 
-/* hide the node from display and disable it permanent */
-int rtpengine_delete_node(struct rtpp_node *rtpp_node)
-{
-	rtpp_node->rn_displayed = 0;
-	rtpp_node->rn_disabled = 1;
-	rtpp_node->rn_recheck_ticks = RTPENGINE_MAX_RECHECK_TICKS;
-
-	return 1;
-}
-
-
-/**
- * @brief Deletes all nodes in a given RTP engine set.
- *
- * @details Iterates over all nodes in the specified RTP engine set,
- * calling rtpengine_delete_node on each node to remove it. It ensures thread
- * safety by acquiring and releasing the set's lock.
- *
- * @param rtpp_list The RTP engine set from which to delete nodes.
- * @return 1 on success.
- */
-int rtpengine_delete_node_set(struct rtpp_set *rtpp_list)
-{
-	struct rtpp_node *rtpp_node;
-
-	lock_get(&rtpp_list->rset_lock);
-	for(rtpp_node = rtpp_list->rn_first; rtpp_node != NULL;
-			rtpp_node = rtpp_node->rn_next) {
-		rtpengine_delete_node(rtpp_node);
-	}
-	lock_release(&rtpp_list->rset_lock);
-
-	return 1;
-}
-
-
-/**
- * @brief Deletes all nodes across all RTP engine sets.
- *
- * @details Iterates over all RTP engine sets, acquiring and releasing the
- * set's lock for each set. It then calls rtpengine_delete_node_set to delete all
- * nodes within each set. This ensures thread safety and complete removal of all
- * nodes.
- *
- * The head lock can be released between loop iterations as all lists are
- * append-only.
- *
- * @return 1 on success.
- */
-int rtpengine_delete_node_all()
+// Helper function to iterate all nodes, with callback.
+// Callback is called with rset_lock held.
+static void rtpengine_iterate_all(void (*cb)(struct rtpp_node *))
 {
 	struct rtpp_set *rtpp_list;
 
@@ -793,14 +746,59 @@ int rtpengine_delete_node_all()
 	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != NULL;
 			rtpp_list = rtpp_list->rset_next) {
 		lock_release(&rtpp_set_list->rset_head_lock);
-		rtpengine_delete_node_set(rtpp_list);
+
+		lock_get(&rtpp_list->rset_lock);
+
+		struct rtpp_node *rtpp_node;
+
+		for(rtpp_node = rtpp_list->rn_first; rtpp_node != NULL;
+				rtpp_node = rtpp_node->rn_next) {
+			cb(rtpp_node);
+		}
+
+		lock_release(&rtpp_list->rset_lock);
+
 		lock_get(&rtpp_set_list->rset_head_lock);
 	}
 	lock_release(&rtpp_set_list->rset_head_lock);
-
-	return 1;
 }
 
+static void rtpe_undisplay(struct rtpp_node *node)
+{
+	if(node->rn_displayed == 1)
+		node->rn_displayed = -1;
+}
+
+/**
+ * @brief Prepares all nodes across all RTP engine sets for removal.
+ *
+ * @details For each node that hasn't been deleted yet (displayed == 1), set
+ * displayed = -1 to mark it for possible removal.
+ */
+void rtpengine_undisplay_all(void)
+{
+	rtpengine_iterate_all(rtpe_undisplay);
+}
+
+static void rtpe_remove(struct rtpp_node *node)
+{
+	if(node->rn_displayed != -1)
+		return;
+
+	node->rn_displayed = 0;
+	node->rn_disabled = 1;
+	node->rn_recheck_ticks = RTPENGINE_MAX_RECHECK_TICKS;
+}
+
+/**
+ * @brief Removes leftover nodes after rtpengine_undisplay_all
+ *
+ * @details Set displayed = 0 for each node with displayed == -1.
+ */
+void rtpengine_remove_all(void)
+{
+	rtpengine_iterate_all(rtpe_remove);
+}
 
 /**
  * @brief Determines the type of IP address from a given string.
@@ -1206,7 +1204,7 @@ struct rtpp_set *get_rtpp_set(unsigned int set_id, unsigned int create_new)
  *
  * @return Returns 0 on success, -1 on failure.
  */
-int add_rtpengine_socks(struct rtpp_set *rtpp_list, const str *rtpengine,
+int add_rtpengine(struct rtpp_set *rtpp_list, const str *rtpengine,
 		unsigned int weight, int disabled, unsigned int ticks)
 {
 	/* Make rtpengine instances list. */
@@ -1424,7 +1422,7 @@ static int rtpengine_add_rtpengine_set(char *rtp_proxies, unsigned int weight,
 
 		str rtpengine = {p1, p2 - p1};
 
-		if(add_rtpengine_socks(rtpp_list, &rtpengine, weight, disabled, ticks))
+		if(add_rtpengine(rtpp_list, &rtpengine, weight, disabled, ticks))
 			LM_ERR("error inserting '%.*s' into set %d\n", rtpengine.len,
 					rtpengine.s, my_current_id);
 	}

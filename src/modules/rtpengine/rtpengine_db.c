@@ -91,7 +91,7 @@ static int rtpp_load_db(void)
 		return -1;
 	}
 
-	rtpengine_delete_node_all();
+	rtpengine_undisplay_all();
 
 	n_rows = RES_ROW_N(res);
 	rows = RES_ROWS(res);
@@ -123,11 +123,13 @@ static int rtpp_load_db(void)
 			continue;
 		}
 
-		if(add_rtpengine_socks(rtpp_list, &url, weight, disabled, ticks) != 0) {
+		if(add_rtpengine(rtpp_list, &url, weight, disabled, ticks) != 0) {
 			LM_ERR("error inserting '%.*s' into set %d disabled=%d\n", url.len,
 					url.s, setid, disabled);
 		}
 	}
+
+	rtpengine_remove_all();
 
 	rtpp_dbf.free_result(rtpp_db_handle, res);
 	return 0;
