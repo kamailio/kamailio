@@ -1150,50 +1150,47 @@ struct rtpp_node *get_rtpp_node(struct rtpp_set *rtpp_list, str *url)
 struct rtpp_set *get_rtpp_set(unsigned int set_id, unsigned int create_new)
 {
 	struct rtpp_set *rtpp_list;
-	int new_list;
 
 	/*search for the current_id*/
 	lock_get(&rtpp_set_list->rset_head_lock);
 	rtpp_list = rtpp_set_list->rset_first;
-	while(rtpp_list != 0 && rtpp_list->id_set != set_id)
+	while(rtpp_list && rtpp_list->id_set != set_id)
 		rtpp_list = rtpp_list->rset_next;
 
-	if(rtpp_list == NULL
-			&& create_new) { /*if a new id_set : add a new set of rtpp*/
-		rtpp_list = shm_mallocxz(sizeof(struct rtpp_set));
-		if(!rtpp_list) {
-			lock_release(&rtpp_set_list->rset_head_lock);
-			LM_ERR("no shm memory left to create new rtpengine set %u\n",
-					set_id);
-			return NULL;
-		}
-		rtpp_list->id_set = set_id;
-		if(lock_init(&rtpp_list->rset_lock) == 0) {
-			lock_release(&rtpp_set_list->rset_head_lock);
-			LM_ERR("could not init rtpengine set lock\n");
-			shm_free(rtpp_list);
-			rtpp_list = NULL;
-			return NULL;
-		}
-		new_list = 1;
+	if(rtpp_list || !create_new) {
+		lock_release(&rtpp_set_list->rset_head_lock);
+		return rtpp_list;
+	}
+
+	/* add a new set of rtpp*/
+	rtpp_list = shm_mallocxz(sizeof(struct rtpp_set));
+	if(!rtpp_list) {
+		lock_release(&rtpp_set_list->rset_head_lock);
+		LM_ERR("no shm memory left to create new rtpengine set %u\n", set_id);
+		return NULL;
+	}
+
+	rtpp_list->id_set = set_id;
+	if(lock_init(&rtpp_list->rset_lock) == 0) {
+		lock_release(&rtpp_set_list->rset_head_lock);
+		LM_ERR("could not init rtpengine set lock\n");
+		shm_free(rtpp_list);
+		return NULL;
+	}
+
+	/*update the list of set info*/
+	if(!rtpp_set_list->rset_first) {
+		rtpp_set_list->rset_first = rtpp_list;
 	} else {
-		new_list = 0;
+		rtpp_set_list->rset_last->rset_next = rtpp_list;
 	}
 
-	if(new_list) {
-		/*update the list of set info*/
-		if(!rtpp_set_list->rset_first) {
-			rtpp_set_list->rset_first = rtpp_list;
-		} else {
-			rtpp_set_list->rset_last->rset_next = rtpp_list;
-		}
+	rtpp_set_list->rset_last = rtpp_list;
 
-		rtpp_set_list->rset_last = rtpp_list;
-
-		if(set_id == setid_default) {
-			default_rtpp_set = rtpp_list;
-		}
+	if(set_id == setid_default) {
+		default_rtpp_set = rtpp_list;
 	}
+
 	lock_release(&rtpp_set_list->rset_head_lock);
 
 	return rtpp_list;
