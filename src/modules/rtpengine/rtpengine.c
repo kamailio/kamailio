@@ -4621,15 +4621,9 @@ static struct rtpp_node *select_rtpp_node_old(
 	return node;
 }
 
-unsigned int node_in_set(struct rtpp_node *node, struct rtpp_set *set)
+static unsigned int node_in_set(struct rtpp_node *node, struct rtpp_set *set)
 {
-	struct rtpp_node *current = set->rn_first;
-	while(current) {
-		if(current->idx == node->idx)
-			return 1;
-		current = current->rn_next;
-	}
-	return 0;
+	return node->set == set;
 }
 
 /*
