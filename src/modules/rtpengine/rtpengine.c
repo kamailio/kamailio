@@ -4107,12 +4107,7 @@ static void rtpengine_ping_nodes_udp_parallel(
 	pkg_free(fds);
 }
 
-/**
-* @brief Timer function to check the status of rtpengine nodes.
-* Check every node in the set and if it is not responding,
-* mark it as disabled.
- */
-static void rtpengine_ping_check_timer(unsigned int ticks, void *param)
+static void rtpengine_ping_all(int *found_disabled)
 {
 	struct rtpp_set *rtpp_list = NULL;
 	struct rtpp_node *crt_rtpp = NULL;
@@ -4210,6 +4205,9 @@ static void rtpengine_ping_check_timer(unsigned int ticks, void *param)
 				LM_DBG("Update node %s, disabled\n", crt_rtpp->rn_url.s);
 				crt_rtpp->rn_recheck_ticks = disabled_recheck;
 				crt_rtpp->rn_disabled = 1;
+
+				if(found_disabled)
+					*found_disabled = 1;
 			}
 		}
 
@@ -4218,6 +4216,16 @@ static void rtpengine_ping_check_timer(unsigned int ticks, void *param)
 
 	/* Free local copy of nodes, no locks */
 	pkg_free(ctx);
+}
+
+/**
+* @brief Timer function to check the status of rtpengine nodes.
+* Check every node in the set and if it is not responding,
+* mark it as disabled.
+ */
+static void rtpengine_ping_check_timer(unsigned int ticks, void *param)
+{
+	rtpengine_ping_all(NULL);
 }
 
 /**
