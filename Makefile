@@ -67,11 +67,12 @@ CMAKE ?= cmake
 BUILD_DIR ?= build
 
 GET_CMAKE_VAR = get_cmake_var() { \
-	varname="$$1" $(CMAKE) --build "$(BUILD_DIR)" --target print-var \
-		> "$$stage/print-var.log" 2>&1 || \
-		{ cat "$$stage/print-var.log" >&2; return 1; }; \
-	IFS= read -r value < "$(BUILD_DIR)/print-var-value" || return 1; \
-	printf '%s\n' "$$value"; \
+	output=$$(varname="$$1" $(CMAKE) --build "$(BUILD_DIR)" \
+		--target print-var 2>&1) || \
+		{ printf '%s\n' "$$output" >&2; return 1; }; \
+	printf '%s\n' "$$output" | awk -v marker="print-var:$$1" \
+		'$$0 == marker { if (getline > 0) { value = $$0; found = 1 } } \
+		 END { if (found) print value; else exit 1 }'; \
 }
 
 .PHONY: tar dist
