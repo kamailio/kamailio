@@ -198,13 +198,17 @@ struct minmax_stats_vals {
 #define RTPE_LIST_VERSION_DELAY 10
 
 typedef struct rtpe_list_version {
-	int vernum;
 	time_t vertime;
 } rtpe_list_version_t;
 /* clang-format on */
 
+typedef struct
+{
+	int fd;
+	unsigned int gen;
+} rtpe_socks_t;
+
 static rtpe_list_version_t *_rtpe_list_version = NULL;
-static int _rtpe_list_vernum_local = 0;
 
 static char *gencookie();
 static int rtpp_test(struct rtpp_node *, int, int);
@@ -310,7 +314,7 @@ static void mod_destroy(void);
 
 static int get_ip_type(char *str_addr);
 static int get_ip_scope(char *str_addr); // useful for link-local ipv6
-static int bind_force_send_ip(int sock_idx);
+static int bind_force_send_ip(int fd);
 
 static int add_rtpp_node_info(
 		void *ptrs, struct rtpp_node *crt_rtpp, struct rtpp_set *rtpp_list);
@@ -355,8 +359,8 @@ static pv_spec_t *rtp_inst_pvar = NULL;
 /* array with the sockets used by rtpproxy (per process)*/
 static unsigned int *rtpp_no = 0;
 static gen_lock_t *rtpp_no_lock = 0;
-static int *rtpp_socks = 0;
-static unsigned int rtpp_socks_size = 0;
+static rtpe_socks_t *rtpe_socks = 0;
+static unsigned int rtpe_socks_size = 0;
 
 static avp_flags_t setid_avp_type;
 static avp_name_t setid_avp;
@@ -902,7 +906,7 @@ static int get_ip_scope(char *str_addr)
 }
 
 
-static int bind_force_send_ip(int sock_idx)
+static int bind_force_send_ip(int fd)
 {
 	struct sockaddr_in tmp, ip4addr;
 	struct sockaddr_in6 tmp6, ip6addr;
@@ -921,16 +925,13 @@ static int bind_force_send_ip(int sock_idx)
 				return -1;
 			}
 
-			if(bind(rtpp_socks[sock_idx], (struct sockaddr *)&ip4addr,
-					   sizeof(ip4addr))
-					< 0) {
+			if(bind(fd, (struct sockaddr *)&ip4addr, sizeof(ip4addr)) < 0) {
 				LM_ERR("can't bind socket to required ipv4 interface\n");
 				return -1;
 			}
 
 			memset(&tmp, 0, sizeof(tmp));
-			if(getsockname(rtpp_socks[sock_idx], (struct sockaddr *)&tmp,
-					   &sock_len))
+			if(getsockname(fd, (struct sockaddr *)&tmp, &sock_len))
 				LM_ERR("could not determine local socket name\n");
 			else {
 				inet_ntop(AF_INET, &tmp.sin_addr, str_addr, INET_ADDRSTRLEN);
@@ -954,8 +955,7 @@ static int bind_force_send_ip(int sock_idx)
 				return -1;
 			}
 
-			if((ret = bind(rtpp_socks[sock_idx], (struct sockaddr *)&ip6addr,
-						sizeof(ip6addr)))
+			if((ret = bind(fd, (struct sockaddr *)&ip6addr, sizeof(ip6addr)))
 					< 0) {
 				LM_ERR("can't bind socket to required ipv6 interface\n");
 				LM_ERR("ret=%d (%s:%d)\n", ret, strerror(errno), errno);
@@ -963,8 +963,7 @@ static int bind_force_send_ip(int sock_idx)
 			}
 
 			memset(&tmp6, 0, sizeof(tmp6));
-			if(getsockname(rtpp_socks[sock_idx], (struct sockaddr *)&tmp6,
-					   &sock_len))
+			if(getsockname(fd, (struct sockaddr *)&tmp6, &sock_len))
 				LM_ERR("could not determine local socket name\n");
 			else {
 				inet_ntop(
@@ -1400,30 +1399,25 @@ int add_rtpengine_socks(struct rtpp_set *rtpp_list, char *rtpengine,
 			rtpp_node->rn_displayed = pnode->rn_displayed;
 			rtpp_node->rn_recheck_ticks = pnode->rn_recheck_ticks;
 			rtpp_node->rn_weight = pnode->rn_weight;
-			lock_release(&rtpp_list->rset_lock);
-			lock_release(rtpp_no_lock);
+			rtpp_node->gen++;
 
 			shm_free(pnode->rn_url.s);
 			shm_free(pnode);
-
-			if(!isDB) {
-				continue;
-			} else {
-				return 0;
-			}
-		}
-
-		if(rtpp_list->rn_first == NULL) {
-			rtpp_list->rn_first = pnode;
 		} else {
-			rtpp_list->rn_last->rn_next = pnode;
+			if(rtpp_list->rn_first == NULL) {
+				rtpp_list->rn_first = pnode;
+			} else {
+				rtpp_list->rn_last->rn_next = pnode;
+			}
+
+			pnode->gen = 1;
+			rtpp_list->rn_last = pnode;
+			rtpp_list->rtpp_node_count++;
+
+			*rtpp_no = *rtpp_no + 1;
 		}
 
-		rtpp_list->rn_last = pnode;
-		rtpp_list->rtpp_node_count++;
 		lock_release(&rtpp_list->rset_lock);
-
-		*rtpp_no = *rtpp_no + 1;
 		lock_release(rtpp_no_lock);
 
 		if(!isDB) {
@@ -2084,10 +2078,9 @@ static void rtpengine_rpc_reload(rpc_t *rpc, void *ctx)
 		return;
 	}
 
-	_rtpe_list_version->vernum += 1;
 	_rtpe_list_version->vertime = time(NULL);
-	LM_DBG("current rtpengines list version: %d (%" PRIu64 ")\n",
-			_rtpe_list_version->vernum, (uint64_t)_rtpe_list_version->vertime);
+	LM_DBG("current rtpengines list version time: %" PRIu64 "\n",
+			(uint64_t)_rtpe_list_version->vertime);
 	rpc->rpl_printf(ctx, "Ok. Reload successful.");
 }
 
@@ -2424,7 +2417,6 @@ static int mod_init(void)
 		LM_ERR("no more shm memory for rtpe list version\n");
 		return -1;
 	}
-	_rtpe_list_version->vernum = 1;
 	_rtpe_list_version->vertime = time(NULL);
 
 	if(rtpengine_rpc_init() < 0) {
@@ -2779,26 +2771,43 @@ static int mod_init(void)
 
 static int rtpp_resize_socks(unsigned int num)
 {
-	if(num <= rtpp_socks_size)
+	if(num <= rtpe_socks_size)
 		return 0;
 
-	int *rpls = (int *)pkg_reallocxf(rtpp_socks, sizeof(int) * num);
+	rtpe_socks_t *rpls = pkg_reallocxf(rtpe_socks, sizeof(*rpls) * num);
 	if(!rpls) {
-		LM_ERR("no more pkg memory for rtpp_socks\n");
+		LM_ERR("no more pkg memory for rtpe_socks\n");
 		return -1;
 	}
 
-	memset(rpls + rtpp_socks_size, -1, sizeof(int) * (num - rtpp_socks_size));
+	memset(rpls + rtpe_socks_size, -1, sizeof(*rpls) * (num - rtpe_socks_size));
 
-	rtpp_socks_size = num;
-	rtpp_socks = rpls;
+	rtpe_socks_size = num;
+	rtpe_socks = rpls;
 
 	return 0;
 }
 
 
-static int rtpp_make_udp_socket(struct rtpp_node *pnode)
+static int rtpp_make_udp_socket(struct rtpp_node *pnode, int ping_test)
 {
+	unsigned int idx = pnode->idx;
+
+	if(rtpp_resize_socks(idx + 1))
+		return -1;
+
+	unsigned int node_gen = pnode->gen;
+	int fd = rtpe_socks[idx].fd;
+
+	if(fd != -1) {
+		if(rtpe_socks[idx].gen == node_gen)
+			return fd; // no ping test
+
+		// close and make new
+		rtpe_socks[idx].fd = -1;
+		close(fd);
+	}
+
 	/*
 	 * This is UDP or UDP6. Detect host and port; lookup host;
 	 * do connect() in order to specify peer address
@@ -2847,7 +2856,7 @@ static int rtpp_make_udp_socket(struct rtpp_node *pnode)
 	}
 	pkg_free(hostname);
 
-	int fd = socket(
+	fd = socket(
 			(pnode->rn_umode == RNU_UDP6) ? AF_INET6 : AF_INET, SOCK_DGRAM, 0);
 	if(fd == -1) {
 		LM_ERR("can't create socket\n");
@@ -2876,7 +2885,7 @@ static int rtpp_make_udp_socket(struct rtpp_node *pnode)
 		}
 	}
 
-	if(bind_force_send_ip(pnode->idx) == -1) {
+	if(bind_force_send_ip(fd) == -1) {
 		LM_ERR("can't bind socket\n");
 		close(fd);
 		freeaddrinfo(res);
@@ -2893,6 +2902,12 @@ static int rtpp_make_udp_socket(struct rtpp_node *pnode)
 	}
 
 	freeaddrinfo(res);
+
+	rtpe_socks[idx].fd = fd;
+	rtpe_socks[idx].gen = node_gen;
+
+	if(ping_test)
+		pnode->rn_disabled = rtpp_test(pnode, 0, 1);
 
 	return fd;
 }
@@ -2925,28 +2940,10 @@ static int rtpp_make_udp_socket(struct rtpp_node *pnode)
  */
 static int build_rtpp_socks(int lmode, int rtest)
 {
-	int i;
 	struct rtpp_set *rtpp_list;
 	struct rtpp_node *pnode;
 
-	if(_rtpe_list_vernum_local == _rtpe_list_version->vernum) {
-		/* same version for the list of rtpengines */
-		LM_DBG("same rtpengines list version: %d (%" PRIu64 ")\n",
-				_rtpe_list_version->vernum,
-				(uint64_t)_rtpe_list_version->vertime);
-		return 0;
-	}
-
-	// close current sockets
-	for(i = 0; i < rtpp_socks_size; i++) {
-		if(rtpp_socks[i] >= 0) {
-			close(rtpp_socks[i]);
-			rtpp_socks[i] = -1;
-		}
-	}
-
 	rtpe_reload_lock_get(&rtpp_set_list->rset_head_lock);
-	_rtpe_list_vernum_local = _rtpe_list_version->vernum;
 	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != 0;
 			rtpp_list = rtpp_list->rset_next) {
 
@@ -2955,29 +2952,9 @@ static int build_rtpp_socks(int lmode, int rtest)
 			if(!pnode->rn_displayed)
 				continue;
 
-			if(pnode->rn_umode == RNU_WS || pnode->rn_umode == RNU_WSS)
-				goto rptest;
-
-			if(rtpp_resize_socks(pnode->idx + 1)) {
-				/* retry later */
-				_rtpe_list_version->vernum += 1;
-				_rtpe_list_version->vertime = time(NULL);
-
-				continue;
-			}
-
-			rtpp_socks[pnode->idx] = rtpp_make_udp_socket(pnode);
-
-			if(rtpp_socks[pnode->idx] == -1) {
-				/* retry later */
-				_rtpe_list_version->vernum += 1;
-				_rtpe_list_version->vertime = time(NULL);
-
-				continue;
-			}
-
-		rptest:
-			if(rtest)
+			if(pnode->rn_umode != RNU_WS && pnode->rn_umode != RNU_WSS)
+				rtpp_make_udp_socket(pnode, rtest);
+			else if(rtest)
 				pnode->rn_disabled = rtpp_test(pnode, 0, 1);
 		}
 		rtpe_reload_lock_release(&rtpp_list->rset_lock);
@@ -4148,7 +4125,7 @@ static void rtpengine_ping_nodes_udp_parallel(
 		ctx[j].msg_len = ctx[j].cookie_len + 17;
 
 		/* Setup pollfd */
-		fds[j].fd = rtpp_socks[nodes[idx].idx];
+		fds[j].fd = rtpe_socks[nodes[idx].idx].fd;
 		fds[j].events = POLLIN;
 		fds[j].revents = 0;
 
@@ -4585,7 +4562,7 @@ static char *send_rtpp_command(
 		pkg_free(response.s);
 	} else {
 		/* UDP or UDP6 */
-		pollfd.fd = rtpp_socks[node->idx];
+		pollfd.fd = rtpe_socks[node->idx].fd;
 		pollfd.events = POLLIN;
 		pollfd.revents = 0;
 
@@ -4594,7 +4571,7 @@ static char *send_rtpp_command(
 		rtpengine_retr = cfg_get(rtpengine, rtpengine_cfg, rtpengine_retr);
 		for(i = 0; i < rtpengine_retr; i++) {
 			do {
-				len = writev(rtpp_socks[node->idx], v, vcnt + 1);
+				len = writev(rtpe_socks[node->idx].fd, v, vcnt + 1);
 			} while(len == -1 && (errno == EINTR || errno == ENOBUFS));
 			if(len <= 0) {
 				bencode_get_str(bencode_dictionary_get(dict, "command"), &cmd);
@@ -4607,7 +4584,8 @@ static char *send_rtpp_command(
 			while((rtpengine_poll_ms(&pollfd, 1, &time_left) == 1)
 					&& (pollfd.revents & (POLLIN | POLLERR | POLLHUP)) != 0) {
 				do {
-					len = recv(rtpp_socks[node->idx], buf, sizeof(buf) - 1, 0);
+					len = recv(
+							rtpe_socks[node->idx].fd, buf, sizeof(buf) - 1, 0);
 				} while(len == -1 && errno == EINTR);
 				if(len <= 0) {
 					bencode_get_str(

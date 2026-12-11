@@ -90,6 +90,7 @@ struct rtpp_node
 	unsigned int rn_weight;	   /* for load balancing */
 	unsigned int rn_displayed; /* for delete at db reload */
 	unsigned int rn_recheck_ticks;
+	unsigned int gen;
 	struct rtpp_node *rn_next;
 };
 
