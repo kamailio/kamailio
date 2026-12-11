@@ -10,6 +10,7 @@ CREATE TABLE presentity (
     sender VARCHAR2(255),
     priority NUMBER(10) DEFAULT 0 NOT NULL,
     ruid VARCHAR2(64),
+    dialog_id VARCHAR2(255) DEFAULT '',
     CONSTRAINT presentity_presentity_idx  UNIQUE (username, domain, event, etag),
     CONSTRAINT presentity_ruid_idx  UNIQUE (ruid)
 );
@@ -23,9 +24,10 @@ END presentity_tr;
 BEGIN map2users('presentity'); END;
 /
 CREATE INDEX presentity_presentity_expires  ON presentity (expires);
+CREATE INDEX presentity_dialog_id_idx  ON presentity (username, domain, event, dialog_id);
 CREATE INDEX presentity_account_idx  ON presentity (username, domain, event);
 
-INSERT INTO version (table_name, table_version) values ('presentity','5');
+INSERT INTO version (table_name, table_version) values ('presentity','6');
 
 CREATE TABLE active_watchers (
     id NUMBER(10) PRIMARY KEY,
