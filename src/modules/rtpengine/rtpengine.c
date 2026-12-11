@@ -297,7 +297,6 @@ static struct rtpp_node *select_rtpp_node_old(str, str, enum rtpe_operation);
 static struct rtpp_node *select_rtpp_node(
 		str, str, int, struct rtpp_node **, int, enum rtpe_operation);
 static int is_queried_node(struct rtpp_node *, struct rtpp_node **, int);
-static int build_rtpp_socks(int lmode, int rtest);
 static char *send_rtpp_command(struct rtpp_node *, bencode_item_t *, int *);
 static int get_extra_id(struct sip_msg *msg, str *id_str);
 static int rtpengine_poll_ms(
@@ -2878,58 +2877,6 @@ static int rtpp_make_udp_socket(struct rtpp_node *pnode, int ping_test)
 	return fd;
 }
 
-
-#define rtpe_reload_lock_get(plock)             \
-	do {                                        \
-		if(rtpp_db_url.s != NULL && lmode != 0) \
-			lock_get(plock);                    \
-	} while(0)
-
-#define rtpe_reload_lock_release(plock)         \
-	do {                                        \
-		if(rtpp_db_url.s != NULL && lmode != 0) \
-			lock_release(plock);                \
-	} while(0)
-
-/**
- * @brief Builds RTP engine sockets based on the current RTP engine list.
- *
- * @details Iterate through the list of RTP engines, closes any existing sockets,
- * and attempts to create new sockets for each RTP engine instance. It handles both
- * IPv4 and IPv6 connections, sets up socket options for MTU discovery and TOS,
- * and binds the socket to a specific address if necessary. If a socket cannot be
- * created or connected, it retries later.
- *
- * @param lmode Locking mode (1 - lock if needed; 0 - no locking)
- * @param rtest RTP engine testing (1 - test if active; 0 - no test done)
- * @return 0 on success, -1 on failure
- */
-static int build_rtpp_socks(int lmode, int rtest)
-{
-	struct rtpp_set *rtpp_list;
-	struct rtpp_node *pnode;
-
-	rtpe_reload_lock_get(&rtpp_set_list->rset_head_lock);
-	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != 0;
-			rtpp_list = rtpp_list->rset_next) {
-
-		rtpe_reload_lock_get(&rtpp_list->rset_lock);
-		for(pnode = rtpp_list->rn_first; pnode != 0; pnode = pnode->rn_next) {
-			if(!pnode->rn_displayed)
-				continue;
-
-			if(pnode->rn_umode != RNU_WS && pnode->rn_umode != RNU_WSS)
-				rtpp_make_udp_socket(pnode, rtest);
-			else if(rtest)
-				pnode->rn_disabled = rtpp_test(pnode, 0, 1);
-		}
-		rtpe_reload_lock_release(&rtpp_list->rset_lock);
-	}
-	rtpe_reload_lock_release(&rtpp_set_list->rset_head_lock);
-
-	return 0;
-}
-
 static int pv_parse_var(str *inp, pv_elem_t **outp, int *got_any)
 {
 	if(inp->s && *inp->s) {
@@ -4007,9 +3954,11 @@ static bencode_item_t *rtpp_function_call_ok(bencode_buffer_t *bencbuf,
  */
 struct rtpe_ping_ctx
 {
+	struct rtpp_node *node;
+	unsigned int gen;
+	int fd;
 	char cookie[COOKIE_SIZE]; /* unique cookie for this ping */
 	int cookie_len;			  /* length of cookie (including trailing space) */
-	int node_idx;			  /* index into nodes[] array */
 	int responded;			  /* 0=pending, 1=pong_ok, -1=failed */
 	char msg[COOKIE_SIZE + 20]; /* cookie + "d7:command4:pinge" */
 	int msg_len;
@@ -4027,58 +3976,28 @@ struct rtpe_ping_ctx
  * @param total_nodes Total number of entries in the nodes array.
  */
 static void rtpengine_ping_nodes_udp_parallel(
-		struct rtpp_node *nodes, int total_nodes)
+		struct rtpe_ping_ctx *ctx, int total_nodes)
 {
-	struct rtpe_ping_ctx *ctx = NULL;
 	struct pollfd *fds = NULL;
 	char recv_buf[128];
 	char *ck;
-	int udp_count = 0;
-	int idx, j, n, len, pending;
+	int j, n, len, pending;
 	int rtpengine_retr, rtpengine_tout_ms;
 	int time_left;
 
-	/* Count pingable UDP nodes */
-	for(idx = 0; idx < total_nodes; idx++) {
-		if(!nodes[idx].rn_displayed)
-			continue;
-		if(nodes[idx].rn_disabled
-				&& nodes[idx].rn_recheck_ticks == RTPENGINE_MAX_RECHECK_TICKS)
-			continue;
-		if(nodes[idx].rn_umode != RNU_UDP && nodes[idx].rn_umode != RNU_UDP6)
-			continue;
-		udp_count++;
-	}
-
-	if(udp_count == 0)
+	if(total_nodes == 0)
 		return;
 
 	/* Allocate parallel tracking arrays */
-	fds = (struct pollfd *)pkg_mallocxz(sizeof(struct pollfd) * udp_count);
-	ctx = (struct rtpe_ping_ctx *)pkg_mallocxz(
-			sizeof(struct rtpe_ping_ctx) * udp_count);
-	if(!fds || !ctx) {
+	fds = (struct pollfd *)pkg_malloc(sizeof(struct pollfd) * total_nodes);
+	if(!fds) {
 		LM_ERR("not enough pkg memory for parallel ping (%d nodes)\n",
-				udp_count);
-		if(fds)
-			pkg_free(fds);
-		if(ctx)
-			pkg_free(ctx);
+				total_nodes);
 		return;
 	}
 
 	/* BUILD phase: bencode dict + cookie */
-	j = 0;
-	for(idx = 0; idx < total_nodes; idx++) {
-		if(!nodes[idx].rn_displayed)
-			continue;
-		if(nodes[idx].rn_disabled
-				&& nodes[idx].rn_recheck_ticks == RTPENGINE_MAX_RECHECK_TICKS)
-			continue;
-		if(nodes[idx].rn_umode != RNU_UDP && nodes[idx].rn_umode != RNU_UDP6)
-			continue;
-
-		ctx[j].node_idx = idx;
+	for(j = 0; j < total_nodes; j++) {
 		ctx[j].responded = 0;
 
 		/* Build ping message: cookie (with trailing space) + fixed bencode body */
@@ -4090,11 +4009,9 @@ static void rtpengine_ping_nodes_udp_parallel(
 		ctx[j].msg_len = ctx[j].cookie_len + 17;
 
 		/* Setup pollfd */
-		fds[j].fd = rtpe_socks[nodes[idx].idx].fd;
+		fds[j].fd = ctx[j].fd;
 		fds[j].events = POLLIN;
 		fds[j].revents = 0;
-
-		j++;
 	}
 
 	/* Get retry/timeout config */
@@ -4102,17 +4019,13 @@ static void rtpengine_ping_nodes_udp_parallel(
 	rtpengine_tout_ms = cfg_get(rtpengine, rtpengine_cfg, rtpengine_tout_ms);
 
 	/* Count initial pending (exclude build failures) */
-	pending = 0;
-	for(j = 0; j < udp_count; j++) {
-		if(ctx[j].responded == 0)
-			pending++;
-	}
+	pending = total_nodes;
 
 	/* RETRY LOOP */
 	for(n = 0; n < rtpengine_retr && pending > 0; n++) {
 
 		/* SEND phase: send ping to all pending nodes */
-		for(j = 0; j < udp_count; j++) {
+		for(j = 0; j < total_nodes; j++) {
 			if(ctx[j].responded != 0)
 				continue;
 
@@ -4122,8 +4035,7 @@ static void rtpengine_ping_nodes_udp_parallel(
 
 			if(len <= 0) {
 				LM_ERR("can't send ping to RTPEngine <%s> (%s:%d)\n",
-						nodes[ctx[j].node_idx].rn_url.s, strerror(errno),
-						errno);
+						ctx[j].node->rn_url.s, strerror(errno), errno);
 				ctx[j].responded = -1;
 				fds[j].fd = -1;
 				pending--;
@@ -4137,12 +4049,12 @@ static void rtpengine_ping_nodes_udp_parallel(
 		time_left = rtpengine_tout_ms;
 
 		while(pending > 0) {
-			len = rtpengine_poll_ms(fds, udp_count, &time_left);
+			len = rtpengine_poll_ms(fds, total_nodes, &time_left);
 			if(len <= 0)
 				break; /* timeout or error */
 
 			/* Process all ready sockets */
-			for(j = 0; j < udp_count; j++) {
+			for(j = 0; j < total_nodes; j++) {
 				if(!(fds[j].revents & (POLLIN | POLLERR | POLLHUP)))
 					continue;
 
@@ -4152,8 +4064,7 @@ static void rtpengine_ping_nodes_udp_parallel(
 
 				if(len <= 0) {
 					LM_ERR("recv error from RTPEngine <%s> (%s:%d)\n",
-							nodes[ctx[j].node_idx].rn_url.s, strerror(errno),
-							errno);
+							ctx[j].node->rn_url.s, strerror(errno), errno);
 					ctx[j].responded = -1;
 					fds[j].fd = -1;
 					pending--;
@@ -4200,26 +4111,7 @@ static void rtpengine_ping_nodes_udp_parallel(
 		}
 	}
 
-	/* APPLY RESULTS to nodes[] array */
-	for(j = 0; j < udp_count; j++) {
-		idx = ctx[j].node_idx;
-		if(ctx[j].responded == 1) {
-			/* Ping success - enable node (unless manually disabled) */
-			if(nodes[idx].rn_recheck_ticks != RTPENGINE_MAX_RECHECK_TICKS) {
-				nodes[idx].rn_disabled = 0;
-				nodes[idx].rn_recheck_ticks = RTPENGINE_MIN_RECHECK_TICKS;
-			}
-		} else {
-			/* Ping failed - disable node with timeout for recheck */
-			nodes[idx].rn_disabled = 1;
-			nodes[idx].rn_recheck_ticks =
-					get_ticks()
-					+ cfg_get(rtpengine, rtpengine_cfg, rtpengine_disable_tout);
-		}
-	}
-
 	pkg_free(fds);
-	pkg_free(ctx);
 }
 
 /**
@@ -4231,129 +4123,108 @@ static void rtpengine_ping_check_timer(unsigned int ticks, void *param)
 {
 	struct rtpp_set *rtpp_list = NULL;
 	struct rtpp_node *crt_rtpp = NULL;
-	struct rtpp_node *nodes;
 	int idx = 0;
-	int total_nodes = 0;
+	int total_nodes;
 	int rtpp_disabled = 0;
-
-	/* No need to test them while building */
-	if(build_rtpp_socks(1, 0)) {
-		LM_WARN("Skip timer ping. Failed to build sockets!\n");
-		return;
-	}
 
 	/* Alloc local copy of nodes, no locks */
 	total_nodes = atomic_get(&rtpp_set_list->num_nodes);
 
 	LM_DBG("Alloc %d nodes to pkg...\n", total_nodes);
-	nodes = (struct rtpp_node *)pkg_mallocxz(
-			sizeof(struct rtpp_node) * total_nodes);
+	struct rtpe_ping_ctx *ctx = pkg_malloc(sizeof(*ctx) * total_nodes);
 
 	/* Is pkg available? */
-	if(!nodes) {
+	if(!ctx) {
 		LM_WARN("Skip timer ping. Not enough pkg for nodes!\n");
 		return;
 	}
 
 	/* Make a local copy of nodes, under locks */
-	LM_DBG("Copy %d nodes to pkg...\n", total_nodes);
+	LM_DBG("Copy ~%d nodes to pkg...\n", total_nodes);
 	lock_get(&rtpp_set_list->rset_head_lock);
 	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != NULL;
 			rtpp_list = rtpp_list->rset_next) {
-		lock_get(&rtpp_list->rset_lock);
-		for(crt_rtpp = rtpp_list->rn_first;
-				crt_rtpp != NULL && idx < total_nodes;
-				crt_rtpp = crt_rtpp->rn_next, idx++) {
-			nodes[idx] = *crt_rtpp;
-			nodes[idx].rn_address = (char *)pkg_malloc(
-					sizeof(char) * (strlen(crt_rtpp->rn_address) + 1));
-			nodes[idx].rn_url.s = (char *)pkg_malloc(
-					sizeof(char) * (strlen(crt_rtpp->rn_url.s) + 1));
+		lock_release(&rtpp_set_list->rset_head_lock);
 
-			/* Is pkg available? */
-			if(!nodes[idx].rn_address || !nodes[idx].rn_url.s) {
-				LM_WARN("Skip timer ping. Not enough pkg for node url or "
-						"address!\n");
-				lock_release(&rtpp_list->rset_lock);
-				lock_release(&rtpp_set_list->rset_head_lock);
-				goto free_nodes;
+		lock_get(&rtpp_list->rset_lock);
+
+		for(crt_rtpp = rtpp_list->rn_first; crt_rtpp;
+				crt_rtpp = crt_rtpp->rn_next) {
+			// weed out unpingable nodes
+			if(!crt_rtpp->rn_displayed)
+				continue;
+			if(crt_rtpp->rn_disabled
+					&& crt_rtpp->rn_recheck_ticks
+							   == RTPENGINE_MAX_RECHECK_TICKS)
+				continue;
+
+			// ping non-UDP nodes directly, under set lock
+			if(crt_rtpp->rn_umode != RNU_UDP
+					&& crt_rtpp->rn_umode != RNU_UDP6) {
+				rtpengine_iter_cb_ping(crt_rtpp, rtpp_list, &rtpp_disabled);
+				continue;
 			}
-			strcpy(nodes[idx].rn_address, crt_rtpp->rn_address);
-			strcpy(nodes[idx].rn_url.s, crt_rtpp->rn_url.s);
+
+			// make sure we have a socket
+			int fd = rtpp_make_udp_socket(crt_rtpp, 0);
+			if(fd == -1)
+				continue;
+
+			// make sure we have enough space
+			if(idx >= total_nodes) {
+				total_nodes = idx + 1;
+				ctx = pkg_reallocxf(ctx, sizeof(*ctx) * total_nodes);
+				if(!ctx) {
+					LM_WARN("Abort timer ping. Not enough pkg for nodes!\n");
+					lock_release(&rtpp_list->rset_lock);
+					return;
+				}
+			}
+
+			// init ctx entry
+			ctx[idx].node = crt_rtpp;
+			ctx[idx].fd = fd;
+			ctx[idx].gen = crt_rtpp->gen;
+
+			idx++;
 		}
 		lock_release(&rtpp_list->rset_lock);
+		lock_get(&rtpp_set_list->rset_head_lock);
 	}
 	lock_release(&rtpp_set_list->rset_head_lock);
 
 	/* Ping UDP nodes in parallel, no locks */
-	rtpengine_ping_nodes_udp_parallel(nodes, total_nodes);
+	total_nodes = idx;
+	rtpengine_ping_nodes_udp_parallel(ctx, total_nodes);
 
-	/* Ping non-UDP nodes sequentially (LOCAL/WS/WSS), no locks */
-	for(idx = 0; idx < total_nodes; idx++) {
-		if(!nodes[idx].rn_displayed
-				|| (nodes[idx].rn_disabled
-						&& nodes[idx].rn_recheck_ticks
-								   == RTPENGINE_MAX_RECHECK_TICKS)) {
-			continue;
-		}
-		/* Skip UDP nodes - already handled above */
-		if(nodes[idx].rn_umode == RNU_UDP || nodes[idx].rn_umode == RNU_UDP6) {
-			continue;
-		}
-		crt_rtpp = &nodes[idx];
-		rtpengine_iter_cb_ping(crt_rtpp, rtpp_list, &rtpp_disabled);
-	}
-
-	/* Update nodes, under locks */
+	/* Update nodes */
 	LM_DBG("Update nodes...\n");
-	lock_get(&rtpp_set_list->rset_head_lock);
-	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != NULL;
-			rtpp_list = rtpp_list->rset_next) {
-		lock_get(&rtpp_list->rset_lock);
-		for(crt_rtpp = rtpp_list->rn_first; crt_rtpp != NULL;
-				crt_rtpp = crt_rtpp->rn_next) {
-			/* Skip not needed node */
-			if(!crt_rtpp->rn_displayed
-					|| (crt_rtpp->rn_disabled
-							&& crt_rtpp->rn_recheck_ticks
-									   == RTPENGINE_MAX_RECHECK_TICKS)) {
-				continue;
-			}
+	unsigned int disabled_recheck =
+			get_ticks()
+			+ cfg_get(rtpengine, rtpengine_cfg, rtpengine_disable_tout);
 
-			for(idx = 0; idx < total_nodes; idx++) {
-				/* Skip not needed node */
-				if(!nodes[idx].rn_displayed
-						|| (nodes[idx].rn_disabled
-								&& nodes[idx].rn_recheck_ticks
-										   == RTPENGINE_MAX_RECHECK_TICKS)) {
-					continue;
-				}
-
-				/* Update node if url match */
-				if(strcmp(crt_rtpp->rn_url.s, nodes[idx].rn_url.s) == 0) {
-					LM_DBG("Update node %s, disabled=%d\n", nodes[idx].rn_url.s,
-							nodes[idx].rn_disabled);
-					crt_rtpp->rn_recheck_ticks = nodes[idx].rn_recheck_ticks;
-					crt_rtpp->rn_disabled = nodes[idx].rn_disabled;
-				}
-			}
-		}
-		lock_release(&rtpp_list->rset_lock);
-	}
-	lock_release(&rtpp_set_list->rset_head_lock);
-
-free_nodes:
-	/* Free local copy of nodes, no locks */
-	LM_DBG("Free %d nodes from pkg...\n", total_nodes);
 	for(idx = 0; idx < total_nodes; idx++) {
-		if(nodes[idx].rn_address) {
-			pkg_free(nodes[idx].rn_address);
+		crt_rtpp = ctx[idx].node;
+
+		lock_get(&crt_rtpp->set->rset_lock);
+
+		if(ctx[idx].gen == crt_rtpp->gen) {
+			if(ctx[idx].responded == 1) {
+				LM_DBG("Update node %s, enabled\n", crt_rtpp->rn_url.s);
+				crt_rtpp->rn_recheck_ticks = RTPENGINE_MIN_RECHECK_TICKS;
+				crt_rtpp->rn_disabled = 0;
+			} else {
+				LM_DBG("Update node %s, disabled\n", crt_rtpp->rn_url.s);
+				crt_rtpp->rn_recheck_ticks = disabled_recheck;
+				crt_rtpp->rn_disabled = 1;
+			}
 		}
-		if(nodes[idx].rn_url.s) {
-			pkg_free(nodes[idx].rn_url.s);
-		}
+
+		lock_release(&crt_rtpp->set->rset_lock);
 	}
-	pkg_free(nodes);
+
+	/* Free local copy of nodes, no locks */
+	pkg_free(ctx);
 }
 
 /**
