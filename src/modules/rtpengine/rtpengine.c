@@ -315,8 +315,7 @@ static int get_ip_type(char *str_addr);
 static int get_ip_scope(char *str_addr); // useful for link-local ipv6
 static int bind_force_send_ip(int fd);
 
-static int add_rtpp_node_info(
-		void *ptrs, struct rtpp_node *crt_rtpp, struct rtpp_set *rtpp_list);
+static int add_rtpp_node_info(void *ptrs, struct rtpp_node *crt_rtpp);
 static int rtpp_test_ping(struct rtpp_node *node);
 
 static void rtpengine_dtmf_events_loop(void);
@@ -2063,7 +2062,7 @@ static void rtpengine_rpc_reload(rpc_t *rpc, void *ctx)
  * @return 0 on success, -1 on error.
  */
 static int rtpengine_rpc_iterate(rpc_t *rpc, void *ctx, const str *rtpp_url,
-		int (*cb)(struct rtpp_node *, struct rtpp_set *, void *), void *data)
+		int (*cb)(struct rtpp_node *, void *), void *data)
 {
 	struct rtpp_set *rtpp_list;
 	struct rtpp_node *crt_rtpp;
@@ -2103,7 +2102,7 @@ static int rtpengine_rpc_iterate(rpc_t *rpc, void *ctx, const str *rtpp_url,
 
 				lock_release(&rtpp_list->rset_lock);
 
-				ret = cb(crt_rtpp, rtpp_list, data);
+				ret = cb(crt_rtpp, data);
 
 				lock_get(&rtpp_list->rset_lock);
 
@@ -2146,12 +2145,10 @@ static int rtpengine_rpc_iterate(rpc_t *rpc, void *ctx, const str *rtpp_url,
  *
  * @param ptrsp A pointer to an array of pointers containing the RPC context and other necessary data.
  * @param crt_rtpp The RTP engine node for which to add information.
- * @param rtpp_list The RTP engine set to which the node belongs.
  *
  * @return Returns 0 on success, -1 on failure.
  */
-static int add_rtpp_node_info(
-		void *ptrsp, struct rtpp_node *crt_rtpp, struct rtpp_set *rtpp_list)
+static int add_rtpp_node_info(void *ptrsp, struct rtpp_node *crt_rtpp)
 {
 	void *vh;
 	void **ptrs = ptrsp;
@@ -2168,7 +2165,7 @@ static int add_rtpp_node_info(
 	}
 
 	rpc->struct_add(vh, "Sddd", "url", &crt_rtpp->rn_url, "set",
-			rtpp_list->id_set, "index", crt_rtpp->idx, "weight",
+			crt_rtpp->set->id_set, "index", crt_rtpp->idx, "weight",
 			crt_rtpp->rn_weight);
 
 	if((1 == crt_rtpp->rn_disabled)
@@ -2197,13 +2194,11 @@ static int add_rtpp_node_info(
  * It enables or disables the node based on the @p flagp provided and updates its status accordingly.
  *
  * @param crt_rtpp The RTP engine node to be enabled or disabled.
- * @param rtpp_list The RTP engine set to which the node belongs. (not used in this function)
  * @param flagp A pointer to a flag indicating whether to enable (1) or disable (0) the node.
  *
  * @return Returns 0 on success, -1 on failure.
  */
-static int rtpengine_iter_cb_enable(
-		struct rtpp_node *crt_rtpp, struct rtpp_set *rtpp_list, void *flagp)
+static int rtpengine_iter_cb_enable(struct rtpp_node *crt_rtpp, void *flagp)
 {
 	int *flag = flagp;
 
@@ -2270,12 +2265,11 @@ static void rtpengine_rpc_enable(rpc_t *rpc, void *ctx)
 		rpc->struct_add(vh, "s", "status", "fail");
 }
 
-static int rtpengine_iter_cb_show(
-		struct rtpp_node *crt_rtpp, struct rtpp_set *rtpp_list, void *ptrsp)
+static int rtpengine_iter_cb_show(struct rtpp_node *crt_rtpp, void *ptrsp)
 {
 	lock_get(&crt_rtpp->set->rset_lock);
 
-	int ret = add_rtpp_node_info(ptrsp, crt_rtpp, rtpp_list);
+	int ret = add_rtpp_node_info(ptrsp, crt_rtpp);
 
 	lock_release(&crt_rtpp->set->rset_lock);
 
@@ -2295,8 +2289,7 @@ static void rtpengine_rpc_show(rpc_t *rpc, void *ctx)
 	rtpengine_rpc_iterate(rpc, ctx, &rtpp_url, rtpengine_iter_cb_show, ptrs);
 }
 
-static int rtpengine_iter_cb_ping(
-		struct rtpp_node *crt_rtpp, struct rtpp_set *rtpp_list, void *data)
+static int rtpengine_iter_cb_ping(struct rtpp_node *crt_rtpp, void *data)
 {
 	int *found_rtpp_disabled = data;
 
@@ -4161,7 +4154,7 @@ static void rtpengine_ping_check_timer(unsigned int ticks, void *param)
 			// ping non-UDP nodes directly, under set lock
 			if(crt_rtpp->rn_umode != RNU_UDP
 					&& crt_rtpp->rn_umode != RNU_UDP6) {
-				rtpengine_iter_cb_ping(crt_rtpp, rtpp_list, &rtpp_disabled);
+				rtpengine_iter_cb_ping(crt_rtpp, &rtpp_disabled);
 				continue;
 			}
 
