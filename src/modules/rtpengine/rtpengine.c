@@ -1201,35 +1201,6 @@ struct rtpp_set *get_rtpp_set(unsigned int set_id, unsigned int create_new)
 	return rtpp_list;
 }
 
-int get_rtpp_set_id_by_node(struct rtpp_node *node)
-{
-	struct rtpp_set *rtpp_list;
-	struct rtpp_node *crt_rtpp;
-	int res = -1;
-
-	lock_get(&rtpp_set_list->rset_head_lock);
-	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != NULL;
-			rtpp_list = rtpp_list->rset_next) {
-
-		lock_get(&rtpp_list->rset_lock);
-		for(crt_rtpp = rtpp_list->rn_first; crt_rtpp != NULL;
-				crt_rtpp = crt_rtpp->rn_next) {
-
-			if(crt_rtpp->idx == node->idx) {
-				break;
-			}
-		}
-		lock_release(&rtpp_list->rset_lock);
-		if(crt_rtpp != NULL) {
-			res = rtpp_list->id_set;
-			break;
-		}
-	}
-	lock_release(&rtpp_set_list->rset_head_lock);
-
-	return res;
-}
-
 /**
  * @brief Adds a new RTP engine instance to the given RTP engine set.
  *
