@@ -48,6 +48,7 @@ int tlsf_malloc_init_shm_manager(void);
 
 #ifdef HG_MALLOC
 /* size classes with per-thread caches - implemented in hg_malloc.c */
+#include "hg_malloc.h"
 int hg_malloc_init_pkg_manager(void);
 int hg_malloc_init_shm_manager(void);
 #endif

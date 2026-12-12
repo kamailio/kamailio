@@ -32,6 +32,7 @@
 #include <sched.h>
 #include <pthread.h>
 
+#include "hg_malloc.h"
 #include "memcore.h"
 #include "memapi.h"
 #include "meminfo.h"
@@ -46,15 +47,39 @@
 #include "../cfg_core.h"
 #include "../pt.h"
 
-/* the memory debugging signature is accepted and ignored: no per-site
- * accounting is kept, so the summaries say "not available" */
-#ifdef DBG_SR_MEMORY
+/* with memory debugging, a cell header keeps where it was allocated, for
+ * the summaries and the per-module statistics */
+#ifdef DBG_HG_MALLOC
 #define HG_DBG_PARAMS \
 	, const char *file, const char *func, unsigned int line, const char *mname
 #define HG_DBG_ARGS , file, func, line, mname
+#define HG_DBG_SET(cs)         \
+	do {                       \
+		(cs)->h.file = file;   \
+		(cs)->h.func = func;   \
+		(cs)->h.mname = mname; \
+		(cs)->h.line = line;   \
+	} while(0)
+/* the summaries read a LIVE cell's site from other processes */
+#define HG_HDR_ORDER __ATOMIC_RELEASE
+/* @n cells of the thread's own block have a header now */
+#define HG_DBG_HANDED(a, tc, c, n) \
+	__atomic_store_n(              \
+			&chunk_of(a, (tc)->cls[c].block)->handed, n, __ATOMIC_RELEASE)
+/* a cell pooled before any use was freed by nobody */
+#define HG_DBG_NOSITE(cs) ((cs)->h.file = (cs)->h.func = NULL)
+/* the caller, in the report of a refused free or realloc */
+#define HG_FROM_FMT ", called from %s: %s(%u)"
+#define HG_FROM_ARGS , file, func, line
 #else
 #define HG_DBG_PARAMS
 #define HG_DBG_ARGS
+#define HG_DBG_SET(cs)
+#define HG_HDR_ORDER __ATOMIC_RELAXED
+#define HG_DBG_HANDED(a, tc, c, n)
+#define HG_DBG_NOSITE(cs)
+#define HG_FROM_FMT
+#define HG_FROM_ARGS
 #endif
 
 #define HG_NCLASSES 21
@@ -92,6 +117,12 @@ struct hg_hdr
 		unsigned int block; /* a cell's block offset >> HG_REF_SHIFT */
 		unsigned int pages; /* a page run's page count */
 	} u;
+#ifdef DBG_HG_MALLOC
+	const char *file;
+	const char *func;
+	const char *mname;
+	unsigned long line;
+#endif
 };
 
 /* every allocation: the header, then the payload, whose first word links a
@@ -120,6 +151,9 @@ struct hg_chunk
 	unsigned int tag;	   /* HG_TAG ^ class ^ place: an overwrite shows */
 	unsigned int in_gpool; /* cells on free_head */
 	unsigned int list;	   /* HG_L_* */
+#ifdef DBG_HG_MALLOC
+	unsigned int handed; /* cells with a header: a walk reads no other */
+#endif
 	char area[] __attribute__((aligned(HG_LINE)));
 };
 
@@ -388,7 +422,7 @@ static inline unsigned int hdr_load(const struct hg_cell *cs)
 
 static inline void hdr_store(struct hg_cell *cs, unsigned int w)
 {
-	__atomic_store_n(&cs->h.w, w, __ATOMIC_RELAXED);
+	__atomic_store_n(&cs->h.w, w, HG_HDR_ORDER);
 }
 
 /* LIVE -> FREE in one compare-and-swap: 1 if this free won */
@@ -766,7 +800,9 @@ static void bump_return(
 		cs = (struct hg_cell *)tc->cls[c].bump;
 		tc->cls[c].bump += cell_sizes[c];
 		cs->h.u.block = tc->cls[c].block;
+		HG_DBG_NOSITE(cs);
 		hdr_store(cs, HG_WORD(c, HG_ST_FREE));
+		HG_DBG_HANDED(a, tc, c, a->blk_cells[c] - tc->cls[c].left + 1);
 		if(gpool_push(a, c, cs) < 0)
 			tc->cls[c].left = 1;
 	}
@@ -865,13 +901,27 @@ static void hg_fork_child(void)
 
 /* page runs: requests over the cell limit */
 
-static void *hg_large_alloc(struct hg_arena *a, unsigned long size)
+static struct hg_cell *run_header(
+		struct hg_arena *a, long idx, unsigned long n HG_DBG_PARAMS)
+{
+	struct hg_cell *h =
+			(struct hg_cell *)(a->pbase
+							   + ((unsigned long)idx << HG_PAGE_SHIFT));
+
+	h->h.u.pages = (unsigned int)n;
+	HG_DBG_SET(h);
+	hdr_store(h, HG_WORD(HG_LARGE, HG_ST_LIVE));
+	return h;
+}
+
+static void *hg_large_alloc(
+		struct hg_arena *a, unsigned long size HG_DBG_PARAMS)
 {
 	/* refused before any arithmetic that could wrap */
 	unsigned long n = size > (a->npages << HG_PAGE_SHIFT) - HG_HDR
 							  ? 0
 							  : (size + HG_HDR + HG_PAGE - 1) >> HG_PAGE_SHIFT;
-	struct hg_cell *h;
+	struct hg_cell *h = NULL;
 	long idx = -1;
 
 	lock_get(&a->lock);
@@ -882,15 +932,19 @@ static void *hg_large_alloc(struct hg_arena *a, unsigned long size)
 		a->carved += n << HG_PAGE_SHIFT;
 		if(a->carved > a->carved_max)
 			a->carved_max = a->carved;
+#ifdef DBG_HG_MALLOC
+		/* the header under the lock: a walk sees a run whole or not */
+		h = run_header(a, idx, n HG_DBG_ARGS);
+#endif
 	} else {
 		hg_oom(a, size);
 	}
 	lock_release(&a->lock);
 	if(idx < 0)
 		return NULL;
-	h = (struct hg_cell *)(a->pbase + ((unsigned long)idx << HG_PAGE_SHIFT));
-	h->h.u.pages = (unsigned int)n;
-	hdr_store(h, HG_WORD(HG_LARGE, HG_ST_LIVE));
+#ifndef DBG_HG_MALLOC
+	h = run_header(a, idx, n);
+#endif
 	return cell_payload(h);
 }
 
@@ -903,7 +957,7 @@ static int run_ok(struct hg_arena *a, const struct hg_cell *cs)
 
 /* @cs is a LIVE run header */
 static void hg_large_free(
-		struct hg_arena *a, struct hg_cell *cs, unsigned int w)
+		struct hg_arena *a, struct hg_cell *cs, unsigned int w HG_DBG_PARAMS)
 {
 	const char *why = NULL;
 
@@ -921,19 +975,20 @@ static void hg_large_free(
 	}
 	lock_release(&a->lock);
 	if(why)
-		hg_bad(a, "%p %s - not freed\n", cell_payload(cs), why);
+		hg_bad(a, "%p %s" HG_FROM_FMT " - not freed\n", cell_payload(cs),
+				why HG_FROM_ARGS);
 }
 
 /* the request path */
 
-static void *hg_cell_alloc(struct hg_arena *a, unsigned long size)
+static void *hg_cell_alloc(struct hg_arena *a, unsigned long size HG_DBG_PARAMS)
 {
 	struct hg_tcache *tc;
 	struct hg_cell *cs;
 	unsigned int c, got;
 
 	if(size > HG_CELL_MAX - HG_HDR)
-		return hg_large_alloc(a, size);
+		return hg_large_alloc(a, size HG_DBG_ARGS);
 	c = a->size2class[(size + HG_ROUNDTO - 1) / HG_ROUNDTO];
 	tc = tc_of(a);
 	for(;;) {
@@ -947,6 +1002,7 @@ static void *hg_cell_alloc(struct hg_arena *a, unsigned long size)
 			else {
 				tc->cls[c].free_head = cs->next;
 				tc->cls[c].nfree--;
+				HG_DBG_SET(cs);
 				hdr_store(cs, HG_WORD(c, HG_ST_LIVE));
 				return cell_payload(cs);
 			}
@@ -958,7 +1014,9 @@ static void *hg_cell_alloc(struct hg_arena *a, unsigned long size)
 			tc->cls[c].left--;
 			tc->cls[c].used = 1;
 			cs->h.u.block = tc->cls[c].block;
+			HG_DBG_SET(cs);
 			hdr_store(cs, HG_WORD(c, HG_ST_LIVE));
+			HG_DBG_HANDED(a, tc, c, a->blk_cells[c] - tc->cls[c].left);
 			return cell_payload(cs);
 		}
 		/* the slow path: a batch from the pool, at most the cap, else a new
@@ -985,7 +1043,55 @@ static void *hg_cell_alloc(struct hg_arena *a, unsigned long size)
 	}
 }
 
-static void hg_cell_free(struct hg_arena *a, void *p)
+#ifdef DBG_HG_MALLOC
+/* who freed the FREE cell @cs, if it was handed out since its block was cut;
+ * under the lock no block comes or goes */
+static int hg_freed_site(
+		struct hg_arena *a, const struct hg_cell *cs, struct hg_hdr *s)
+{
+	struct hg_chunk *ch;
+	unsigned int w, c;
+	int ok = 0;
+
+	if(!cell_ptr_ok(a, cs))
+		return 0;
+	w = hdr_load(cs);
+	c = HG_CLS(w);
+	if(HG_ST(w) != HG_ST_FREE || c >= HG_NCLASSES)
+		return 0;
+	lock_get(&a->lock);
+	ch = cell_block(a, c, cs);
+	if(ch && chunk_ok(a, ch) && ch->cls == c
+			&& (unsigned long)((const char *)cs - ch->area) / cell_sizes[c]
+					   < __atomic_load_n(&ch->handed, __ATOMIC_ACQUIRE)) {
+		*s = cs->h;
+		ok = s->file && s->func;
+	}
+	lock_release(&a->lock);
+	return ok;
+}
+#endif
+
+/* a free of @p is refused; with MEMDBG the report names the caller and, for
+ * a cell freed before, that free */
+static void hg_free_refused(
+		struct hg_arena *a, void *p, const char *why HG_DBG_PARAMS)
+{
+#ifdef DBG_HG_MALLOC
+	struct hg_hdr s;
+
+	if(hg_freed_site(a, cell_of(p), &s)) {
+		hg_bad(a,
+				"%p is %s" HG_FROM_FMT ", first free %s: %s(%lu) - not "
+				"freed\n",
+				p, why HG_FROM_ARGS, s.file, s.func, s.line);
+		return;
+	}
+#endif
+	hg_bad(a, "%p is %s" HG_FROM_FMT " - not freed\n", p, why HG_FROM_ARGS);
+}
+
+static void hg_cell_free(struct hg_arena *a, void *p HG_DBG_PARAMS)
 {
 	struct hg_cell *cs = cell_of(p);
 	struct hg_tcache *tc;
@@ -998,10 +1104,14 @@ static void hg_cell_free(struct hg_arena *a, void *p)
 				hg_arenas[a->slot == HG_SLOT_SHM ? HG_SLOT_PKG : HG_SLOT_SHM];
 
 		if(!o || !hg_in_pages(o, cs)) {
-			hg_bad(a, "%p was not allocated by hg_malloc - not freed\n", p);
+			hg_bad(a,
+					"%p was not allocated by hg_malloc" HG_FROM_FMT " - not "
+					"freed\n",
+					p HG_FROM_ARGS);
 			return;
 		}
-		hg_bad(a, "%p belongs to the %s arena - freed there\n", p, o->name);
+		hg_bad(a, "%p belongs to the %s arena" HG_FROM_FMT " - freed there\n",
+				p, o->name HG_FROM_ARGS);
 		a = o;
 	}
 	ok = cell_ptr_ok(a, cs);
@@ -1010,23 +1120,29 @@ static void hg_cell_free(struct hg_arena *a, void *p)
 	if(unlikely(!ok || HG_ST(w) != HG_ST_LIVE
 				|| (c != HG_LARGE
 						&& (c >= HG_NCLASSES || !cell_block(a, c, cs))))) {
-		hg_bad(a, "%p is %s - not freed\n", p,
+		const char *why =
 				!ok						 ? "not aligned as an allocation"
 				: HG_ST(w) == HG_ST_FREE ? "already free (double free)"
 				: HG_ST(w) != HG_ST_LIVE
 						? "not a live allocation (header overwritten, or "
 						  "never allocated)"
-						: "not the start of an allocation of its class");
+						: "not the start of an allocation of its class";
+
+		hg_free_refused(a, p, why HG_DBG_ARGS);
 		return;
 	}
 	if(c == HG_LARGE) {
-		hg_large_free(a, cs, w);
+		hg_large_free(a, cs, w HG_DBG_ARGS);
 		return;
 	}
 	if(unlikely(!hdr_claim(cs, w, c))) {
-		hg_bad(a, "%p was freed twice at the same moment - ignored\n", p);
+		hg_bad(a,
+				"%p was freed twice at the same moment" HG_FROM_FMT " - "
+				"ignored\n",
+				p HG_FROM_ARGS);
 		return;
 	}
+	HG_DBG_SET(cs); /* who freed it, for the report of a second free */
 	tc = tc_of(a);
 	if(unlikely(!tc->armed))
 		tc_arm(tc);
@@ -1044,12 +1160,12 @@ static void hg_cell_free(struct hg_arena *a, void *p)
 
 static void *hg_malloc(void *ap, size_t size HG_DBG_PARAMS)
 {
-	return hg_cell_alloc((struct hg_arena *)ap, size);
+	return hg_cell_alloc((struct hg_arena *)ap, size HG_DBG_ARGS);
 }
 
 static void *hg_mallocxz(void *ap, size_t size HG_DBG_PARAMS)
 {
-	void *p = hg_cell_alloc((struct hg_arena *)ap, size);
+	void *p = hg_cell_alloc((struct hg_arena *)ap, size HG_DBG_ARGS);
 
 	if(p)
 		memset(p, 0, size);
@@ -1058,7 +1174,7 @@ static void *hg_mallocxz(void *ap, size_t size HG_DBG_PARAMS)
 
 static void *hg_mallocxn(void *ap, size_t size HG_DBG_PARAMS)
 {
-	void *p = hg_cell_alloc((struct hg_arena *)ap, size);
+	void *p = hg_cell_alloc((struct hg_arena *)ap, size HG_DBG_ARGS);
 
 	if(p && size > 0)
 		((char *)p)[size - 1] = 0;
@@ -1068,7 +1184,12 @@ static void *hg_mallocxn(void *ap, size_t size HG_DBG_PARAMS)
 static void hg_free(void *ap, void *p HG_DBG_PARAMS)
 {
 	if(p)
-		hg_cell_free((struct hg_arena *)ap, p);
+		hg_cell_free((struct hg_arena *)ap, p HG_DBG_ARGS);
+#ifdef DBG_HG_MALLOC
+	else
+		LM_WARN("%s: free(0) called from %s: %s(%u)\n",
+				((struct hg_arena *)ap)->name, file, func, line);
+#endif
 }
 
 /* the cell or run is kept while the new size fits it; else a new one */
@@ -1082,8 +1203,8 @@ static void *hg_realloc(void *ap, void *p, size_t size HG_DBG_PARAMS)
 
 	if(!p || size == 0) {
 		if(p)
-			hg_cell_free(a, p);
-		return size ? hg_cell_alloc(a, size) : NULL;
+			hg_cell_free(a, p HG_DBG_ARGS);
+		return size ? hg_cell_alloc(a, size HG_DBG_ARGS) : NULL;
 	}
 	w = cell_ptr_ok(a, cs) ? hdr_load(cs) : 0;
 	c = HG_CLS(w);
@@ -1100,8 +1221,8 @@ static void *hg_realloc(void *ap, void *p, size_t size HG_DBG_PARAMS)
 	if(!cap) {
 		hg_bad(a,
 				"realloc of %p, which is not a live allocation of the "
-				"arena - refused\n",
-				p);
+				"arena" HG_FROM_FMT " - refused\n",
+				p HG_FROM_ARGS);
 		return NULL;
 	}
 	if(size <= cap) {
@@ -1116,10 +1237,10 @@ static void *hg_realloc(void *ap, void *p, size_t size HG_DBG_PARAMS)
 		}
 		return p;
 	}
-	np = hg_cell_alloc(a, size);
+	np = hg_cell_alloc(a, size HG_DBG_ARGS);
 	if(np) {
 		memcpy(np, p, cap);
-		hg_cell_free(a, p);
+		hg_cell_free(a, p HG_DBG_ARGS);
 	}
 	return np;
 }
@@ -1131,12 +1252,12 @@ static void *hg_reallocxf(void *ap, void *p, size_t size HG_DBG_PARAMS)
 	/* size 0 is a free, not a failed realloc */
 	if(size == 0) {
 		if(p)
-			hg_cell_free((struct hg_arena *)ap, p);
+			hg_cell_free((struct hg_arena *)ap, p HG_DBG_ARGS);
 		return NULL;
 	}
 	r = hg_realloc(ap, p, size HG_DBG_ARGS);
 	if(!r && p)
-		hg_cell_free((struct hg_arena *)ap, p);
+		hg_cell_free((struct hg_arena *)ap, p HG_DBG_ARGS);
 	return r;
 }
 
@@ -1144,8 +1265,8 @@ static void *hg_reallocxf(void *ap, void *p, size_t size HG_DBG_PARAMS)
 static void *hg_resize(void *ap, void *p, size_t size HG_DBG_PARAMS)
 {
 	if(p)
-		hg_cell_free((struct hg_arena *)ap, p);
-	return hg_cell_alloc((struct hg_arena *)ap, size);
+		hg_cell_free((struct hg_arena *)ap, p HG_DBG_ARGS);
+	return hg_cell_alloc((struct hg_arena *)ap, size HG_DBG_ARGS);
 }
 
 /* figures: block-granular, so cells in private caches count as used */
@@ -1185,6 +1306,20 @@ static unsigned long hg_available(void *ap)
 	return ((struct hg_arena *)ap)->free_pages << HG_PAGE_SHIFT;
 }
 
+/* a signal handler may have interrupted a locked section, or a process died
+ * holding the lock: the dumps give up rather than wait; 0 if taken */
+static int hg_lock_try_hard(struct hg_arena *a)
+{
+	unsigned int i;
+
+	for(i = 0; i < HG_STATUS_TRIES; i++) {
+		if(lock_try(&a->lock) == 0)
+			return 0;
+		sched_yield();
+	}
+	return -1;
+}
+
 #define HG_MEMLOG(lev, fmt, args...) \
 	LOG_FP(DEFAULT_FACILITY, lev, "hg_status: ", fmt, ##args)
 
@@ -1192,17 +1327,13 @@ static void hg_status(void *ap)
 {
 	struct hg_arena *a = (struct hg_arena *)ap;
 	struct hg_chunk *ch;
-	unsigned int c, l, n[2], cells, i;
+	unsigned int c, l, n[2], cells;
 	int memlog = cfg_get(core, core_cfg, memlog);
 
 	HG_MEMLOG(memlog, "(%p) %s:\n", ap, a ? a->name : "");
 	if(!a)
 		return;
-	/* a signal handler may have interrupted a locked section, or a process
-	 * died holding the lock: give up rather than wait */
-	for(i = 0; i < HG_STATUS_TRIES && lock_try(&a->lock) != 0; i++)
-		sched_yield();
-	if(i == HG_STATUS_TRIES) {
+	if(hg_lock_try_hard(a) < 0) {
 		HG_MEMLOG(memlog, " no figures - the arena lock stays taken\n");
 		return;
 	}
@@ -1230,22 +1361,173 @@ static void hg_status(void *ap)
 	lock_release(&a->lock);
 }
 
+#ifdef DBG_HG_MALLOC
+#define HG_SUM_BUCKETS 1024
+
+/* the site is read once, and dropped if the cell was freed meanwhile: a
+ * free puts its own site there */
+static void hg_sum_add(
+		mem_counter **t, const struct hg_cell *cs, unsigned long size)
+{
+	const char *file = cs->h.file, *func = cs->h.func, *mname = cs->h.mname;
+	unsigned long line = cs->h.line;
+	unsigned long k =
+			(((unsigned long)file >> 3) ^ ((unsigned long)func >> 3) ^ line)
+			% HG_SUM_BUCKETS;
+	mem_counter *x;
+
+	if(HG_ST(__atomic_load_n(&cs->h.w, __ATOMIC_ACQUIRE)) != HG_ST_LIVE)
+		return;
+	for(x = t[k]; x; x = x->next)
+		if(x->file == file && x->func == func && x->line == line)
+			break;
+	if(!x) {
+		if(!(x = malloc(sizeof *x)))
+			return;
+		x->file = file;
+		x->func = func;
+		x->mname = mname;
+		x->line = line;
+		x->count = 0;
+		x->size = 0;
+		x->next = t[k];
+		t[k] = x;
+	}
+	x->count++;
+	x->size += size;
+}
+
+/* every LIVE cell and page run, by the page starts; the lock is held, so no
+ * block or run comes or goes, but cells change state under it */
+static void hg_walk(struct hg_arena *a, mem_counter **t)
+{
+	struct hg_chunk *ch;
+	struct hg_cell *cs;
+	unsigned long p, w, n, i;
+	unsigned int c;
+
+	for(p = 0; p < a->npages; p += n) {
+		w = a->starts[p / HG_BITS] >> (p % HG_BITS);
+		if(!(w & 1)) {
+			n = w ? (unsigned long)__builtin_ctzl(w) : HG_BITS - p % HG_BITS;
+			continue;
+		}
+		n = 1;
+		ch = (struct hg_chunk *)(a->pbase + (p << HG_PAGE_SHIFT));
+		if(chunk_ok(a, ch)) {
+			c = ch->cls;
+			n = 1UL << a->blk_order[c];
+			w = __atomic_load_n(&ch->handed, __ATOMIC_ACQUIRE);
+			for(i = 0; i < w && i < a->blk_cells[c]; i++) {
+				cs = (struct hg_cell *)(ch->area + i * cell_sizes[c]);
+				if(__atomic_load_n(&cs->h.w, __ATOMIC_ACQUIRE)
+						== HG_WORD(c, HG_ST_LIVE))
+					hg_sum_add(t, cs, cell_sizes[c] - HG_HDR);
+			}
+			continue;
+		}
+		cs = (struct hg_cell *)ch;
+		if(__atomic_load_n(&cs->h.w, __ATOMIC_ACQUIRE)
+						== HG_WORD(HG_LARGE, HG_ST_LIVE)
+				&& run_ok(a, cs)) {
+			n = cs->h.u.pages;
+			hg_sum_add(t, cs, (n << HG_PAGE_SHIFT) - HG_HDR);
+		}
+	}
+}
+
+/* the sites of the arena's live allocations as one list; @why: NULL if the
+ * arena was walked, else what prevented it */
+static mem_counter *hg_sites(struct hg_arena *a, const char **why)
+{
+	mem_counter **t, *root = NULL, *x;
+	unsigned int i;
+
+	*why = "no memory for the table";
+	if(!(t = calloc(HG_SUM_BUCKETS, sizeof *t)))
+		return NULL;
+	*why = "the arena lock stays taken";
+	if(hg_lock_try_hard(a) == 0) {
+		*why = NULL;
+		hg_walk(a, t);
+		lock_release(&a->lock);
+	}
+	for(i = 0; i < HG_SUM_BUCKETS; i++)
+		while((x = t[i]) != NULL) {
+			t[i] = x->next;
+			x->next = root;
+			root = x;
+		}
+	free(t);
+	return root;
+}
+
+static void hg_mod_free_stats(void *rootp)
+{
+	mem_counter *x = (mem_counter *)rootp, *n;
+
+	for(; x; x = n) {
+		n = x->next;
+		free(x);
+	}
+}
+
+static void hg_sums(void *ap)
+{
+	struct hg_arena *a = (struct hg_arena *)ap;
+	int memlog = cfg_get(core, core_cfg, memlog);
+	const char *why = NULL;
+	mem_counter *root, *x;
+
+	LOG_FP(DEFAULT_FACILITY, memlog,
+			"hg_sums: ", "summarizing all allocations of %s:\n",
+			a ? a->name : "");
+	root = a ? hg_sites(a, &why) : NULL;
+	if(why)
+		LOG_FP(DEFAULT_FACILITY, memlog, "hg_sums: ", " no figures - %s\n",
+				why);
+	for(x = root; x; x = x->next)
+		LOG_FP(DEFAULT_FACILITY, memlog,
+				"hg_sums: ", " count=%6d size=%10lu bytes from %s: %s(%lu)\n",
+				x->count, x->size, x->file, x->func, x->line);
+	hg_mod_free_stats(root);
+	LOG_FP(DEFAULT_FACILITY, memlog,
+			"hg_sums: ", "-----------------------------\n");
+}
+
+static void hg_mod_get_stats(void *ap, void **rootp)
+{
+	mem_counter *x, *n;
+	const char *why;
+
+	if(!rootp || !ap)
+		return;
+	for(x = hg_sites((struct hg_arena *)ap, &why); x; x = n) {
+		n = x->next;
+		x->next = *(mem_counter **)rootp;
+		*(mem_counter **)rootp = x;
+	}
+	if(why)
+		LM_WARN("no module statistics - %s\n", why);
+}
+#else
 static void hg_sums(void *ap)
 {
 	LOG_FP(DEFAULT_FACILITY, cfg_get(core, core_cfg, memlog), "hg_sums: ",
-			"not available - hg_malloc keeps no per-site accounting (%p)\n",
+			"not available - build with MEMDBG for per-site accounting "
+			"(%p)\n",
 			ap);
 }
 
 static void hg_mod_get_stats(void *ap, void **rootp)
 {
-	LM_WARN("hg_malloc keeps no per-site accounting - no module "
-			"statistics\n");
+	LM_WARN("build with MEMDBG for module statistics\n");
 }
 
 static void hg_mod_free_stats(void *rootp)
 {
 }
+#endif /* DBG_HG_MALLOC */
 
 static __thread int hg_glocked;
 
