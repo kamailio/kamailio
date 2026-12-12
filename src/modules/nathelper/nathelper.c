@@ -2059,6 +2059,8 @@ static int nh_extract_mediaip(
 	nextisip = 0;
 	for(cp = mediaip->s; cp < mediaip->s + mediaip->len;) {
 		len = eat_token_end(cp, mediaip->s + mediaip->len) - cp;
+		if(len == 0)
+			return -1;
 		if(nextisip == 1) {
 			mediaip->s = cp;
 			mediaip->len = len;
