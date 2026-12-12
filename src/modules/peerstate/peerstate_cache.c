@@ -196,7 +196,7 @@ int update_peer_state_dialog(str *peer, ps_state_t candidate_state,
 
 	// Create new entry if not found
 	if(!p) {
-		p = (struct ps_peer_state *)shm_malloc(
+		p = (struct ps_peer_state *)shm_mallocxz(
 				sizeof(struct ps_peer_state) + peer->len);
 		if(!p) {
 			SHM_MEM_ERROR;
@@ -371,7 +371,7 @@ int update_peer_state_usrloc(
 
 	// Create new entry if not found
 	if(!p) {
-		p = (struct ps_peer_state *)shm_malloc(
+		p = (struct ps_peer_state *)shm_mallocxz(
 				sizeof(struct ps_peer_state) + peer->len);
 		if(!p) {
 			SHM_MEM_ERROR;
