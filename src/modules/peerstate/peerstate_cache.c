@@ -161,10 +161,33 @@ int init_peerstate_cache(int expire_time, int cleanup_interval, int hash_size)
 }
 
 /**
+ * @brief Get the call_count change for one side of a dialog event
+ */
+int ps_dialog_count_delta(int *counted, ps_state_t candidate_state)
+{
+	int delta = 0;
+
+	if(!counted || !peer_state_lock)
+		return 0;
+
+	lock_get(peer_state_lock);
+	if((candidate_state == RINGING || candidate_state == INUSE) && !*counted) {
+		*counted = 1;
+		delta = 1;
+	} else if(candidate_state == NOT_INUSE && *counted) {
+		*counted = 0;
+		delta = -1;
+	}
+	lock_release(peer_state_lock);
+
+	return delta;
+}
+
+/**
  * @brief Update peer state based on dialog event
  */
 int update_peer_state_dialog(str *peer, ps_state_t candidate_state,
-		int early_enabled, ps_state_t *prev_state)
+		int count_delta, ps_state_t *prev_state)
 {
 	unsigned int hash;
 	struct ps_peer_state *p;
@@ -222,9 +245,8 @@ int update_peer_state_dialog(str *peer, ps_state_t candidate_state,
 
 	// Process based on candidate state
 	if(candidate_state == RINGING) {
-		// EARLY event occurred
-		// Always increment counter for new dialog
-		p->call_count++;
+		// EARLY event occurred, counted once per dialog
+		p->call_count += count_delta;
 		new_count = p->call_count;
 
 		// Update state based on priority: INUSE > RINGING > NOT_INUSE
@@ -254,23 +276,9 @@ int update_peer_state_dialog(str *peer, ps_state_t candidate_state,
 				PS_STATE_TO_STR(new_state), old_count, new_count,
 				p->is_registered);
 	} else if(candidate_state == INUSE) {
-		// CONFIRMED event occurred
-		// Check if EARLY was enabled
-		if(early_enabled)
-			new_count =
-					p->call_count; // EARLY was enabled, count already incremented, Don't increment again (same dialog transitioning)
-		else {
-			// EARLY was disabled, this is first event for this dialog
-			if(p->call_count == 0) {
-				// First dialog event, increment
-				p->call_count++;
-				new_count = p->call_count;
-			} else {
-				// Already has calls, don't increment
-				// (shouldn't happen but safety check)
-				new_count = p->call_count;
-			}
-		}
+		// CONFIRMED event occurred, counted here if there was no EARLY
+		p->call_count += count_delta;
+		new_count = p->call_count;
 
 		// Always upgrade to INUSE
 		new_state = INUSE;
@@ -279,24 +287,27 @@ int update_peer_state_dialog(str *peer, ps_state_t candidate_state,
 		p->timestamp = time(NULL);
 
 		LM_DBG("CONFIRMED: peer='%.*s', old_state=%s, new_state=%s, "
-			   "old_count=%d, new_count=%d, early_enabled=%d, "
-			   "is_registered=%d\n",
+			   "old_count=%d, new_count=%d, is_registered=%d\n",
 				peer->len, peer->s, PS_STATE_TO_STR(old_state),
-				PS_STATE_TO_STR(new_state), old_count, new_count, early_enabled,
+				PS_STATE_TO_STR(new_state), old_count, new_count,
 				p->is_registered);
 	} else if(candidate_state == NOT_INUSE) {
 		// FAILED / EXPIRED / TERMINATED event occurred
-		// Always decrement counter
-		if(p->call_count > 0)
-			p->call_count--;
-		else
-			LM_WARN("BUG: call_count already zero for peer '%.*s'\n", peer->len,
-					peer->s);
+		// Decrement only if this dialog was counted
+		if(count_delta < 0) {
+			if(p->call_count > 0)
+				p->call_count--;
+			else
+				LM_WARN("BUG: call_count already zero for peer '%.*s'\n",
+						peer->len, peer->s);
+		}
 
 		new_count = p->call_count;
 
 		// Determine new state based on remaining calls and registration
-		if(new_count > 0)
+		if(count_delta == 0)
+			new_state = old_state; // dialog was never counted, no change
+		else if(new_count > 0)
 			new_state = old_state; // Still has active calls, keep current state
 		else {
 			// No more active calls, Check registration flag

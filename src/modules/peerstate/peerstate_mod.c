@@ -117,7 +117,7 @@ static inline void print_ucontact(ucontact_t *c);
 static inline int should_notify(
 		int disable_notify, int disable_flag, struct sip_msg *request);
 static void process_dialog_peers(struct str_list *peers, ps_state_t new_state,
-		int early_enabled, str *callid);
+		int *counted, str *callid);
 static struct str_list *peer_at_host_list(struct sip_uri *uri);
 static inline void free_ps_dlginfo_cell(void *param);
 static inline void free_str_list_all(struct str_list *del_current);
@@ -361,11 +361,11 @@ static void __dialog_callback(
 
 	if(notify_caller && dlginfo->caller_peers)
 		process_dialog_peers(dlginfo->caller_peers, new_state,
-				enable_notify_on_trying, &dlginfo->callid);
+				&dlginfo->caller_counted, &dlginfo->callid);
 
 	if(notify_callee && dlginfo->callee_peers)
 		process_dialog_peers(dlginfo->callee_peers, new_state,
-				enable_notify_on_trying, &dlginfo->callid);
+				&dlginfo->callee_counted, &dlginfo->callid);
 }
 
 static void __dialog_created(
@@ -1099,16 +1099,20 @@ static inline int should_notify(
 	return 1;
 }
 
-static void process_dialog_peers(struct str_list *peers, ps_state_t new_state,
-		int early_enabled, str *callid)
+static void process_dialog_peers(
+		struct str_list *peers, ps_state_t new_state, int *counted, str *callid)
 {
 	struct str_list *peer = peers;
 	ps_state_t prev_state;
 	int state_changed;
+	int count_delta;
+
+	/* same change for all peers of this side of the dialog */
+	count_delta = ps_dialog_count_delta(counted, new_state);
 
 	while(peer) {
 		state_changed = update_peer_state_dialog(
-				&peer->s, new_state, early_enabled, &prev_state);
+				&peer->s, new_state, count_delta, &prev_state);
 		if(state_changed > 0) {
 			LM_DBG("[%.*s] '%.*s': %s -> %s\n", callid->len, callid->s,
 					peer->s.len, peer->s.s, PS_STATE_TO_STR(prev_state),
