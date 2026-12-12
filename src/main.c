@@ -266,11 +266,19 @@ Options:\n\
     -v           Version number\n\
     --version    Long option for `-v`\n\
     -V           Alternative for `-v`\n\
-    -x name      Specify internal manager for shared memory (shm)\n\
-                  - can be: fm, qm, tlsf or hg\n\
-    -X name      Specify internal manager for private memory (pkg)\n\
-                  - can be: fm, qm, tlsf, hg or sm\n\
-                  - if omitted, the one for shm is used\n\
+    -x name      Specify internal manager for shared memory (shm)\n"
+#ifdef HG_MALLOC
+		"                  - can be: fm, qm, tlsf or hg\n"
+#else
+		"                  - can be: fm, qm or tlsf\n"
+#endif
+		"    -X name      Specify internal manager for private memory (pkg)\n"
+#ifdef HG_MALLOC
+		"                  - can be: fm, qm, tlsf, hg or sm\n"
+#else
+		"                  - can be: fm, qm, tlsf or sm\n"
+#endif
+		"                  - if omitted, the one for shm is used\n\
     -Y dir       Runtime dir path\n\
     -w dir       Change the working directory to \"dir\" (default: \"/\")\n"
 #ifdef USE_TCP
