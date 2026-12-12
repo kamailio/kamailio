@@ -1,0 +1,42 @@
+---
+name: refresh dbschema files
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'src/lib/srdb1/schema/*.xml'
+  # Allows you to run this workflow manually from the Actions tab
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # to fetch code (actions/checkout)
+      pull-requests: write
+    container:
+      image: ghcr.io/kamailio/pkg-kamailio-docker:${{ github.ref_name }}-trixie
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      volumes:
+        - ${{ github.workspace }}:/code
+    steps:
+      - uses: actions/checkout@v7
+      - run: git checkout -b update-dbschema
+      - name: build
+        run: |
+          cd /code
+          .github/scripts/dbschema.sh
+        shell: bash
+      - name: Commit and push changes
+        uses: devops-infra/action-commit-push@v1.5.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          commit_message: "kamctl: regenerate db table definitions [skip ci]"
+      - name: Create pull request
+        uses: devops-infra/action-pull-request@v1.4.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          title: "kamctl: regenerate db table definitions"
+          target_branch: master
