@@ -1882,7 +1882,7 @@ static inline int replace_sdp_ip(struct sip_msg *msg, str *org_body, char *line,
 			break;
 		if(ret == -1) {
 			if(can_omit) {
-				body2.s = body1.s + linelen;
+				body2.s = eat_line(oldip.s, bodylimit - oldip.s);
 				body2.len = bodylimit - body2.s;
 				body1 = body2;
 				continue;
