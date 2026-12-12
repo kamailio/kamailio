@@ -33,16 +33,28 @@
 int init_peerstate_cache(int expire_time, int cleanup_interval, int hash_size);
 
 /**
+ * @brief Get the call_count change for one side of a dialog event
+ *
+ * A dialog is counted once, on its first EARLY or CONFIRMED event, and
+ * uncounted once, when it ends, whatever the number of 1xx replies.
+ *
+ * @param counted Per dialog flag, updated under the cache lock
+ * @param candidate_state RINGING, INUSE or NOT_INUSE
+ * @return int +1, -1 or 0
+ */
+int ps_dialog_count_delta(int *counted, ps_state_t candidate_state);
+
+/**
  * @brief Update peer state based on dialog event
  * 
  * @param peer Peer identifier
  * @param candidate_state Next candidate state (RINGING, INUSE, or NOT_INUSE)
- * @param early_enabled Whether EARLY event is processed (1) or not (0)
+ * @param count_delta call_count change from ps_dialog_count_delta()
  * @param old_state Output: previous state (only valid if return > 0)
  * @return int 1 if state changed, 0 if no change, -1 on error
  */
 int update_peer_state_dialog(str *peer, ps_state_t candidate_state,
-		int early_enabled, ps_state_t *prev_state);
+		int count_delta, ps_state_t *prev_state);
 
 /**
  * @brief Update peer state based on usrloc event

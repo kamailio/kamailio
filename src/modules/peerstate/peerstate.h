@@ -58,6 +58,8 @@ struct ps_dlginfo_cell
 	struct str_list *callee_peers;
 	int disable_caller_notify;
 	int disable_callee_notify;
+	int caller_counted; /* dialog is in the caller peers call_count */
+	int callee_counted; /* dialog is in the callee peers call_count */
 };
 
 #endif /* _PEERSTATE_H */
