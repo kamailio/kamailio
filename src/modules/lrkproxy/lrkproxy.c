@@ -920,30 +920,54 @@ static int lrkp_keep_alive(struct lrkp_node *node)
 	return 1;
 }
 
-static int lrkp_build_spaced_field(str *dst, const str *src)
+static int lrkp_build_spaced_field(str *dst, const str *src, int lead_space)
 {
-	if(dst == NULL || src == NULL || src->s == NULL || src->len <= 0) {
-		LM_ERR("invalid string field for lrkproxy command\n");
+	int off = 0;
+	/* an absent or empty field becomes just the surrounding space(s), as the
+	 * previous sprintf("%.*s ", 0, ...) did */
+	int slen = (src != NULL && src->s != NULL && src->len > 0) ? src->len : 0;
+
+	if(dst == NULL) {
+		LM_ERR("invalid destination for lrkproxy command field\n");
 		return -1;
 	}
 
-	if(src->len > INT_MAX - 2) {
-		LM_ERR("string field too long for lrkproxy command: %d\n", src->len);
+	if(slen > INT_MAX - 3) {
+		LM_ERR("string field too long for lrkproxy command: %d\n", slen);
 		return -1;
 	}
 
-	dst->len = src->len + 1; /* trailing space, not NUL */
+	/* optional leading space, the field, a trailing space, and a NUL */
+	dst->len = slen + 1 + (lead_space ? 1 : 0);
 	dst->s = (char *)pkg_malloc(dst->len + 1);
 	if(dst->s == NULL) {
 		PKG_MEM_ERROR;
 		return -1;
 	}
 
-	memcpy(dst->s, src->s, src->len);
-	dst->s[src->len] = ' ';
-	dst->s[src->len + 1] = '\0';
+	if(lead_space) {
+		dst->s[off++] = ' ';
+	}
+	if(slen > 0) {
+		memcpy(dst->s + off, src->s, slen);
+	}
+	dst->s[off + slen] = ' ';
+	dst->s[off + slen + 1] = '\0';
 
 	return 0;
+}
+
+/* Free the dynamically allocated lrkproxy command fields. */
+static void lrkp_free_cmd_fields(str *fields[], int n)
+{
+	int i;
+	for(i = 0; i < n; i++) {
+		if(fields[i]->s) {
+			pkg_free(fields[i]->s);
+			fields[i]->s = NULL;
+			fields[i]->len = 0;
+		}
+	}
 }
 
 static int lrkp_set_conntrack_rule(struct lrkproxy_hash_entry *e)
@@ -957,14 +981,14 @@ static int lrkp_set_conntrack_rule(struct lrkproxy_hash_entry *e)
 	char buf[buflen];
 	int v_len = 0;
 
-	char src_ipv4[20];
-	char src_port[20];
-	char dst_ipv4[20];
-	char dst_port[20];
-	char snat_ipv4[20];
-	char snat_port[20];
-	char dnat_ipv4[20];
-	char dnat_port[20];
+	str src_ipv4 = {0, 0};
+	str src_port = {0, 0};
+	str dst_ipv4 = {0, 0};
+	str dst_port = {0, 0};
+	str snat_ipv4 = {0, 0};
+	str snat_port = {0, 0};
+	str dnat_ipv4 = {0, 0};
+	str dnat_port = {0, 0};
 	char timeout[20];
 	str callid = {0, 0};
 
@@ -986,51 +1010,67 @@ static int lrkp_set_conntrack_rule(struct lrkproxy_hash_entry *e)
 	v_len += v[1].iov_len;
 
 	//set src_ipv4 to buffer.
-	sprintf(src_ipv4, " %.*s ", e->src_ipv4.len, e->src_ipv4.s);
-	v[2].iov_base = src_ipv4;
-	v[2].iov_len = strlen(v[2].iov_base);
+	if(lrkp_build_spaced_field(&src_ipv4, &e->src_ipv4, 1) < 0) {
+		goto err_free;
+	}
+	v[2].iov_base = src_ipv4.s;
+	v[2].iov_len = src_ipv4.len;
 	v_len += v[2].iov_len;
 
 	//set dst_ipv4 to buffer.
-	sprintf(dst_ipv4, "%.*s ", e->dst_ipv4.len, e->dst_ipv4.s);
-	v[3].iov_base = dst_ipv4;
-	v[3].iov_len = strlen(v[3].iov_base);
+	if(lrkp_build_spaced_field(&dst_ipv4, &e->dst_ipv4, 0) < 0) {
+		goto err_free;
+	}
+	v[3].iov_base = dst_ipv4.s;
+	v[3].iov_len = dst_ipv4.len;
 	v_len += v[3].iov_len;
 
 	//set snat_ipv4 to buffer.
-	sprintf(snat_ipv4, "%.*s ", e->snat_ipv4.len, e->snat_ipv4.s);
-	v[4].iov_base = snat_ipv4;
-	v[4].iov_len = strlen(v[4].iov_base);
+	if(lrkp_build_spaced_field(&snat_ipv4, &e->snat_ipv4, 0) < 0) {
+		goto err_free;
+	}
+	v[4].iov_base = snat_ipv4.s;
+	v[4].iov_len = snat_ipv4.len;
 	v_len += v[4].iov_len;
 
 	//set dnat_ipv4 to buffer.
-	sprintf(dnat_ipv4, "%.*s ", e->dnat_ipv4.len, e->dnat_ipv4.s);
-	v[5].iov_base = dnat_ipv4;
-	v[5].iov_len = strlen(v[5].iov_base);
+	if(lrkp_build_spaced_field(&dnat_ipv4, &e->dnat_ipv4, 0) < 0) {
+		goto err_free;
+	}
+	v[5].iov_base = dnat_ipv4.s;
+	v[5].iov_len = dnat_ipv4.len;
 	v_len += v[5].iov_len;
 
 	//set src_port to buffer.
-	sprintf(src_port, "%.*s ", e->src_port.len, e->src_port.s);
-	v[6].iov_base = src_port;
-	v[6].iov_len = strlen(v[6].iov_base);
+	if(lrkp_build_spaced_field(&src_port, &e->src_port, 0) < 0) {
+		goto err_free;
+	}
+	v[6].iov_base = src_port.s;
+	v[6].iov_len = src_port.len;
 	v_len += v[6].iov_len;
 
 	//set dst_port to buffer.
-	sprintf(dst_port, "%.*s ", e->dst_port.len, e->dst_port.s);
-	v[7].iov_base = dst_port;
-	v[7].iov_len = strlen(v[7].iov_base);
+	if(lrkp_build_spaced_field(&dst_port, &e->dst_port, 0) < 0) {
+		goto err_free;
+	}
+	v[7].iov_base = dst_port.s;
+	v[7].iov_len = dst_port.len;
 	v_len += v[7].iov_len;
 
 	//set snat_port to buffer.
-	sprintf(snat_port, "%.*s ", e->snat_port.len, e->snat_port.s);
-	v[8].iov_base = snat_port;
-	v[8].iov_len = strlen(v[8].iov_base);
+	if(lrkp_build_spaced_field(&snat_port, &e->snat_port, 0) < 0) {
+		goto err_free;
+	}
+	v[8].iov_base = snat_port.s;
+	v[8].iov_len = snat_port.len;
 	v_len += v[8].iov_len;
 
 	//set dnat_port to buffer.
-	sprintf(dnat_port, "%.*s ", e->dnat_port.len, e->dnat_port.s);
-	v[9].iov_base = dnat_port;
-	v[9].iov_len = strlen(v[9].iov_base);
+	if(lrkp_build_spaced_field(&dnat_port, &e->dnat_port, 0) < 0) {
+		goto err_free;
+	}
+	v[9].iov_base = dnat_port.s;
+	v[9].iov_len = dnat_port.len;
 	v_len += v[9].iov_len;
 
 	//set timeout to buffer. Set to 60 sec for default.
@@ -1040,18 +1080,20 @@ static int lrkp_set_conntrack_rule(struct lrkproxy_hash_entry *e)
 	v_len += v[10].iov_len;
 
 	//set callid to dynamically allocated buffer.
-	if(lrkp_build_spaced_field(&callid, &e->callid) < 0) {
-		return 0;
+	if(lrkp_build_spaced_field(&callid, &e->callid, 0) < 0) {
+		goto err_free;
 	}
 	v[11].iov_base = callid.s;
 	v[11].iov_len = callid.len;
 	v_len += v[11].iov_len;
 	//    LM_ERR("e->callid.len is:%d right now.\n\n", e->callid.len);
 
+	str *lrkp_fields[] = {&src_ipv4, &dst_ipv4, &snat_ipv4, &dnat_ipv4,
+			&src_port, &dst_port, &snat_port, &dnat_port, &callid};
+
 	memset(buf, 0, buflen);
 	memcpy(buf, send_lrkp_command(e->node, v, 12, v_len), buflen);
-	pkg_free(callid.s);
-	callid.s = NULL;
+	lrkp_free_cmd_fields(lrkp_fields, 9);
 	//
 
 	//    if (buf == NULL) {
@@ -1075,6 +1117,13 @@ static int lrkp_set_conntrack_rule(struct lrkproxy_hash_entry *e)
 				e->node->ln_url.s);
 	}
 	return 1;
+
+err_free: {
+	str *lrkp_err_fields[] = {&src_ipv4, &dst_ipv4, &snat_ipv4, &dnat_ipv4,
+			&src_port, &dst_port, &snat_port, &dnat_port, &callid};
+	lrkp_free_cmd_fields(lrkp_err_fields, 9);
+	return 0;
+}
 }
 
 static int lrkp_remove_conntrack_rule(struct lrkproxy_hash_entry *e)
@@ -1088,14 +1137,14 @@ static int lrkp_remove_conntrack_rule(struct lrkproxy_hash_entry *e)
 	char buf[buflen];
 	int v_len = 0;
 
-	char src_ipv4[20];
-	char src_port[20];
-	char dst_ipv4[20];
-	char dst_port[20];
-	char snat_ipv4[20];
-	char snat_port[20];
-	char dnat_ipv4[20];
-	char dnat_port[20];
+	str src_ipv4 = {0, 0};
+	str src_port = {0, 0};
+	str dst_ipv4 = {0, 0};
+	str dst_port = {0, 0};
+	str snat_ipv4 = {0, 0};
+	str snat_port = {0, 0};
+	str dnat_ipv4 = {0, 0};
+	str dnat_port = {0, 0};
 	char timeout[20];
 	str callid = {0, 0};
 
@@ -1117,51 +1166,67 @@ static int lrkp_remove_conntrack_rule(struct lrkproxy_hash_entry *e)
 	v_len += v[1].iov_len;
 
 	//set src_ipv4 to buffer.
-	sprintf(src_ipv4, " %.*s ", e->src_ipv4.len, e->src_ipv4.s);
-	v[2].iov_base = src_ipv4;
-	v[2].iov_len = strlen(v[2].iov_base);
+	if(lrkp_build_spaced_field(&src_ipv4, &e->src_ipv4, 1) < 0) {
+		goto err_free;
+	}
+	v[2].iov_base = src_ipv4.s;
+	v[2].iov_len = src_ipv4.len;
 	v_len += v[2].iov_len;
 
 	//set dst_ipv4 to buffer.
-	sprintf(dst_ipv4, "%.*s ", e->dst_ipv4.len, e->dst_ipv4.s);
-	v[3].iov_base = dst_ipv4;
-	v[3].iov_len = strlen(v[3].iov_base);
+	if(lrkp_build_spaced_field(&dst_ipv4, &e->dst_ipv4, 0) < 0) {
+		goto err_free;
+	}
+	v[3].iov_base = dst_ipv4.s;
+	v[3].iov_len = dst_ipv4.len;
 	v_len += v[3].iov_len;
 
 	//set snat_ipv4 to buffer.
-	sprintf(snat_ipv4, "%.*s ", e->snat_ipv4.len, e->snat_ipv4.s);
-	v[4].iov_base = snat_ipv4;
-	v[4].iov_len = strlen(v[4].iov_base);
+	if(lrkp_build_spaced_field(&snat_ipv4, &e->snat_ipv4, 0) < 0) {
+		goto err_free;
+	}
+	v[4].iov_base = snat_ipv4.s;
+	v[4].iov_len = snat_ipv4.len;
 	v_len += v[4].iov_len;
 
 	//set dnat_ipv4 to buffer.
-	sprintf(dnat_ipv4, "%.*s ", e->dnat_ipv4.len, e->dnat_ipv4.s);
-	v[5].iov_base = dnat_ipv4;
-	v[5].iov_len = strlen(v[5].iov_base);
+	if(lrkp_build_spaced_field(&dnat_ipv4, &e->dnat_ipv4, 0) < 0) {
+		goto err_free;
+	}
+	v[5].iov_base = dnat_ipv4.s;
+	v[5].iov_len = dnat_ipv4.len;
 	v_len += v[5].iov_len;
 
 	//set src_port to buffer.
-	sprintf(src_port, "%.*s ", e->src_port.len, e->src_port.s);
-	v[6].iov_base = src_port;
-	v[6].iov_len = strlen(v[6].iov_base);
+	if(lrkp_build_spaced_field(&src_port, &e->src_port, 0) < 0) {
+		goto err_free;
+	}
+	v[6].iov_base = src_port.s;
+	v[6].iov_len = src_port.len;
 	v_len += v[6].iov_len;
 
 	//set dst_port to buffer.
-	sprintf(dst_port, "%.*s ", e->dst_port.len, e->dst_port.s);
-	v[7].iov_base = dst_port;
-	v[7].iov_len = strlen(v[7].iov_base);
+	if(lrkp_build_spaced_field(&dst_port, &e->dst_port, 0) < 0) {
+		goto err_free;
+	}
+	v[7].iov_base = dst_port.s;
+	v[7].iov_len = dst_port.len;
 	v_len += v[7].iov_len;
 
 	//set snat_port to buffer.
-	sprintf(snat_port, "%.*s ", e->snat_port.len, e->snat_port.s);
-	v[8].iov_base = snat_port;
-	v[8].iov_len = strlen(v[8].iov_base);
+	if(lrkp_build_spaced_field(&snat_port, &e->snat_port, 0) < 0) {
+		goto err_free;
+	}
+	v[8].iov_base = snat_port.s;
+	v[8].iov_len = snat_port.len;
 	v_len += v[8].iov_len;
 
 	//set dnat_port to buffer.
-	sprintf(dnat_port, "%.*s ", e->dnat_port.len, e->dnat_port.s);
-	v[9].iov_base = dnat_port;
-	v[9].iov_len = strlen(v[9].iov_base);
+	if(lrkp_build_spaced_field(&dnat_port, &e->dnat_port, 0) < 0) {
+		goto err_free;
+	}
+	v[9].iov_base = dnat_port.s;
+	v[9].iov_len = dnat_port.len;
 	v_len += v[9].iov_len;
 
 	//set timeout to buffer. Set to 60 sec for default.
@@ -1171,18 +1236,20 @@ static int lrkp_remove_conntrack_rule(struct lrkproxy_hash_entry *e)
 	v_len += v[10].iov_len;
 
 	//set callid to dynamically allocated buffer.
-	if(lrkp_build_spaced_field(&callid, &e->callid) < 0) {
-		return 0;
+	if(lrkp_build_spaced_field(&callid, &e->callid, 0) < 0) {
+		goto err_free;
 	}
 	v[11].iov_base = callid.s;
 	v[11].iov_len = callid.len;
 	v_len += v[11].iov_len;
 	//    LM_ERR("e->callid.len is:%d right now.\n\n", e->callid.len);
 
+	str *lrkp_fields[] = {&src_ipv4, &dst_ipv4, &snat_ipv4, &dnat_ipv4,
+			&src_port, &dst_port, &snat_port, &dnat_port, &callid};
+
 	memset(buf, 0, buflen);
 	memcpy(buf, send_lrkp_command(e->node, v, 12, v_len), buflen);
-	pkg_free(callid.s);
-	callid.s = NULL;
+	lrkp_free_cmd_fields(lrkp_fields, 9);
 	//
 
 	//    if (buf == NULL) {
@@ -1204,6 +1271,13 @@ static int lrkp_remove_conntrack_rule(struct lrkproxy_hash_entry *e)
 			   "successfully.\n");
 	}
 	return 1;
+
+err_free: {
+	str *lrkp_err_fields[] = {&src_ipv4, &dst_ipv4, &snat_ipv4, &dnat_ipv4,
+			&src_port, &dst_port, &snat_port, &dnat_port, &callid};
+	lrkp_free_cmd_fields(lrkp_err_fields, 9);
+	return 0;
+}
 }
 
 char *send_lrkp_command(
