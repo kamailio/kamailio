@@ -50,9 +50,66 @@
 #include "config.h"
 #include "save.h"
 #include "pvt_message.h"
+#include "gruu.h"
 
 #define allowed_method(_msg, _c) \
 	(!method_filtering || ((_msg)->REQ_METHOD) & ((_c)->methods))
+
+/*! \brief the binding a GRUU in the Request-URI targets */
+typedef struct gruu_target
+{
+	int type;		  /*!< GRUU_NONE, GRUU_PUBLIC or GRUU_TEMPORARY */
+	str instance;	  /*!< the instance ID of a public GRUU */
+	gruu_temp_t temp; /*!< the decoded temporary GRUU */
+} gruu_target_t;
+
+/*! \brief
+ * Find out if the parsed Request-URI is a GRUU (RFC 5627) and which public
+ * identity it belongs to.
+ * \return 0 on success, -1 if the Request-URI is a temporary GRUU that is
+ * not valid
+ */
+static int gruu_target_init(struct sip_msg *_m, gruu_target_t *gt)
+{
+	memset(gt, 0, sizeof(*gt));
+	if(!reg_gruu_enabled)
+		return 0;
+
+	gt->type = gruu_uri_type(&_m->parsed_uri);
+	switch(gt->type) {
+		case GRUU_PUBLIC:
+			gt->instance = _m->parsed_uri.gr_val;
+			LM_DBG("public GRUU for instance [%.*s]\n", gt->instance.len,
+					gt->instance.s);
+			break;
+		case GRUU_TEMPORARY:
+			if(gruu_temp_decode(&_m->parsed_uri.user, &gt->temp) < 0) {
+				LM_DBG("[%.*s] is not a valid temporary GRUU\n",
+						_m->parsed_uri.user.len, _m->parsed_uri.user.s);
+				return -1;
+			}
+			LM_DBG("temporary GRUU of [%.*s]\n", gt->temp.impu.len,
+					gt->temp.impu.s);
+			break;
+	}
+	return 0;
+}
+
+/*! \brief 1 if contact c is a binding the GRUU target allows */
+static int gruu_target_match(gruu_target_t *gt, ucontact_t *c)
+{
+	str instance;
+
+	switch(gt->type) {
+		case GRUU_PUBLIC:
+			return gruu_public_match(&gt->instance, c);
+		case GRUU_TEMPORARY:
+			if(gruu_contact_instance(c, &instance) < 0)
+				return 0;
+			return gruu_temp_match(&gt->temp, &instance, c);
+	}
+	return 1;
+}
 
 /*! \brief
  * Lookup contact in the database and rewrite Request-URI
@@ -72,6 +129,7 @@ int lookup(struct sip_msg *_m, udomain_t *_d, char *ue_type_c)
 	flag_t old_bflags;
 	int ue_type; /*0=any, 1=3gpp, 2=sip */
 	impu_contact_t *impucontact;
+	gruu_target_t gt;
 
 	if(!_m) {
 		LM_ERR("NULL message!!!\n");
@@ -104,26 +162,41 @@ int lookup(struct sip_msg *_m, udomain_t *_d, char *ue_type_c)
 		tmp_aor = _m->first_line.u.request.uri;
 	}
 
-	/* allow space for the eventually added @ character */
-	aor.s = pkg_malloc(tmp_aor.len + 1);
-	if(aor.s == NULL) {
-		LM_ERR("memory allocation failure\n");
+	/* a GRUU targets the bindings of one instance (RFC 5627, section 6) */
+	if(gruu_target_init(_m, &gt) < 0)
 		return -1;
-	}
 
-	// build aor
-	// add 'sip:' or 'tel:'
-	memcpy(aor.s, tmp_aor.s, 4);
-	aor.len = 4;
-	// add user part
-	memcpy(aor.s + aor.len, _m->parsed_uri.user.s, _m->parsed_uri.user.len);
-	aor.len += _m->parsed_uri.user.len;
-	// add '@' - but only if there is a host part, else we make bad URIs like tel:+123@
-	if(_m->parsed_uri.host.len > 0)
-		aor.s[aor.len++] = '@';
-	// add host part
-	memcpy(aor.s + aor.len, _m->parsed_uri.host.s, _m->parsed_uri.host.len);
-	aor.len += _m->parsed_uri.host.len;
+	if(gt.type == GRUU_TEMPORARY) {
+		/* the public identity is carried in the temporary GRUU */
+		aor.s = pkg_malloc(gt.temp.impu.len);
+		if(aor.s == NULL) {
+			LM_ERR("memory allocation failure\n");
+			return -1;
+		}
+		memcpy(aor.s, gt.temp.impu.s, gt.temp.impu.len);
+		aor.len = gt.temp.impu.len;
+	} else {
+		/* allow space for the eventually added @ character */
+		aor.s = pkg_malloc(tmp_aor.len + 1);
+		if(aor.s == NULL) {
+			LM_ERR("memory allocation failure\n");
+			return -1;
+		}
+
+		// build aor
+		// add 'sip:' or 'tel:'
+		memcpy(aor.s, tmp_aor.s, 4);
+		aor.len = 4;
+		// add user part
+		memcpy(aor.s + aor.len, _m->parsed_uri.user.s, _m->parsed_uri.user.len);
+		aor.len += _m->parsed_uri.user.len;
+		// add '@' - but only if there is a host part, else we make bad URIs like tel:+123@
+		if(_m->parsed_uri.host.len > 0)
+			aor.s[aor.len++] = '@';
+		// add host part
+		memcpy(aor.s + aor.len, _m->parsed_uri.host.s, _m->parsed_uri.host.len);
+		aor.len += _m->parsed_uri.host.len;
+	}
 
 	LM_DBG("Looking for <%.*s>\n", aor.len, aor.s);
 
@@ -142,7 +215,7 @@ int lookup(struct sip_msg *_m, udomain_t *_d, char *ue_type_c)
 	impucontact = r->linked_contacts.head;
 	while(impucontact && (ptr = impucontact->contact)) {
 		if(VALID_UE_TYPE(ptr, ue_type) && VALID_CONTACT(ptr, act_time)
-				&& allowed_method(_m, ptr)) {
+				&& allowed_method(_m, ptr) && gruu_target_match(&gt, ptr)) {
 			LM_DBG("Found a valid contact [%.*s]\n", ptr->c.len, ptr->c.s);
 			break;
 		}
@@ -218,7 +291,7 @@ int lookup(struct sip_msg *_m, udomain_t *_d, char *ue_type_c)
 	for(; impucontact; impucontact = impucontact->next) {
 		ptr = impucontact->contact;
 		if(VALID_UE_TYPE(ptr, ue_type) && VALID_CONTACT(ptr, act_time)
-				&& allowed_method(_m, ptr)) {
+				&& allowed_method(_m, ptr) && gruu_target_match(&gt, ptr)) {
 			path_dst.len = 0;
 			if(ptr->path.s && ptr->path.len
 					&& get_path_dst_uri(&ptr->path, &path_dst) < 0) {
@@ -243,6 +316,97 @@ done:
 	ul.unlock_udomain(_d, &aor);
 	pkg_free(aor.s);
 	return ret;
+}
+
+/*! \brief
+ * Check a GRUU in the Request-URI (3GPP TS 24.229 5.4.3.3 step 3A and
+ * 5.4.7A.4) and, if it is a temporary GRUU, rewrite the Request-URI to the
+ * public GRUU of the same public user identity and instance ID, so that the
+ * public user identity can be taken from it to match the terminating
+ * initial filter criteria (5.4.3.3 step 4a). Call lookup() afterwards.
+ * \return:  1 : valid GRUU (a temporary GRUU was rewritten)
+ *          -1 : the Request-URI is not a GRUU
+ *          -2 : the GRUU is not valid: not one of ours, or its public user
+ *               identity is not known here (RFC 5627: 404)
+ *          -3 : error
+ *          -4 : the GRUU is valid but its instance has no registered
+ *               binding (RFC 5627: 480)
+ */
+int resolve_gruu(struct sip_msg *_m, udomain_t *_d)
+{
+	gruu_target_t gt;
+	impurecord_t *r;
+	impu_contact_t *impucontact;
+	ucontact_t *c;
+	str instance = STR_NULL;
+	char buf[GRUU_URI_MAX];
+	str impu, pub_gruu = STR_NULL;
+	int found = 0;
+
+	if(!reg_gruu_enabled)
+		return -1;
+	if(parse_sip_msg_uri(_m) < 0) {
+		LM_ERR("Error while parsing the Request-URI\n");
+		return -3;
+	}
+	if(gruu_target_init(_m, &gt) < 0)
+		return -2;
+	if(gt.type == GRUU_NONE)
+		return -1;
+
+	if(gt.type == GRUU_TEMPORARY) {
+		impu = gt.temp.impu;
+	} else {
+		/* the public user identity is the public GRUU without "gr" */
+		if(_m->parsed_uri.user.len + _m->parsed_uri.host.len + 6 > GRUU_URI_MAX)
+			return -2;
+		impu.s = buf;
+		impu.len = snprintf(buf, sizeof(buf), "%s:%.*s@%.*s",
+				(_m->parsed_uri.type == SIPS_URI_T) ? "sips" : "sip",
+				_m->parsed_uri.user.len, _m->parsed_uri.user.s,
+				_m->parsed_uri.host.len, _m->parsed_uri.host.s);
+	}
+
+	get_act_time();
+	ul.lock_udomain(_d, &impu);
+	if(ul.get_impurecord(_d, &impu, &r) != 0) {
+		ul.unlock_udomain(_d, &impu);
+		LM_DBG("[%.*s] of GRUU not known\n", impu.len, impu.s);
+		return -2;
+	}
+	for(impucontact = r->linked_contacts.head; impucontact;
+			impucontact = impucontact->next) {
+		c = impucontact->contact;
+		if(VALID_CONTACT(c, act_time) && gruu_target_match(&gt, c)) {
+			found = (gruu_contact_instance(c, &instance) == 0);
+			if(found)
+				break;
+		}
+	}
+	if(found && gt.type == GRUU_TEMPORARY) {
+		pub_gruu.s = buf;
+		pub_gruu.len = gruu_print_public(
+				buf, sizeof(buf), &gt.temp.impu, &instance, 0);
+	}
+	ul.unlock_udomain(_d, &impu);
+
+	if(!found) {
+		LM_DBG("no binding for GRUU of [%.*s]\n", impu.len, impu.s);
+		return -4;
+	}
+	if(gt.type == GRUU_PUBLIC)
+		return 1;
+	if(pub_gruu.len < 0) {
+		LM_ERR("cannot build public GRUU of [%.*s]\n", gt.temp.impu.len,
+				gt.temp.impu.s);
+		return -3;
+	}
+	LM_DBG("temporary GRUU resolved to [%.*s]\n", pub_gruu.len, pub_gruu.s);
+	if(rewrite_uri(_m, &pub_gruu) < 0) {
+		LM_ERR("unable to rewrite Request-URI\n");
+		return -3;
+	}
+	return 1;
 }
 
 int lookup_path_to_contact(struct sip_msg *_m, char *contact_uri)

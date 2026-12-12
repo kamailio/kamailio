@@ -14,6 +14,32 @@
 
 extern ims_dlg_api_t dlgb;
 
+/* set by the registrar: matches a GRUU to the binding it was assigned to */
+static ul_gruu_match_f ul_gruu_match = NULL;
+
+void set_gruu_match(ul_gruu_match_f f)
+{
+	ul_gruu_match = f;
+}
+
+/* 1 if the URI has a "gr" parameter, i.e. is a GRUU (RFC 5627) */
+static int uri_is_gruu(str *uri)
+{
+	char *p, *end;
+
+	end = uri->s + uri->len;
+	for(p = uri->s; p + 3 <= end; p++) {
+		if(*p == '?' || *p == '>')
+			break;
+		if(*p == ';' && (p[1] == 'g' || p[1] == 'G')
+				&& (p[2] == 'r' || p[2] == 'R')
+				&& (p + 3 == end || p[3] == '=' || p[3] == ';' || p[3] == '?'
+						|| p[3] == '>'))
+			return 1;
+	}
+	return 0;
+}
+
 /*------------------------------------------------------------------------------------\
 | Our call back handler function that handles |confirmed|expired|terminated|destroy.  |
 \------------------------------------------------------------------------------* V1.1*/
@@ -96,6 +122,22 @@ static inline int find_contact_from_impu(
 	str str_aor = {sbuf, 512}, str_c = {cbuf, 512};
 	if(!search_aor)
 		return 1;
+
+	/* a GRUU Contact (RFC 5627) has the domain of the public identity, not
+	 * the address of the UE: match it by the instance it was assigned to */
+	if(ul_gruu_match && uri_is_gruu(search_aor)) {
+		for(impucontact = impu->linked_contacts.head; impucontact;
+				impucontact = impucontact->next) {
+			if(impucontact->contact
+					&& ul_gruu_match(search_aor, impucontact->contact)) {
+				*scontact = impucontact->contact;
+				return 0;
+			}
+		}
+		LM_DBG("no binding of GRUU [%.*s] for IMPU [%.*s]\n",
+				STR_FMT(search_aor), STR_FMT(&impu->public_identity));
+		return 1;
+	}
 
 	if(filter_default_port(search_aor, &str_aor) < 0) {
 		return 1;

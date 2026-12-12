@@ -69,6 +69,7 @@
 #include "sip_msg.h"
 #include "rerrno.h"
 #include "reply.h"
+#include "gruu.h"
 #include "ims_registrar_scscf_mod.h"
 #include "regtime.h"
 #include "path.h"
@@ -176,7 +177,7 @@ static inline int star(udomain_t *_d, str *_a)
 
 		if(ul.get_impurecord(_d, _a, &r) == 0) {
 			contact_for_header_t **contact_header = 0;
-			build_contact(r, contact_header, 0);
+			build_contact(r, contact_header, 0, 0);
 			free_contact_buf(*contact_header);
 			ul.unlock_udomain(_d, _a);
 		}
@@ -315,6 +316,8 @@ static inline ucontact_info_t *pack_ci(
 
 		/* set flags */
 		ci.flags = _f;
+		if(reg_gruu_enabled && gruu_requested(_m))
+			ci.flags |= UL_CONTACT_GRUU;
 		getbflagsval(0, &ci.cflags);
 
 		/* get received */
@@ -1088,7 +1091,7 @@ static int update_contacts_sar_registration(struct sip_msg *msg, udomain_t *_d,
 		return -1;
 	}
 	//now build the contact buffer to be include in the reply message and unlock
-	build_contact(impu_rec, contact_header, 0);
+	build_contact(impu_rec, contact_header, 0, gruu_requested(msg));
 	build_p_associated_uri(*s);
 
 	for(h = msg->contact; h; h = h->next) {
@@ -1361,7 +1364,8 @@ static int update_contacts_sar_re_registration(struct sip_msg *msg,
 	}
 	//build the contact buffer for the exact registered contact for reply on explicit IMPU
 	build_contact(impu_rec, contact_header,
-			skip_multiple_bindings_on_reg_resp == 1 ? msg : 0);
+			skip_multiple_bindings_on_reg_resp == 1 ? msg : 0,
+			gruu_requested(msg));
 	build_p_associated_uri(impu_rec->s);
 
 	subscription = impu_rec->s;
@@ -1379,7 +1383,8 @@ static int update_contacts_sar_re_registration(struct sip_msg *msg,
 					STR_FMT(public_identity));
 		}
 		build_contact(impu_rec, contact_header,
-				skip_multiple_bindings_on_reg_resp == 1 ? msg : 0);
+				skip_multiple_bindings_on_reg_resp == 1 ? msg : 0,
+				gruu_requested(msg));
 		goto done;
 	}
 
