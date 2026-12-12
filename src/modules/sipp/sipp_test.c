@@ -215,6 +215,132 @@ static int sipp_check_port_available(const char *ip, int port)
 }
 
 
+/* 1 if /proc cmdline of pid has log_file, 0 if not (reused pid/zombie),
+ * -1 if unknown (no procfs) */
+static int sipp_pid_matches_test(pid_t pid, const char *log_file)
+{
+	char path[64];
+	char buf[8192];
+	size_t total = 0;
+	ssize_t n;
+	int fd;
+
+	if(pid <= 0 || log_file == NULL || log_file[0] == '\0') {
+		return -1;
+	}
+
+	if(access("/proc/self/cmdline", R_OK) < 0) {
+		return -1;
+	}
+
+	snprintf(path, sizeof(path), "/proc/%d/cmdline", (int)pid);
+	fd = open(path, O_RDONLY);
+	if(fd < 0) {
+		return (errno == ENOENT) ? 0 : -1;
+	}
+	while(total < sizeof(buf)
+			&& (n = read(fd, buf + total, sizeof(buf) - total)) > 0) {
+		total += (size_t)n;
+	}
+	close(fd);
+
+	if(total == 0) {
+		/* zombie */
+		return 0;
+	}
+
+	return memmem(buf, total, log_file, strlen(log_file)) != NULL ? 1 : 0;
+}
+
+
+/* 1 if the test's SIPp process is alive, 0 if gone. The pid is usually
+ * not our child (-bg daemon, other process), so waitpid() is not enough. */
+static int sipp_test_process_alive(
+		pid_t pid, const char *log_file, int *status, int *reaped)
+{
+	pid_t w;
+	int wstatus = 0;
+
+	if(reaped != NULL) {
+		*reaped = 0;
+	}
+	if(pid <= 0) {
+		return 0;
+	}
+
+	w = waitpid(pid, &wstatus, WNOHANG);
+	if(w == pid) {
+		if(status != NULL) {
+			*status = wstatus;
+		}
+		if(reaped != NULL) {
+			*reaped = 1;
+		}
+		return 0;
+	}
+	if(w == 0) {
+		return 1;
+	}
+
+	/* EPERM: pid reused by a process of another user */
+	if(kill(pid, 0) < 0 && (errno == ESRCH || errno == EPERM)) {
+		return 0;
+	}
+	if(sipp_pid_matches_test(pid, log_file) == 0) {
+		LM_DBG("pid %d no longer belongs to SIPp test (%s)\n", (int)pid,
+				log_file);
+		return 0;
+	}
+	return 1;
+}
+
+
+/* SIGTERM, then SIGKILL after 500ms, call without the lock */
+static void sipp_test_terminate(pid_t pid, const char *log_file, int test_id)
+{
+	int i;
+
+	if(!sipp_test_process_alive(pid, log_file, NULL, NULL)) {
+		LM_DBG("test %d: pid %d already gone\n", test_id, (int)pid);
+		return;
+	}
+
+	LM_INFO("stopping test %d (pid %d)\n", test_id, (int)pid);
+	if(kill(pid, SIGTERM) < 0 && errno != ESRCH) {
+		LM_WARN("failed to send SIGTERM to pid %d: %s\n", (int)pid,
+				strerror(errno));
+	}
+	for(i = 0; i < 10; i++) {
+		usleep(50000);
+		if(!sipp_test_process_alive(pid, log_file, NULL, NULL)) {
+			return;
+		}
+	}
+
+	LM_WARN("test %d did not terminate, sending SIGKILL\n", test_id);
+	kill(pid, SIGKILL);
+	for(i = 0; i < 10; i++) {
+		usleep(10000);
+		if(!sipp_test_process_alive(pid, log_file, NULL, NULL)) {
+			return;
+		}
+	}
+	LM_ERR("test %d: pid %d still alive after SIGKILL\n", test_id, (int)pid);
+}
+
+
+/* caller must hold _sipp_test_lock */
+static sipp_test_t *sipp_test_find_locked(int test_id)
+{
+	sipp_test_t *test = (_sipp_test_list != NULL) ? *_sipp_test_list : NULL;
+
+	while(test != NULL && test->test_id != test_id) {
+		test = test->next;
+	}
+	return test;
+}
+
+
 static int sipp_buf_has_token(
 		const char *buf, size_t len, const char *token, size_t tlen)
 {
@@ -339,25 +465,7 @@ void sipp_test_destroy(void)
 
 		/* Stop running tests */
 		if(test->state == SIPP_TEST_STATE_RUNNING && test->pid > 0) {
-			int status;
-			LM_DBG("stopping test %d (pid %d)\n", test->test_id, test->pid);
-			kill(test->pid, SIGTERM);
-			/* Give it 500ms to terminate gracefully */
-			usleep(500000);
-			/* Check if process exited */
-			if(waitpid(test->pid, &status, WNOHANG) == 0) {
-				/* Still running, force kill */
-				LM_WARN("test %d did not respond to SIGTERM, sending SIGKILL\n",
-						test->test_id);
-				kill(test->pid, SIGKILL);
-				waitpid(test->pid, NULL, 0);
-			}
-		}
-
-		/* Close control socket if open */
-		if(test->control_socket > 0) {
-			close(test->control_socket);
-			test->control_socket = -1;
+			sipp_test_terminate(test->pid, test->log_file, test->test_id);
 		}
 
 		/* Remove log file */
@@ -1049,7 +1157,6 @@ int sipp_test_start(sipp_test_params_t *params, int *test_id)
 	test->transport = transport;
 	test->start_time = time(NULL);
 	test->end_time = 0;
-	test->control_socket = -1; /* Explicitly initialize to invalid */
 
 	/* Copy scenario name */
 	snprintf(test->scenario, sizeof(test->scenario), "%.*s",
@@ -1217,7 +1324,8 @@ int sipp_test_start(sipp_test_params_t *params, int *test_id)
 	}
 
 	if(pid == 0) {
-		/* Child process */
+		/* Child process, own process group so a start that does not
+		 * detach in time can be killed together with its shell */
 		int null_fd = -1;
 		int log_fd = -1;
 		char exec_log[512];
@@ -1229,6 +1337,7 @@ int sipp_test_start(sipp_test_params_t *params, int *test_id)
 		signal(SIGHUP, SIG_DFL);
 		signal(SIGCHLD, SIG_DFL);
 		signal(SIGPIPE, SIG_DFL);
+		setpgid(0, 0);
 
 		if(work_dir != NULL && work_dir->s != NULL && work_dir->len > 0) {
 			if(chdir(work_dir->s) < 0) {
@@ -1271,21 +1380,42 @@ int sipp_test_start(sipp_test_params_t *params, int *test_id)
 		exit(1);
 	}
 
-	/* Parent process */
+	/* Parent process, also set the group to avoid a race with the child */
+	setpgid(pid, pid);
+	lock_get(_sipp_test_lock);
 	test->pid = pid;
+	lock_release(_sipp_test_lock);
 
-	/* Check if SIPp exited immediately (capture exec log in Kamailio logs) */
+	/* wait up to 2s for SIPp (-bg) to detach and reap its parent */
 	{
 		int status = 0;
-		pid_t wpid;
+		pid_t wpid = 0;
 		char exec_log[512];
 		char buf[2048];
 		int fd;
 		ssize_t rlen;
+		int i;
 
-		usleep(100000); /* 100ms */
-		wpid = waitpid(test->pid, &status, WNOHANG);
-		if(wpid == test->pid) {
+		for(i = 0; i < 40; i++) {
+			usleep(50000);
+			wpid = waitpid(pid, &status, WNOHANG);
+			if(wpid != 0) {
+				break;
+			}
+		}
+		if(wpid == 0) {
+			LM_ERR("SIPp for test %d (pid %d) did not detach within 2s, "
+				   "killing it\n",
+					test->test_id, (int)pid);
+			kill(-pid, SIGKILL);
+			waitpid(pid, NULL, 0);
+			lock_get(_sipp_test_lock);
+			test->state = SIPP_TEST_STATE_FAILED;
+			test->end_time = time(NULL);
+			lock_release(_sipp_test_lock);
+			return -1;
+		}
+		if(wpid == pid) {
 			int bg_pid = -1;
 			{
 				int max_len =
@@ -1334,7 +1464,17 @@ int sipp_test_start(sipp_test_params_t *params, int *test_id)
 			}
 
 			if(bg_pid > 0) {
+				lock_get(_sipp_test_lock);
 				test->pid = bg_pid;
+				lock_release(_sipp_test_lock);
+				LM_INFO("started SIPp test %d (pid %d): scenario=%s, "
+						"caller=%s, service=%s, domain=%s, calls=%d, "
+						"duration=%d, total_calls_limit=%d, "
+						"max_test_duration=%d\n",
+						test->test_id, bg_pid, test->scenario,
+						test->from_number, test->to_number, test->target_domain,
+						test->concurrent_calls, test->duration,
+						test->total_calls_limit, test->max_test_duration);
 				return 0;
 			}
 			if(test->log_file[0] != '\0') {
@@ -1383,112 +1523,44 @@ int sipp_test_start(sipp_test_params_t *params, int *test_id)
 int sipp_test_stop(int test_id)
 {
 	sipp_test_t *test = NULL;
-	int found = 0;
-	int pid = 0;
-	int status = 0;
-	int sent_quit = 0;
+	pid_t pid = 0;
+	char log_file[SIPP_MAX_LOG_PATH_LEN];
 	int i = 0;
 
 	lock_get(_sipp_test_lock);
-
-	/* Find test */
-	test = (_sipp_test_list != NULL) ? *_sipp_test_list : NULL;
-	while(test != NULL) {
-		if(test->test_id == test_id) {
-			found = 1;
-			break;
-		}
-		test = test->next;
-	}
-
-	if(!found) {
+	test = sipp_test_find_locked(test_id);
+	if(test == NULL) {
 		lock_release(_sipp_test_lock);
 		LM_ERR("test %d not found\n", test_id);
 		return -1;
 	}
-
-	/* Check if test is running */
 	if(test->state != SIPP_TEST_STATE_RUNNING) {
 		lock_release(_sipp_test_lock);
 		LM_WARN("test %d is not running (state=%d)\n", test_id, test->state);
 		return -1;
 	}
-
 	pid = test->pid;
+	memcpy(log_file, test->log_file, sizeof(log_file));
 	lock_release(_sipp_test_lock);
 
-	if(pid > 0) {
+	if(pid > 0 && sipp_test_process_alive(pid, log_file, NULL, NULL)) {
 		if(sipp_test_control_command(test_id, 'Q') == 0) {
-			sent_quit = 1;
-		}
-	}
-
-	if(sent_quit && pid > 0) {
-		for(i = 0; i < 10; i++) {
-			if(waitpid(pid, &status, WNOHANG) > 0) {
-				lock_get(_sipp_test_lock);
-				test = (_sipp_test_list != NULL) ? *_sipp_test_list : NULL;
-				while(test != NULL) {
-					if(test->test_id == test_id) {
-						test->state = SIPP_TEST_STATE_STOPPED;
-						test->end_time = time(NULL);
-						break;
-					}
-					test = test->next;
+			for(i = 0; i < 10; i++) {
+				if(!sipp_test_process_alive(pid, log_file, NULL, NULL)) {
+					break;
 				}
-				lock_release(_sipp_test_lock);
-				return 0;
+				usleep(200000);
 			}
-			usleep(200000);
 		}
+		sipp_test_terminate(pid, log_file, test_id);
 	}
 
 	lock_get(_sipp_test_lock);
-	found = 0;
-	test = (_sipp_test_list != NULL) ? *_sipp_test_list : NULL;
-	while(test != NULL) {
-		if(test->test_id == test_id) {
-			found = 1;
-			break;
-		}
-		test = test->next;
+	test = sipp_test_find_locked(test_id);
+	if(test != NULL && test->state == SIPP_TEST_STATE_RUNNING) {
+		test->state = SIPP_TEST_STATE_STOPPED;
+		test->end_time = time(NULL);
 	}
-
-	if(!found) {
-		lock_release(_sipp_test_lock);
-		LM_ERR("test %d not found\n", test_id);
-		return -1;
-	}
-
-	if(test->state != SIPP_TEST_STATE_RUNNING) {
-		lock_release(_sipp_test_lock);
-		return 0;
-	}
-
-	/* Send SIGTERM to SIPp process and wait briefly */
-	if(test->pid > 0) {
-		LM_INFO("stopping test %d (pid %d)\n", test_id, test->pid);
-		if(kill(test->pid, SIGTERM) < 0) {
-			if(errno == ESRCH) {
-				LM_DBG("SIGTERM skipped; pid %d no longer exists\n", test->pid);
-			} else {
-				LM_WARN("failed to send SIGTERM to pid %d: %s\n", test->pid,
-						strerror(errno));
-			}
-		}
-		/* Give process 500ms to terminate gracefully */
-		usleep(500000);
-		/* Send SIGKILL if still running */
-		if(waitpid(test->pid, &status, WNOHANG) == 0) {
-			LM_WARN("test %d did not terminate, sending SIGKILL\n", test_id);
-			kill(test->pid, SIGKILL);
-			waitpid(test->pid, NULL, 0);
-		}
-	}
-
-	test->state = SIPP_TEST_STATE_STOPPED;
-	test->end_time = time(NULL);
-
 	lock_release(_sipp_test_lock);
 
 	return 0;
@@ -1575,27 +1647,25 @@ int sipp_test_update_stats(sipp_test_t *test)
 		return -1;
 	}
 
-	/* For now, we'll just check if the process is still running */
+	/* exit code is only known if reaped here */
 	if(test->pid > 0 && test->state == SIPP_TEST_STATE_RUNNING) {
-		int status;
-		pid_t result = waitpid(test->pid, &status, WNOHANG);
+		int status = 0;
+		int reaped = 0;
 
-		if(result > 0) {
-			/* Process has exited */
-			if(WIFEXITED(status)) {
-				int exit_code = WEXITSTATUS(status);
-				if(exit_code == 0) {
-					test->state = SIPP_TEST_STATE_COMPLETED;
-					LM_INFO("test %d completed successfully\n", test->test_id);
-				} else {
-					test->state = SIPP_TEST_STATE_FAILED;
-					LM_WARN("test %d failed with exit code %d\n", test->test_id,
-							exit_code);
-				}
-			} else if(WIFSIGNALED(status)) {
+		if(!sipp_test_process_alive(
+				   test->pid, test->log_file, &status, &reaped)) {
+			if(reaped && WIFEXITED(status) && WEXITSTATUS(status) != 0) {
+				test->state = SIPP_TEST_STATE_FAILED;
+				LM_WARN("test %d failed with exit code %d\n", test->test_id,
+						WEXITSTATUS(status));
+			} else if(reaped && WIFSIGNALED(status)) {
 				test->state = SIPP_TEST_STATE_FAILED;
 				LM_WARN("test %d terminated by signal %d\n", test->test_id,
 						WTERMSIG(status));
+			} else {
+				test->state = SIPP_TEST_STATE_COMPLETED;
+				LM_INFO("test %d completed (pid %d exited)\n", test->test_id,
+						test->pid);
 			}
 			test->end_time = time(NULL);
 		}
@@ -1716,12 +1786,6 @@ void sipp_test_cleanup(void)
 
 			LM_DBG("cleaning up old test %d\n", test->test_id);
 
-			/* Close control socket if open */
-			if(test->control_socket >= 0) {
-				close(test->control_socket);
-				test->control_socket = -1;
-			}
-
 			/* Remove log files */
 			if(test->log_file[0] != '\0') {
 				char extra_file[SIPP_MAX_LOG_PATH_LEN + 16];
@@ -1780,63 +1844,41 @@ void sipp_test_cleanup(void)
 }
 
 
-/**
- * Create UDP socket for SIPp remote control
- * NOTE: SIPp uses UDP for remote control, not TCP!
- * NOTE: Caller must already hold _sipp_test_lock
- * Returns: socket fd on success, -1 on failure
- * On success, caches socket in test->control_socket
- */
-static int sipp_control_connect(sipp_test_t *test)
+/* new socket per command: fds are per-process, test list is shared */
+static int sipp_control_send(const char *ip, int port, char cmd)
 {
 	struct sockaddr_in addr;
 	int sock;
-	struct timeval tv;
+	ssize_t sent;
 
-	if(test->control_port <= 0) {
+	if(port <= 0 || port > 65535) {
 		return -1; /* Remote control not enabled */
 	}
 
-	if(test->control_socket >= 0) {
-		return test->control_socket; /* Already have a socket */
+	memset(&addr, 0, sizeof(addr));
+	addr.sin_family = AF_INET;
+	addr.sin_port = htons(port);
+	if(inet_pton(AF_INET, ip, &addr.sin_addr) <= 0) {
+		LM_ERR("invalid local IP address: %s\n", ip);
+		return -1;
 	}
 
-	/* Create UDP socket - SIPp uses UDP for remote control */
 	sock = socket(AF_INET, SOCK_DGRAM, 0);
 	if(sock < 0) {
 		LM_ERR("failed to create UDP control socket: %s\n", strerror(errno));
 		return -1;
 	}
 
-	/* Set timeout to avoid blocking (shorter for UDP) */
-	tv.tv_sec = 0;
-	tv.tv_usec = 500000; /* 500ms */
-	setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv, sizeof tv);
-	setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv, sizeof tv);
-
-	/* Use connect() on UDP to set default destination */
-	memset(&addr, 0, sizeof(addr));
-	addr.sin_family = AF_INET;
-	addr.sin_port = htons(test->control_port);
-	if(inet_pton(AF_INET, test->local_ip, &addr.sin_addr) <= 0) {
-		LM_ERR("invalid local IP address: %s\n", test->local_ip);
+	sent = sendto(sock, &cmd, 1, 0, (struct sockaddr *)&addr, sizeof(addr));
+	if(sent != 1) {
+		LM_ERR("failed to send control command to %s:%d: %s\n", ip, port,
+				strerror(errno));
 		close(sock);
 		return -1;
 	}
 
-	if(connect(sock, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
-		LM_WARN("failed to connect UDP socket to control port %d: %s\n",
-				test->control_port, strerror(errno));
-		close(sock);
-		test->control_socket = -1;
-		return -1;
-	}
-
-	test->control_socket = sock;
-	LM_DBG("created UDP control socket for test %d (port %d)\n", test->test_id,
-			test->control_port);
-
-	return sock;
+	close(sock);
+	return 0;
 }
 
 
@@ -1846,18 +1888,11 @@ static int sipp_control_connect(sipp_test_t *test)
 int sipp_test_control_command(int test_id, char cmd)
 {
 	sipp_test_t *test;
-	int sock;
-	ssize_t sent;
+	char ip[SIPP_MAX_IP_LEN];
+	int port;
 
 	lock_get(_sipp_test_lock);
-	test = (_sipp_test_list != NULL) ? *_sipp_test_list : NULL;
-	while(test != NULL) {
-		if(test->test_id == test_id) {
-			break;
-		}
-		test = test->next;
-	}
-
+	test = sipp_test_find_locked(test_id);
 	if(test == NULL) {
 		lock_release(_sipp_test_lock);
 		LM_ERR("test %d not found\n", test_id);
@@ -1870,31 +1905,18 @@ int sipp_test_control_command(int test_id, char cmd)
 		return -1;
 	}
 
-	/* Connect to control socket if needed */
-	sock = sipp_control_connect(test);
-	if(sock < 0) {
-		lock_release(_sipp_test_lock);
-		LM_ERR("failed to connect to control socket for test %d\n", test_id);
-		return -1;
-	}
-
-	/* Send command */
-	sent = send(sock, &cmd, 1, 0);
-	if(sent != 1) {
-		LM_ERR("failed to send control command to test %d: %s\n", test_id,
-				strerror(errno));
-		/* Close and invalidate control socket only (sock is the cached socket) */
-		if(test->control_socket >= 0) {
-			close(test->control_socket);
-			test->control_socket = -1;
-		}
-		lock_release(_sipp_test_lock);
-		return -1;
-	}
-
-	/* Socket is cached in test->control_socket, don't close it here */
-	LM_DBG("sent control command '%c' to test %d\n", cmd, test_id);
+	memcpy(ip, test->local_ip, sizeof(ip));
+	ip[sizeof(ip) - 1] = '\0';
+	port = test->control_port;
 	lock_release(_sipp_test_lock);
+
+	if(sipp_control_send(ip, port, cmd) < 0) {
+		LM_ERR("failed to send control command '%c' to test %d\n", cmd,
+				test_id);
+		return -1;
+	}
+
+	LM_DBG("sent control command '%c' to test %d\n", cmd, test_id);
 	return 0;
 }
 

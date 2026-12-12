@@ -75,9 +75,8 @@ typedef struct sipp_test
 	int calls_failed;	 /* Number of failed calls */
 	int calls_active;	 /* Number of currently active calls */
 
-	/* Remote control */
-	int control_socket; /* Socket FD for remote control, -1 if not enabled */
-	int control_port;	/* Port for remote control */
+	/* Remote control (UDP) */
+	int control_port; /* Port for remote control */
 
 	/* Log file path */
 	char log_file[SIPP_MAX_LOG_PATH_LEN];
