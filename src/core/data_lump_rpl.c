@@ -152,7 +152,7 @@ struct lump_rpl *copy_reply_lump_list(struct lump_rpl *lump_list)
 		if(llump != NULL) {
 			llump->next = nlump;
 		}
-		llump = clump;
+		llump = nlump;
 	}
 	return flump;
 
