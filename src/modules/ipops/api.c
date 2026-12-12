@@ -32,6 +32,7 @@ extern int _compare_ips(
 		char *, size_t, enum enum_ip_type, char *, size_t, enum enum_ip_type);
 extern int _ip_is_in_subnet(char *ip1, size_t len1, enum enum_ip_type ip1_type,
 		char *ip2, size_t len2, enum enum_ip_type ip2_type, int netmask);
+extern int _ip_parse_netmask(char *s, int len);
 /**
  *
  */
@@ -102,8 +103,11 @@ int ipopsapi_ip_is_in_subnet(const str *const ip1, const str *const ip2)
 	}
 	if(cidr_pos == string2.s)
 		return -1;
+	netmask = _ip_parse_netmask(
+			cidr_pos + 1, string2.s + string2.len - (cidr_pos + 1));
+	if(netmask < 0)
+		return -1;
 	string2.len = (cidr_pos - string2.s);
-	netmask = atoi(cidr_pos + 1);
 	switch(ip2_type = ip_parser_execute(string2.s, string2.len)) {
 		case(ip_type_error):
 			return -1;
