@@ -1694,28 +1694,37 @@ void sipp_metrics_update(void)
 		cur_id = test->test_id;
 		next_id = (next != NULL) ? next->test_id : 0;
 
-		/* Enforce optional max test duration */
-		if(test->state == SIPP_TEST_STATE_RUNNING
-				&& test->max_test_duration > 0) {
+		/* Enforce optional max test duration. No blocking sipp_test_stop()
+		 * in the timer process: SIGTERM and stopping state now, then on
+		 * the next tick SIGKILL if SIPp is still alive, and stopped */
+		if(test->state == SIPP_TEST_STATE_STOPPING) {
+			/* not a bare kill(pid, 0), the pid may have been reused */
+			if(sipp_test_process_alive(test->pid, test->log_file, NULL, NULL)) {
+				LM_WARN("test %d (pid %d) still running after SIGTERM, "
+						"sending SIGKILL\n",
+						cur_id, test->pid);
+				kill(test->pid, SIGKILL);
+			}
+			test->state = SIPP_TEST_STATE_STOPPED;
+		} else if(test->state == SIPP_TEST_STATE_RUNNING
+				  && test->max_test_duration > 0) {
 			time_t now = time(NULL);
-			if(now - test->start_time >= test->max_test_duration) {
+
+			/* skip tests whose process already ended */
+			sipp_test_update_stats(test);
+			if(test->state == SIPP_TEST_STATE_RUNNING
+					&& now - test->start_time >= test->max_test_duration) {
 				LM_INFO("test %d reached max_test_duration=%d (elapsed=%ld) - "
 						"stopping\n",
 						cur_id, test->max_test_duration,
 						(long)(now - test->start_time));
-				lock_release(_sipp_test_lock);
-				sipp_test_stop(cur_id);
-				lock_get(_sipp_test_lock);
-				/* Continue from next_id if possible */
-				if(next_id > 0) {
-					test = (_sipp_test_list != NULL) ? *_sipp_test_list : NULL;
-					while(test != NULL && test->test_id != next_id) {
-						test = test->next;
-					}
-					continue;
+				if(test->pid > 0 && kill(test->pid, SIGTERM) < 0
+						&& errno != ESRCH) {
+					LM_WARN("failed to send SIGTERM to pid %d: %s\n", test->pid,
+							strerror(errno));
 				}
-				test = NULL;
-				continue;
+				test->state = SIPP_TEST_STATE_STOPPING;
+				test->end_time = now;
 			}
 		}
 
