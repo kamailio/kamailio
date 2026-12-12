@@ -529,8 +529,8 @@ static void sipp_rpc_running(rpc_t *rpc, void *ctx)
 
 	while(test != NULL) {
 		int cur_id = test->test_id;
+		int next_id = (test->next != NULL) ? test->next->test_id : 0;
 		sipp_test_t *found = NULL;
-		sipp_test_t *next = test->next;
 
 		// Removed logging of effective test parameters
 		sipp_test_update_stats(test);
@@ -545,8 +545,11 @@ static void sipp_rpc_running(rpc_t *rpc, void *ctx)
 			found = found->next;
 		}
 		if(found == NULL) {
-			/* Continue from next if possible */
-			test = next;
+			/* next may have been freed too, look it up again by id */
+			test = (next_id > 0) ? sipp_test_get_all() : NULL;
+			while(test != NULL && test->test_id != next_id) {
+				test = test->next;
+			}
 			continue;
 		}
 		test = found;
