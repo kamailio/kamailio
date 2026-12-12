@@ -140,4 +140,19 @@ bin:
 		$(TAR) -C "$$stage/install" --exclude='._*' -zcf "$$stage/bin.tar.gz" . && \
 		mv "$$stage/bin.tar.gz" "$(CURDIR)/$${name}-$${release}_$${os}_$${arch}.tar.gz"
 
+# Debian packages using the packaging files for sid.
+DPKG_BUILDPACKAGE ?= dpkg-buildpackage
+.PHONY: deb
+deb:
+	@test -d pkg/kamailio/deb/sid || \
+		{ echo "Debian packaging files not found" >&2; exit 1; }
+	@set -e; \
+		if [ -e debian ] || [ -L debian ]; then \
+			$(DPKG_BUILDPACKAGE) -rfakeroot -tc -uc -us; \
+		else \
+			ln -s pkg/kamailio/deb/sid debian; \
+			trap 'rm -f debian' EXIT; \
+			$(DPKG_BUILDPACKAGE) -rfakeroot -tc -uc -us; \
+		fi
+
 #
