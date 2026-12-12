@@ -82,6 +82,11 @@ typedef struct sipp_test
 	/* Log file path */
 	char log_file[SIPP_MAX_LOG_PATH_LEN];
 
+	/* Values last added to the Prometheus counters */
+	int prom_calls_started;
+	int prom_calls_completed;
+	int prom_calls_failed;
+
 	/* Linked list */
 	struct sipp_test *next;
 } sipp_test_t;

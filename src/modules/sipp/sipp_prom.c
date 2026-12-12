@@ -100,6 +100,20 @@ int sipp_prom_init(void)
 }
 
 
+static void sipp_prom_counter_add(
+		char *name, int cur, int *last, str *l1, str *l2, str *l3)
+{
+	str s_name;
+
+	if(cur > *last) {
+		s_name.s = name;
+		s_name.len = (int)strlen(name);
+		_sipp_prom_api.counter_inc(&s_name, cur - *last, l1, l2, l3);
+	}
+	*last = cur;
+}
+
+
 /**
  * Push SIPp test metrics to Prometheus
  */
@@ -134,20 +148,13 @@ void sipp_prom_push_metrics(sipp_test_t *test)
 	l3.s = from_to_number;
 	l3.len = (int)strlen(from_to_number);
 
-	/* Counter: Total calls started */
-	s_name.s = "sipp_calls_started_total";
-	s_name.len = (int)strlen(s_name.s);
-	_sipp_prom_api.counter_inc(&s_name, test->calls_started, &l1, &l2, &l3);
-
-	/* Counter: Total calls completed */
-	s_name.s = "sipp_calls_completed_total";
-	s_name.len = (int)strlen(s_name.s);
-	_sipp_prom_api.counter_inc(&s_name, test->calls_completed, &l1, &l2, &l3);
-
-	/* Counter: Total calls failed */
-	s_name.s = "sipp_calls_failed_total";
-	s_name.len = (int)strlen(s_name.s);
-	_sipp_prom_api.counter_inc(&s_name, test->calls_failed, &l1, &l2, &l3);
+	/* SIPp stats are cumulative, counter_inc() adds, so push only the delta */
+	sipp_prom_counter_add("sipp_calls_started_total", test->calls_started,
+			&test->prom_calls_started, &l1, &l2, &l3);
+	sipp_prom_counter_add("sipp_calls_completed_total", test->calls_completed,
+			&test->prom_calls_completed, &l1, &l2, &l3);
+	sipp_prom_counter_add("sipp_calls_failed_total", test->calls_failed,
+			&test->prom_calls_failed, &l1, &l2, &l3);
 
 	/* Gauge: Active calls */
 	s_name.s = "sipp_calls_active";
