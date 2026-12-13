@@ -1596,6 +1596,11 @@ static int rtpengine_raise_dtmf_event(char *buffer, int len)
 		goto error;
 	}
 
+	if(jdoc.root->type != srjson_Object) {
+		LM_ERR("json doc is not an object\n");
+		goto error;
+	}
+
 	if(faked_msg_init() < 0) {
 		LM_ERR("Failed to initialize fake msg\n");
 		goto error;
@@ -1607,6 +1612,10 @@ static int rtpengine_raise_dtmf_event(char *buffer, int len)
 		if(strcmp(it->string, "callid") == 0) {
 			if(dtmf_event_callid_pvar) {
 				pv_value_t pv_val;
+				if(it->type != srjson_String || it->valuestring == NULL) {
+					LM_ERR("json field %s is not a string\n", it->string);
+					goto error;
+				}
 				pv_val.rs.s = it->valuestring;
 				pv_val.rs.len = strlen(it->valuestring);
 				pv_val.flags = PV_VAL_STR;
@@ -1623,6 +1632,10 @@ static int rtpengine_raise_dtmf_event(char *buffer, int len)
 		} else if(strcmp(it->string, "source_tag") == 0) {
 			if(dtmf_event_source_tag_pvar) {
 				pv_value_t pv_val;
+				if(it->type != srjson_String || it->valuestring == NULL) {
+					LM_ERR("json field %s is not a string\n", it->string);
+					goto error;
+				}
 				pv_val.rs.s = it->valuestring;
 				pv_val.rs.len = strlen(it->valuestring);
 				pv_val.flags = PV_VAL_STR;
@@ -1680,6 +1693,10 @@ static int rtpengine_raise_dtmf_event(char *buffer, int len)
 		} else if(strcmp(it->string, "source_label") == 0) {
 			if(dtmf_event_source_label_pvar) {
 				pv_value_t pv_val;
+				if(it->type != srjson_String || it->valuestring == NULL) {
+					LM_ERR("json field %s is not a string\n", it->string);
+					goto error;
+				}
 				pv_val.rs.s = it->valuestring;
 				pv_val.rs.len = strlen(it->valuestring);
 				pv_val.flags = PV_VAL_STR;
@@ -1704,6 +1721,11 @@ static int rtpengine_raise_dtmf_event(char *buffer, int len)
 
 				/* Calculate total length needed for all tags */
 				for(tag = it->child; tag; tag = tag->next) {
+					if(tag->type != srjson_String || tag->valuestring == NULL) {
+						LM_ERR("json field %s has a tag that is not a string\n",
+								it->string);
+						goto error;
+					}
 					if(!first) {
 						tags_len += 1; /* For comma */
 					}
@@ -1769,6 +1791,10 @@ static int rtpengine_raise_dtmf_event(char *buffer, int len)
 		} else if(strcmp(it->string, "source_ip") == 0) {
 			if(dtmf_event_source_ip_pvar) {
 				pv_value_t pv_val;
+				if(it->type != srjson_String || it->valuestring == NULL) {
+					LM_ERR("json field %s is not a string\n", it->string);
+					goto error;
+				}
 				pv_val.rs.s = it->valuestring;
 				pv_val.rs.len = strlen(it->valuestring);
 				pv_val.flags = PV_VAL_STR;
