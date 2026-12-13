@@ -121,7 +121,8 @@ int init_dmq_node_data(void)
 		SHM_MEM_ERROR;
 		goto error;
 	}
-
+	memset(node_list->nodes, 0, sizeof(dmq_node_t));
+	node_list->count = 1;
 	(*global_dmq_node_data)->list = node_list;
 	LM_DBG("initialized dmq node data %p with lock %p\n",
 			global_dmq_node_data, global_dmq_node_data_lock);
@@ -129,6 +130,8 @@ int init_dmq_node_data(void)
 	return 0;
 
 error:
+	if(node_list->nodes)
+		destroy_dmq_node(node_list->nodes, 1);
 	if(node_list)
 		shm_free(node_list);
 	if(global_dmq_node_data_lock)
@@ -357,7 +360,7 @@ dmq_node_t *build_dmq_node(str *uri, int shm)
 	static char hn[256];
 	struct hostent *he;
 
-	LM_DBG("build_dmq_node %.*s with %s memory\n", STR_FMT(uri),
+	LM_DBG("%.*s with %s memory\n", STR_FMT(uri),
 			shm ? "shm" : "private");
 
 	if(shm) {
@@ -524,7 +527,7 @@ dmq_node_t *find_dmq_node_ip(dmq_node_t *node)
  */
 dmq_node_list_t *shm_dup_node_list(dmq_node_list_t *oldlist)
 {
-	dmq_node_t *cur;
+	dmq_node_t *tmp, *cur, *prev;
 	dmq_node_list_t *newlist;
 
 	if(oldlist == NULL) {
@@ -538,17 +541,26 @@ dmq_node_list_t *shm_dup_node_list(dmq_node_list_t *oldlist)
 		return NULL;
 	}
 	memset(newlist, 0, sizeof(dmq_node_list_t));
-	newlist->nodes = shm_dup_node(oldlist->nodes);
 
-	cur = oldlist->nodes->next;
-	while(cur) {
-		newlist->nodes->next = shm_dup_node(cur);
-		if(newlist->nodes->next == NULL) {
-			SHM_MEM_ERROR;
+	newlist->nodes = shm_dup_node(oldlist->nodes);
+	if(newlist->nodes == NULL) {
+		LM_ERR("could not copy node\n");
+		destroy_dmq_node_list(newlist, 1);
+		return NULL;
+	}
+	prev = newlist->nodes;
+	tmp = oldlist->nodes->next;
+
+	while(tmp) {
+		cur = shm_dup_node(tmp);
+		if(cur == NULL) {
+			LM_ERR("could not copy node\n");
 			destroy_dmq_node_list(newlist, 1);
 			return NULL;
 		}
-		cur = cur->next;
+		prev->next = cur;
+		prev = prev->next;
+		tmp = tmp->next;
 	}
 	newlist->count = oldlist->count;
 
@@ -558,7 +570,7 @@ dmq_node_list_t *shm_dup_node_list(dmq_node_list_t *oldlist)
 }
 
 /**
- * @brief duplicate dmq node
+ * @brief duplicate dmq node, only important parameter
  */
 dmq_node_t *shm_dup_node(dmq_node_t *node)
 {
@@ -715,15 +727,31 @@ dmq_node_t *add_dmq_node(str *uri, int no_peer_evt)
 	ndata = get_dmq_node_data();
 	if(!ndata) {
 		LM_ERR("could not aquire dmq node data\n");
-		return NULL;
+		goto error;
 	}
 
-	newlist = shm_dup_node_list(ndata->list);
-	release_dmq_node_data(ndata);
+	/* for initial empty node list */
+	if(ndata->list->count == 1 && ndata->list->nodes->orig_uri.s == NULL) {
+		release_dmq_node_data(ndata);
+		LM_DBG("initial empty node list\n");
+		newlist = shm_malloc(sizeof(dmq_node_list_t));
+		if(newlist == NULL) {
+			SHM_MEM_ERROR;
+			goto error;
+		}
+		memset(newlist, 0, sizeof(dmq_node_list_t));
+		newlist->nodes = newnode;
+		newlist->count = 1;
 
-	newnode->next = newlist->nodes;
-	newlist->nodes = newnode;
-	newlist->count++;
+	} else {
+		newlist = shm_dup_node_list(ndata->list);
+		release_dmq_node_data(ndata);
+
+		newnode->next = newlist->nodes;
+		newlist->nodes = newnode;
+		newlist->count++;
+	}
+
 	if(dmq_replace_node_data(newlist) != 0) {
 		LM_ERR("Could not replace dmq node list\n");
 		destroy_dmq_node_list(newlist, 1);
@@ -736,6 +764,8 @@ dmq_node_t *add_dmq_node(str *uri, int no_peer_evt)
 		dmq_peer_run_event_route(newnode);
 	return newnode;
 error:
+	if (newnode)
+		destroy_dmq_node(newnode, 1);
 	return NULL;
 }
 
