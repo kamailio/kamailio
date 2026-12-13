@@ -119,6 +119,11 @@ int rtpengine_dmq_handle_msg(
 		}
 	}
 
+	if(jdoc.root->type != srjson_Object) {
+		LM_ERR("json doc is not an object\n");
+		goto invalid;
+	}
+
 	/* iterate over keys */
 	for(it = jdoc.root->child; it; it = it->next) {
 		LM_DBG("found field: %s\n", it->string);
@@ -127,12 +132,24 @@ int rtpengine_dmq_handle_msg(
 		} else if(strcmp(it->string, "setid") == 0) {
 			setid = SRJSON_GET_INT(it);
 		} else if(strcmp(it->string, "rtpengine_url") == 0) {
+			if(it->type != srjson_String || it->valuestring == NULL) {
+				LM_ERR("json field %s is not a string\n", it->string);
+				goto invalid;
+			}
 			rtpengine_url.s = it->valuestring;
 			rtpengine_url.len = strlen(it->valuestring);
 		} else if(strcmp(it->string, "callid") == 0) {
+			if(it->type != srjson_String || it->valuestring == NULL) {
+				LM_ERR("json field %s is not a string\n", it->string);
+				goto invalid;
+			}
 			callid.s = it->valuestring;
 			callid.len = strlen(it->valuestring);
 		} else if(strcmp(it->string, "viabranch") == 0) {
+			if(it->type != srjson_String || it->valuestring == NULL) {
+				LM_ERR("json field %s is not a string\n", it->string);
+				goto invalid;
+			}
 			viabranch.s = it->valuestring;
 			viabranch.len = strlen(it->valuestring);
 		} else {
