@@ -1,0 +1,367 @@
+<?xml version="1.0" encoding='ISO-8859-1'?>
+<!DOCTYPE book PUBLIC "-//OASIS//DTD DocBook XML V4.4//EN"
+"http://www.oasis-open.org/docbook/xml/4.4/docbookx.dtd" [
+
+<!-- Include general documentation entities -->
+<!ENTITY % docentities SYSTEM "../../../../doc/docbook/entities.xml">
+%docentities;
+
+]>
+
+<!-- Module User's Guide -->
+
+<chapter>
+
+    <title>&adminguide;</title>
+
+    <section>
+	<title>Overview</title>
+	<para>
+		This module allows executing JavaScript scripts from the Kamailio
+		configuration file.
+		It exports all KEMI functions to JavaScript in order to access the
+		currently processed SIP message. These functions are named within
+		the JavaScript object 'KSR'.
+	</para>
+	<para>
+		The module is based on the QuickJS-ng JavaScript engine
+		(https://quickjs-ng.github.io/quickjs/), a small and fast embeddable
+		JavaScript engine supporting ES2023. The engine is embedded in the
+		module (QuickJS-ng v0.18.0 amalgamation), no external library is needed.
+		The exported API from Kamailio to JavaScript is documented in the wiki.
+	</para>
+	<para>
+		The module is derived from the app_jsdt module (based on the Duktape
+		ES5.1 engine) and offers the same KSR API, with the same functions,
+		parameters and RPC commands, prefixed by 'jsquick' instead of 'jsdt'.
+		The KEMI config engine name is 'jsquick'. Scripts written for app_jsdt
+		are expected to run unchanged, while newer JavaScript syntax (let/const,
+		arrow functions, classes, template literals, destructuring, Promise,
+		async/await, ...) can be used as well. The two modules can be loaded
+		at the same time.
+	</para>
+	<para>
+		The module has two JavaScript contexts:
+    	<itemizedlist>
+	    <listitem>
+		<para>
+			<emphasis>first</emphasis> is used for functions jsquick_dofile()
+			and jsquick_dostring().
+		</para>
+	    </listitem>
+	    <listitem>
+		<para>
+		    <emphasis>second</emphasis> is used for function jsquick_run()
+			and parameter 'load' and 'loaddir'. Therefore jsquick_run() cannot execute functions
+			from scripts loaded via jsquick_dofile() in config. This is kind of
+			caching mode, avoiding reading file every time, but you must be sure
+			you do not have something that is executed by default and requires
+			access to SIP message. This environment is also used by KEMI
+			framework for the config SIP routing functions.
+		</para>
+	    </listitem>
+    	</itemizedlist>
+	</para>
+    </section>
+    <section>
+	<title>Dependencies</title>
+	<section>
+	    <title>&kamailio; Modules</title>
+	    <para>
+		The following modules must be loaded before this module:
+	    	<itemizedlist>
+		    <listitem>
+			<para>
+			    <emphasis>none</emphasis>.
+			</para>
+		    </listitem>
+	    	</itemizedlist>
+	    </para>
+	</section>
+	<section>
+	    <title>External Libraries or Applications</title>
+	    <para>
+		The following libraries or applications must be installed before running
+		&kamailio; with this module loaded:
+	    	<itemizedlist>
+		    <listitem>
+			<para>
+				<emphasis>libm</emphasis> and <emphasis>libpthread</emphasis> -
+				part of standard system libraries, needed by the embedded
+				QuickJS-ng engine.
+			</para>
+		    </listitem>
+		    <listitem>
+			<para>
+				<emphasis>libqjs (QuickJS-ng)</emphasis> - optional, only when
+				the module is built with the CMake option
+				JSQUICK_SYSTEM_QUICKJS=ON to link against the system library
+				instead of the embedded engine.
+			</para>
+		    </listitem>
+	    	</itemizedlist>
+	    </para>
+	</section>
+    </section>
+    <section>
+	<title>Parameters</title>
+	<section id="app_jsquick.p.load">
+	    <title><varname>load</varname> (str)</title>
+	    <para>
+			Set the path to the JavaScript file to be loaded at startup. Then you
+			can use jsquick_run(function, params) to execute a function from the
+			script at runtime. If you use it for KEMI configuration,
+			then it has to include the required functions.
+	    </para>
+	    <para>
+		<emphasis>
+		    Default value is <quote>null</quote>.
+		</emphasis>
+	    </para>
+	    <example>
+		<title>Set <varname>load</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("app_jsquick", "load", "/usr/local/etc/kamailio/js/myscript.js")
+...
+</programlisting>
+	    </example>
+	</section>
+	<section id="app_jsquick.p.loaddir">
+		<title><varname>loaddir</varname> (str)</title>
+		<para>
+			Set the path to the folder containing JavaScript files to be loaded at startup. All
+			.js files in the folder will be loaded and combined into a single javascript script.
+			Then you can use jsquick_run(function, params) to execute a function from the
+			script at runtime. If you use it for KEMI configuration,
+			then it has to include the required functions.
+		</para>
+		<para>
+			<emphasis>
+				Default value is <quote>null</quote>.
+			</emphasis>
+		</para>
+		<example>
+			<title>
+				Set <varname>loaddir</varname> parameter
+			</title>
+		<programlisting format="linespecific">
+...
+modparam("app_jsquick", "loaddir", "/usr/local/etc/kamailio/js")
+...
+</programlisting>
+		</example>
+	</section>
+	<section id="app_jsquick.p.mode">
+	    <title><varname>mode</varname> (int)</title>
+	    <para>
+			Control if the API to load JavaScript modules (nodejs CommonJS
+			interface) is initialized or not. If set to 1, the global function
+			require(id) is available in the scripts loaded with 'load' or
+			'loaddir'. The module id is resolved relative to the file calling
+			require() (or relative to the 'load' file, respectively 'loaddir'
+			directory, for the top level script); the extension '.js' is added
+			if missing. Inside the required file, the variables module, exports,
+			require, __filename and __dirname are available. The modules are
+			cached and reloaded with the app_jsquick.reload RPC command.
+	    </para>
+	    <para>
+			ES modules can be loaded with dynamic import(), for example
+			import("./lib/util.js").then(m => ...), using the same path
+			resolution (the module name is relative to the importing file).
+			The loaded scripts are not ES modules themselves, so static
+			import statements cannot be used at their top level. This works
+			regardless of the 'mode' value.
+	    </para>
+	    <para>
+		<emphasis>
+		    Default value is <quote>1</quote> (initialize).
+		</emphasis>
+	    </para>
+	    <example>
+		<title>Set <varname>mode</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("app_jsquick", "mode", 0)
+...
+</programlisting>
+	    </example>
+	</section>
+	</section>
+
+    <section>
+	<title>Functions</title>
+ 	<section id="app_jsquick.f.jsquick_dofile">
+	    <title>
+		<function moreinfo="none">jsquick_dofile(path)</function>
+	    </title>
+	    <para>
+		Execute the JavaScript script stored in 'path'. The parameter can be
+		a string with pseudo-variables evaluated at runtime.
+	    </para>
+		<example>
+		<title><function>jsquick_dofile</function> usage</title>
+		<programlisting format="linespecific">
+...
+jsquick_dofile("/usr/local/etc/kamailio/js/myscript.js");
+...
+</programlisting>
+	    </example>
+	</section>
+
+ 	<section id="app_jsquick.f.jsquick_dostring">
+	    <title>
+		<function moreinfo="none">jsquick_dostring(script)</function>
+	    </title>
+	    <para>
+		Execute the JavaScript script stored in parameter. The parameter can be
+		a string with pseudo-variables.
+	    </para>
+		<example>
+		<title><function>jsquick_dostring</function> usage</title>
+		<programlisting format="linespecific">
+...
+if(!jsquick_dostring('KSR.dbg("test message\n")'))
+{
+    xdbg("SCRIPT: failed to execute js script!\n");
+}
+...
+</programlisting>
+	    </example>
+	</section>
+
+	<section id="app_jsquick.f.jsquick_run">
+	    <title>
+		<function moreinfo="none">jsquick_run(function, params)</function>
+	    </title>
+	    <para>
+		Execute the JS function 'func' giving params as parameters. There
+		can be up to 3 string parameters. The function must exist in the
+		script loaded at startup via parameter 'load'. Parameters can be
+		strings with pseudo-variables that are evaluated at runtime.
+	    </para>
+		<example>
+		<title><function>jsquick_run</function> usage</title>
+		<programlisting format="linespecific">
+...
+if(!jsquick_run("js_append_fu_to_reply"))
+{
+    xdbg("SCRIPT: failed to execute js function!\n");
+}
+...
+jsquick_run("js_funcx", "$rU", "2");
+...
+</programlisting>
+	    </example>
+	</section>
+
+	<section id="app_jsquick.f.jsquick_runstring">
+	    <title>
+		<function moreinfo="none">jsquick_runstring(script)</function>
+	    </title>
+	    <para>
+		Execute the JS script stored in parameter. The parameter can be
+		a string with pseudo-variables. The script is executed in JS context
+		specific to loaded JS files at startup.
+	    </para>
+		<example>
+		<title><function>jsquick_runstring</function> usage</title>
+		<programlisting format="linespecific">
+...
+if(!jsquick_runstring('KSR.dbg("Hello World from $fU\n")'))
+{
+    xdbg("failed to execute js script!\n");
+}
+...
+</programlisting>
+	    </example>
+	</section>
+
+    </section>
+
+    <section>
+        <title>RPC Commands</title>
+        <section id="app_jsquick.r.reload">
+            <title>
+            <function moreinfo="none">app_jsquick.reload</function>
+            </title>
+            <para>
+            Marks the need to reload the js script.
+            The actual reload is done by every working process when the next
+            call to jsquick_run() function or KEMI config is executed.
+            </para>
+            <para>
+            Each reload evaluates the script in a new JavaScript context, so
+            the global state of the previous script (including the cache of
+            modules loaded with require()) is discarded. If loading the new
+            script fails, the process keeps running the previous one.
+            </para>
+            <para>
+            Name: <emphasis>app_jsquick.reload</emphasis>
+            </para>
+            <para>Parameters: <emphasis>none</emphasis></para>
+            <para>
+            Example:
+            </para>
+            <programlisting  format="linespecific">
+...
+&kamctl; rpc app_jsquick.reload
+...
+            </programlisting>
+        </section>
+       <section id="app_jsquick.r.api_list">
+            <title>
+            <function moreinfo="none">app_jsquick.api_list</function>
+            </title>
+            <para>
+			List the functions available via Kemi framework.
+            </para>
+            <para>
+            Name: <emphasis>app_jsquick.api_list</emphasis>
+            </para>
+            <para>Parameters: <emphasis>none</emphasis></para>
+            <para>
+            Example:
+            </para>
+            <programlisting  format="linespecific">
+...
+&kamctl; rpc app_jsquick.api_list
+...
+            </programlisting>
+        </section>
+    </section>
+
+    <section>
+	<title>Example of usage</title>
+    <para>
+		Create your JS script and store it on the file system,
+		say: '/usr/local/etc/kamailio/js/myscript.js'.
+    </para>
+<programlisting format="linespecific">
+...
+function sr_append_fu_to_reply()
+{
+	KSR.hdr.append_to_reply("P-From: " + KSR.pv.get("$fu") + "\r\n");
+}
+...
+</programlisting>
+    <para>
+		Load the script via parameter 'load' and execute function
+		via jsquick_run(...).
+    </para>
+<programlisting format="linespecific">
+...
+modparam("app_jsquick", "load", "/usr/local/etc/kamailio/js/myscript.js")
+...
+request_route {
+    ...
+    if(!jsquick_run("sr_append_fu_to_reply"))
+    {
+        xdbg("SCRIPT: failed to execute js function!\n");
+    }
+    ...
+}
+...
+</programlisting>
+    </section>
+</chapter>
