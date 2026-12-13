@@ -255,6 +255,9 @@ set(MOD_LIST_PYTHON3 app_python3 app_python3s)
 # * modules depending on libm (math library - standard system library)
 set(MOD_LIST_JSDT app_jsdt)
 
+# * modules depending on libm and libpthread (standard system libraries)
+set(MOD_LIST_JSQUICK app_jsquick)
+
 # * modules depending on ruby library
 set(MOD_LIST_RUBY app_ruby app_ruby_proc)
 
@@ -438,6 +441,7 @@ set(MOD_LIST_ALL
     ${MOD_LIST_NSQ}
     ${MOD_LIST_RABBITMQ}
     ${MOD_LIST_JSDT}
+    ${MOD_LIST_JSQUICK}
     ${MOD_LIST_PHONENUM}
     ${MOD_LIST_KAFKA}
     ${MOD_LIST_MQTT}
@@ -470,15 +474,23 @@ list(SORT MOD_LIST_ALL)
 # compile or link dependencies
 set(MODULE_GROUP_ALL ${MOD_LIST_ALL})
 
-set(MODULE_GROUP_DEFAULT ${MOD_LIST_BASIC} ${MOD_LIST_EXTRA} ${MOD_LIST_DB} ${MOD_LIST_DBUID}
-                         ${MOD_LIST_DEVEL} ${MOD_LIST_JSDT}
+set(MODULE_GROUP_DEFAULT
+    ${MOD_LIST_BASIC}
+    ${MOD_LIST_EXTRA}
+    ${MOD_LIST_DB}
+    ${MOD_LIST_DBUID}
+    ${MOD_LIST_DEVEL}
+    ${MOD_LIST_JSDT}
+    ${MOD_LIST_JSQUICK}
 )
 
 # Modules in this group are the default compiled modules due to no
 # internal/external compile or link dependencies
 # module_group_standard=$(mod_list_basic) $(mod_list_extra) \ $(mod_list_devel)
-# $(mod_list_jsdt)
-set(MODULE_GROUP_STANDARD ${MOD_LIST_BASIC} ${MOD_LIST_EXTRA} ${MOD_LIST_DEVEL} ${MOD_LIST_JSDT})
+# $(mod_list_jsdt) $(mod_list_jsquick)
+set(MODULE_GROUP_STANDARD ${MOD_LIST_BASIC} ${MOD_LIST_EXTRA} ${MOD_LIST_DEVEL} ${MOD_LIST_JSDT}
+                          ${MOD_LIST_JSQUICK}
+)
 
 # Modules in this group are considered a standard part due to widespread usage,
 # but they have dependencies that must be satisfied for compilation (e.g., lcr,
@@ -500,13 +512,19 @@ set(AVAILABLE_GROUPS ALL DEFAULT STANDARD COMMON)
 
 # --- Groups defined for pacKaging ###
 # Standard modules in main pkg
-set(MODULE_GROUP_KSTANDARD ${MOD_LIST_BASIC} ${MOD_LIST_EXTRA} ${MOD_LIST_DB} ${MOD_LIST_DBUID}
-                           ${MOD_LIST_PCRE} ${MOD_LIST_JSDT}
+set(MODULE_GROUP_KSTANDARD
+    ${MOD_LIST_BASIC}
+    ${MOD_LIST_EXTRA}
+    ${MOD_LIST_DB}
+    ${MOD_LIST_DBUID}
+    ${MOD_LIST_PCRE}
+    ${MOD_LIST_JSDT}
+    ${MOD_LIST_JSQUICK}
 )
 
 # Standard modules without any dependencies (such as pcre)
 set(MODULE_GROUP_KMINI ${MOD_LIST_BASIC} ${MOD_LIST_EXTRA} ${MOD_LIST_DB} ${MOD_LIST_DBUID}
-                       ${MOD_LIST_JSDT}
+                       ${MOD_LIST_JSDT} ${MOD_LIST_JSQUICK}
 )
 # pkg pcre module
 set(MODULE_GROUP_KPCRE ${MOD_LIST_PCRE})
