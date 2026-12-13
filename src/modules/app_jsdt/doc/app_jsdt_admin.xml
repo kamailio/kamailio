@@ -24,9 +24,17 @@
 		the JavaScript object 'KSR'.
 	</para>
 	<para>
-		The module is based on the Duktape JavaScript engine (http://www.duktape.org),
-		which is a fast and easy to embed JavaScript interpreter. The exported API
-		from Kamailio to JavaScript is documented in the wiki.
+		The module is based on the QuickJS-ng JavaScript engine
+		(https://quickjs-ng.github.io/quickjs/), a small and fast embeddable
+		JavaScript engine supporting ES2023. The engine is embedded in the
+		module (QuickJS-ng v0.18.0 amalgamation), no external library is needed.
+		The exported API from Kamailio to JavaScript is documented in the wiki.
+	</para>
+	<para>
+		Before Kamailio 6.2 the module was based on the Duktape JavaScript
+		engine (ES5.1). Scripts written for Duktape run unchanged, while newer
+		JavaScript syntax (let/const, arrow functions, classes, template
+		literals, destructuring, Promise, async/await, ...) can now be used.
 	</para>
 	<para>
 		The module has two JavaScript contexts:
@@ -74,9 +82,17 @@
 	    	<itemizedlist>
 		    <listitem>
 			<para>
-				<emphasis>libm</emphasis> - the math library (part of standard
-				system libraries - it is needed to complile embedded Duktape JS
-				interpreter).
+				<emphasis>libm</emphasis> and <emphasis>libpthread</emphasis> -
+				part of standard system libraries, needed by the embedded
+				QuickJS-ng engine.
+			</para>
+		    </listitem>
+		    <listitem>
+			<para>
+				<emphasis>libqjs (QuickJS-ng)</emphasis> - optional, only when
+				the module is built with the CMake option
+				JSDT_SYSTEM_QUICKJS=ON to link against the system library
+				instead of the embedded engine.
 			</para>
 		    </listitem>
 	    	</itemizedlist>
@@ -135,8 +151,24 @@ modparam("app_jsdt", "loaddir", "/usr/local/etc/kamailio/js")
 	<section id="app_jsdt.p.mode">
 	    <title><varname>mode</varname> (int)</title>
 	    <para>
-			Control if the API to load JavaScript module (nodejs interface) is
-			initialized or not.
+			Control if the API to load JavaScript modules (nodejs CommonJS
+			interface) is initialized or not. If set to 1, the global function
+			require(id) is available in the scripts loaded with 'load' or
+			'loaddir'. The module id is resolved relative to the file calling
+			require() (or relative to the 'load' file, respectively 'loaddir'
+			directory, for the top level script); the extension '.js' is added
+			if missing. Inside the required file, the variables module, exports,
+			require, __filename and __dirname are available. The modules are
+			cached and reloaded with the app_jsdt.reload RPC command.
+	    </para>
+	    <para>
+			ES modules can be loaded with dynamic import(), for example
+			import("./lib/util.js").then(m => ...), using the same path
+			resolution (the module name is relative to the importing file).
+			The loaded scripts are not ES modules themselves, so static
+			import statements cannot be used at their top level. This works
+			regardless of the 'mode' value (new with QuickJS-ng, Duktape had
+			no ES modules support).
 	    </para>
 	    <para>
 		<emphasis>
@@ -254,6 +286,12 @@ if(!jsdt_runstring('KSR.dbg("Hello World from $fU\n")'))
             Marks the need to reload the js script.
             The actual reload is done by every working process when the next
             call to jsdt_run() function or KEMI config is executed.
+            </para>
+            <para>
+            Each reload evaluates the script in a new JavaScript context, so
+            the global state of the previous script (including the cache of
+            modules loaded with require()) is discarded. If loading the new
+            script fails, the process keeps running the previous one.
             </para>
             <para>
             Name: <emphasis>app_jsdt.reload</emphasis>

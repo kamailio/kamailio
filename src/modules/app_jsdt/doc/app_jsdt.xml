@@ -18,15 +18,29 @@
 		<surname>Mierla</surname>
 		<affiliation><orgname>asipto.com</orgname></affiliation>
 	    </author>
+	    <author>
+		<firstname>Victor</firstname>
+		<surname>Adascalitei</surname>
+		<affiliation><orgname>Parisera SRL</orgname></affiliation>
+	    </author>
 	    <editor>
 		<firstname>Daniel-Constantin</firstname>
 		<surname>Mierla</surname>
 		    <email>miconda@gmail.com</email>
 	    </editor>
+	    <editor>
+		<firstname>Victor</firstname>
+		<surname>Adascalitei</surname>
+		    <email>victor@parisera.ro</email>
+	    </editor>
 	</authorgroup>
 	<copyright>
 	    <year>2017</year>
 	    <holder>Daniel-Constantin Mierla (asipto.com)</holder>
+	</copyright>
+	<copyright>
+	    <year>2026</year>
+	    <holder>Victor Adascalitei (Parisera SRL)</holder>
 	</copyright>
     </bookinfo>
     <toc></toc>
