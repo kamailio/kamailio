@@ -2342,7 +2342,7 @@ static void nh_timer(unsigned int ticks, void *timer_idx)
 	if(rval > 0) {
 		if(buf != NULL)
 			pkg_free(buf);
-		cblen = rval * 2;
+		cblen = (cblen + rval) * 2;
 		buf = pkg_malloc(cblen);
 		if(buf == NULL) {
 			PKG_MEM_ERROR;
