@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
+#include <limits.h>
 #include <sys/stat.h>
 
 #include "../../core/dprint.h"
@@ -34,20 +35,18 @@
 #include "../../core/rpc.h"
 #include "../../core/rpc_lookup.h"
 
-#include "duktape.h"
-#include "duk_module_node.h"
+#include "quickjs.h"
+#include "app_jsdt_modules.h"
 #include "app_jsdt_kemi_export.h"
 #include "app_jsdt_api.h"
 
-#define SRJSDT_FALSE 0
-#define SRJSDT_TRUE 1
-
-void jsdt_sr_kemi_register_libs(duk_context *J);
+static int jsdt_sr_kemi_register_libs(JSContext *J);
 
 typedef struct _sr_jsdt_env
 {
-	duk_context *J;
-	duk_context *JJ;
+	JSRuntime *R;  /* runtime shared by the two contexts */
+	JSContext *J;  /* context for jsdt_dostring()/jsdt_dofile() */
+	JSContext *JJ; /* context for the loaded script */
 	sip_msg_t *msg;
 	unsigned int flags;
 	unsigned int nload; /* number of scripts loaded */
@@ -85,7 +84,6 @@ int jsdt_sr_initialized(void)
  *
  */
 #define JSDT_SR_EXIT_THROW_STR "~~ksr~exit~~"
-#define JSDT_SR_EXIT_EXEC_STR "throw '" JSDT_SR_EXIT_THROW_STR "';"
 
 static str _sr_kemi_jsdt_exit_string = str_init(JSDT_SR_EXIT_THROW_STR);
 
@@ -98,146 +96,187 @@ str *sr_kemi_jsdt_exit_string_get(void)
 }
 
 /**
- *
+ * return 1 if the exception value is the KSR.x.exit() marker
  */
-int app_jsdt_return_int(duk_context *J, int v)
+static int jsdt_is_exit_exception(JSContext *ctx, JSValueConst exc)
 {
-	duk_push_int(J, v);
-	return 1;
+	const char *s;
+	size_t len = 0;
+	int ret = 0;
+
+	if(!JS_IsString(exc))
+		return 0;
+	s = JS_ToCStringLen(ctx, &len, exc);
+	if(s == NULL)
+		return 0;
+	if(len == _sr_kemi_jsdt_exit_string.len
+			&& memcmp(s, _sr_kemi_jsdt_exit_string.s, len) == 0) {
+		ret = 1;
+	}
+	JS_FreeCString(ctx, s);
+	return ret;
 }
 
 /**
- *
+ * log the pending exception of the context and clear it
+ * - return 1 if it was the KSR.x.exit() marker, 0 otherwise
  */
-int app_jsdt_return_error(duk_context *J)
+static int jsdt_log_exception(JSContext *ctx, const char *prefix)
 {
-	duk_push_int(J, -1);
-	return 1;
-}
+	JSValue exc;
+	JSValue stack;
+	const char *s = NULL;
+	const char *ss = NULL;
 
-/**
- *
- */
-int app_jsdt_return_boolean(duk_context *J, int b)
-{
-	if(b == SRJSDT_FALSE)
-		duk_push_boolean(J, SRJSDT_FALSE);
-	else
-		duk_push_boolean(J, SRJSDT_TRUE);
-	return 1;
-}
-
-/**
- *
- */
-int app_jsdt_return_false(duk_context *J)
-{
-	duk_push_boolean(J, SRJSDT_FALSE);
-	return 1;
-}
-
-/**
- *
- */
-int app_jsdt_return_true(duk_context *J)
-{
-	duk_push_boolean(J, SRJSDT_TRUE);
-	return 1;
-}
-
-/**
- *
- */
-int sr_kemi_jsdt_return_int(duk_context *J, sr_kemi_t *ket, int rc)
-{
-	if(ket->rtype == SR_KEMIP_INT) {
-		duk_push_int(J, rc);
+	exc = JS_GetException(ctx);
+	if(jsdt_is_exit_exception(ctx, exc)) {
+		LM_DBG("ksr exit call from js\n");
+		JS_FreeValue(ctx, exc);
 		return 1;
 	}
-	if(ket->rtype == SR_KEMIP_BOOL && rc != SR_KEMI_FALSE) {
-		return app_jsdt_return_true(J);
+	s = JS_ToCString(ctx, exc);
+	if(JS_IsError(exc)) {
+		stack = JS_GetPropertyStr(ctx, exc, "stack");
+		if(!JS_IsUndefined(stack)) {
+			ss = JS_ToCString(ctx, stack);
+		}
+		JS_FreeValue(ctx, stack);
 	}
-	return app_jsdt_return_false(J);
+	if(ss != NULL) {
+		LM_ERR("%s: %s\n%s", prefix, (s) ? s : "unknown", ss);
+	} else {
+		LM_ERR("%s: %s\n", prefix, (s) ? s : "unknown");
+	}
+	if(ss)
+		JS_FreeCString(ctx, ss);
+	if(s)
+		JS_FreeCString(ctx, s);
+	JS_FreeValue(ctx, exc);
+	/* a nested exception may be raised by to-string conversion */
+	if(JS_HasException(ctx)) {
+		JS_FreeValue(ctx, JS_GetException(ctx));
+	}
+	return 0;
+}
+
+/**
+ * run pending promise jobs
+ */
+static void jsdt_run_jobs(JSContext *ctx)
+{
+	JSRuntime *rt;
+	JSContext *jctx = NULL;
+
+	rt = JS_GetRuntime(ctx);
+	while(JS_IsJobPending(rt)) {
+		if(JS_ExecutePendingJob(rt, &jctx) < 0) {
+			jsdt_log_exception(jctx, "error in js pending job");
+		}
+	}
+}
+
+/**
+ * evaluate a zero terminated buffer
+ * - return 0 on success, 1 on KSR.x.exit(), -1 on error
+ */
+static int jsdt_eval_buf(
+		JSContext *ctx, const char *buf, size_t len, const char *fname)
+{
+	JSValue r;
+
+	r = JS_Eval(ctx, buf, len, fname, JS_EVAL_TYPE_GLOBAL);
+	if(JS_IsException(r)) {
+		if(jsdt_log_exception(ctx, "JS failed running") == 1)
+			return 1;
+		return -1;
+	}
+	JS_FreeValue(ctx, r);
+	jsdt_run_jobs(ctx);
+	return 0;
 }
 
 /**
  *
  */
-int sr_kemi_jsdt_return_xval(duk_context *J, sr_kemi_t *ket, sr_kemi_xval_t *rx)
+static JSValue sr_kemi_jsdt_return_int(JSContext *J, sr_kemi_t *ket, int rc)
+{
+	if(ket->rtype == SR_KEMIP_INT) {
+		return JS_NewInt32(J, rc);
+	}
+	if(ket->rtype == SR_KEMIP_BOOL && rc != SR_KEMI_FALSE) {
+		return JS_TRUE;
+	}
+	return JS_FALSE;
+}
+
+/**
+ *
+ */
+static JSValue sr_kemi_jsdt_return_xval(
+		JSContext *J, sr_kemi_t *ket, sr_kemi_xval_t *rx)
 {
 	switch(rx->vtype) {
 		case SR_KEMIP_NONE:
-			return 0;
+			return JS_UNDEFINED;
 		case SR_KEMIP_INT:
-			duk_push_int(J, rx->v.n);
-			return 1;
+			return JS_NewInt32(J, rx->v.n);
 		case SR_KEMIP_LONG:
-			duk_push_number(J, rx->v.l);
-			return 1;
+			return JS_NewInt64(J, (int64_t)rx->v.l);
 		case SR_KEMIP_STR:
-			duk_push_lstring(J, rx->v.s.s, rx->v.s.len);
-			return 1;
+			return JS_NewStringLen(J, rx->v.s.s, rx->v.s.len);
 		case SR_KEMIP_BOOL:
-			if(rx->v.n != SR_KEMI_FALSE) {
-				duk_push_boolean(J, SRJSDT_TRUE);
-			} else {
-				duk_push_boolean(J, SRJSDT_FALSE);
-			}
-			return 1;
+			return (rx->v.n != SR_KEMI_FALSE) ? JS_TRUE : JS_FALSE;
 		case SR_KEMIP_ARRAY:
 			LM_ERR("unsupported return type: array\n");
 			sr_kemi_xval_free(rx);
-			duk_push_string(J, NULL);
-			return 1;
+			return JS_NULL;
 		case SR_KEMIP_DICT:
 			LM_ERR("unsupported return type: map\n");
 			sr_kemi_xval_free(rx);
-			duk_push_string(J, NULL);
-			return 1;
+			return JS_NULL;
 		case SR_KEMIP_XVAL:
 			/* unknown content - return false */
-			duk_push_boolean(J, SRJSDT_FALSE);
-			return 1;
+			return JS_FALSE;
 		case SR_KEMIP_NULL:
-			duk_push_string(J, NULL);
-			return 1;
+			return JS_NULL;
 		default:
 			/* unknown type - return false */
-			duk_push_boolean(J, SRJSDT_FALSE);
-			return 1;
+			return JS_FALSE;
 	}
 }
 
 
 /**
- *
+ * KSR.x.exit()
  */
-static int jsdt_sr_exit(duk_context *J)
+static JSValue jsdt_sr_exit(
+		JSContext *J, JSValueConst this_val, int argc, JSValueConst *argv)
 {
-	duk_eval_string_noresult(J, JSDT_SR_EXIT_EXEC_STR);
-	return 0;
+	return JS_Throw(J, JS_NewStringLen(J, _sr_kemi_jsdt_exit_string.s,
+							   _sr_kemi_jsdt_exit_string.len));
 }
 
 /**
- *
+ * KSR.x.drop()
  */
-static int jsdt_sr_drop(duk_context *J)
+static JSValue jsdt_sr_drop(
+		JSContext *J, JSValueConst this_val, int argc, JSValueConst *argv)
 {
 	sr_kemi_core_set_drop(NULL);
-	duk_eval_string_noresult(J, JSDT_SR_EXIT_EXEC_STR);
-	return 0;
+	return JS_Throw(J, JS_NewStringLen(J, _sr_kemi_jsdt_exit_string.s,
+							   _sr_kemi_jsdt_exit_string.len));
 }
 
 
 /**
- *
+ * KSR.x.modf(fname, ...)
  */
-static int jsdt_sr_modf(duk_context *J)
+static JSValue jsdt_sr_modf(
+		JSContext *J, JSValueConst this_val, int argc, JSValueConst *argv)
 {
 	int ret;
-	char *jsdtv[MAX_ACTIONS];
-	char *argv[MAX_ACTIONS];
-	int argc;
+	const char *jsdtv[MAX_ACTIONS];
+	char *mparams[MAX_ACTIONS];
 	int i;
 	int mod_type;
 	struct run_act_ctx ra_ctx;
@@ -247,14 +286,12 @@ static int jsdt_sr_modf(duk_context *J)
 
 	ret = 1;
 	act = NULL;
-	argc = 0;
 	memset(jsdtv, 0, MAX_ACTIONS * sizeof(char *));
-	memset(argv, 0, MAX_ACTIONS * sizeof(char *));
+	memset(mparams, 0, MAX_ACTIONS * sizeof(char *));
 	env_J = jsdt_sr_env_get();
 	if(env_J->msg == NULL)
 		goto error;
 
-	argc = duk_get_top(J);
 	if(argc == 0) {
 		LM_ERR("name of module function not provided\n");
 		goto error;
@@ -265,26 +302,28 @@ static int jsdt_sr_modf(duk_context *J)
 	}
 	/* first is function name, then parameters */
 	for(i = 0; i < argc; i++) {
-		if(!duk_is_string(J, i)) {
+		if(!JS_IsString(argv[i])) {
 			LM_ERR("invalid parameter type (%d)\n", i);
 			goto error;
 		}
-		jsdtv[i] = (char *)duk_to_string(J, i);
-	}
-	LM_ERR("request to execute cfg function '%s'\n", jsdtv[0]);
-	/* pkg copy only parameters */
-	for(i = 1; i < MAX_ACTIONS; i++) {
-		if(jsdtv[i] != NULL) {
-			argv[i] = (char *)pkg_malloc(strlen(jsdtv[i]) + 1);
-			if(argv[i] == NULL) {
-				PKG_MEM_ERROR;
-				goto error;
-			}
-			strcpy(argv[i], jsdtv[i]);
+		jsdtv[i] = JS_ToCString(J, argv[i]);
+		if(jsdtv[i] == NULL) {
+			LM_ERR("failed to get parameter (%d)\n", i);
+			goto error;
 		}
 	}
+	LM_DBG("request to execute cfg function '%s'\n", jsdtv[0]);
+	/* pkg copy only parameters */
+	for(i = 1; i < argc; i++) {
+		mparams[i] = (char *)pkg_malloc(strlen(jsdtv[i]) + 1);
+		if(mparams[i] == NULL) {
+			PKG_MEM_ERROR;
+			goto error;
+		}
+		strcpy(mparams[i], jsdtv[i]);
+	}
 
-	expf = find_export_record(jsdtv[0], argc - 1, 0);
+	expf = find_export_record((char *)jsdtv[0], argc - 1, 0);
 	if(expf == NULL) {
 		LM_ERR("function '%s' is not available\n", jsdtv[0]);
 		goto error;
@@ -326,14 +365,14 @@ static int jsdt_sr_modf(duk_context *J)
 	}
 
 	act = mk_action(mod_type, argc + 1 /* number of (type, value) pairs */,
-			MODEXP_ST, expf,	 /* function */
-			NUMBER_ST, argc - 1, /* parameter number */
-			STRING_ST, argv[1],	 /* param. 1 */
-			STRING_ST, argv[2],	 /* param. 2 */
-			STRING_ST, argv[3],	 /* param. 3 */
-			STRING_ST, argv[4],	 /* param. 4 */
-			STRING_ST, argv[5],	 /* param. 5 */
-			STRING_ST, argv[6]	 /* param. 6 */
+			MODEXP_ST, expf,	   /* function */
+			NUMBER_ST, argc - 1,   /* parameter number */
+			STRING_ST, mparams[1], /* param. 1 */
+			STRING_ST, mparams[2], /* param. 2 */
+			STRING_ST, mparams[3], /* param. 3 */
+			STRING_ST, mparams[4], /* param. 4 */
+			STRING_ST, mparams[5], /* param. 5 */
+			STRING_ST, mparams[6]  /* param. 6 */
 	);
 
 	if(act == NULL) {
@@ -371,188 +410,96 @@ static int jsdt_sr_modf(duk_context *J)
 			}
 		}
 	}
-	pkg_free(act);
-	for(i = 0; i < MAX_ACTIONS; i++) {
-		if(argv[i] != NULL)
-			pkg_free(argv[i]);
-		argv[i] = 0;
-	}
-	duk_push_int(J, ret);
-	return 1;
+	goto done;
 
 error:
+	ret = -1;
+
+done:
 	if(act != NULL)
 		pkg_free(act);
 	for(i = 0; i < MAX_ACTIONS; i++) {
-		if(argv[i] != NULL)
-			pkg_free(argv[i]);
-		argv[i] = 0;
+		if(mparams[i] != NULL)
+			pkg_free(mparams[i]);
+		if(jsdtv[i] != NULL)
+			JS_FreeCString(J, jsdtv[i]);
 	}
-	duk_push_int(J, -1);
-	return 1;
+	return JS_NewInt32(J, ret);
 }
 
 
-const duk_function_list_entry _sr_kemi_x_J_Map[] = {
-		{"exit", jsdt_sr_exit, 0 /* 0 args */},
-		{"drop", jsdt_sr_drop, 0 /* 0 args */},
-		{"modf", jsdt_sr_modf, DUK_VARARGS /* var args */}, {NULL, NULL, 0}};
+static const JSCFunctionListEntry _sr_kemi_x_J_Map[] = {
+		JS_CFUNC_DEF("exit", 0, jsdt_sr_exit),
+		JS_CFUNC_DEF("drop", 0, jsdt_sr_drop),
+		JS_CFUNC_DEF("modf", 1, jsdt_sr_modf),
+};
 
 /**
- * load a JS file into context
+ * load all .js files from a directory in a single zero terminated buffer
  */
-static int jsdt_load_file(duk_context *ctx, const char *filename)
+static char *jsdt_read_dir(const char *path, size_t *plen)
 {
-	FILE *f = NULL;
-	size_t len = 0;
-	struct stat st;
-	char *buf = NULL;
-	int result = -1;
-
-	if(stat(filename, &st) != 0) {
-		LM_ERR("Unable to get file length\n");
-	} else {
-		buf = (char *)malloc(st.st_size);
-
-		if(buf == NULL) {
-			LM_ERR("Unable to allocate buffer memory to load javascript "
-				   "file\n");
-		} else {
-			f = fopen(filename, "rb");
-			if(f) {
-				len = fread((void *)buf, 1, st.st_size, f);
-				fclose(f);
-				if(len > 0) {
-					duk_push_lstring(ctx, (const char *)buf, (duk_size_t)len);
-					result = 0;
-				} else {
-					LM_ERR("empty content\n");
-					/* return -1; */
-				}
-			} else {
-				LM_ERR("cannot open file\n");
-				/* return -1; */
-			}
-
-			free(buf);
-		}
-	}
-
-	/* return 0; */
-	return result;
-}
-
-/**
- * load a JS Directory into context
- */
-#define JSDT_SCRIPT_MAX_SIZE 256 * 1024
-static int jsdt_load_dir(duk_context *ctx, const char *path)
-{
-	FILE *f = NULL;
-	size_t len = 0;
-	size_t total_len = 0;
-	struct stat st;
-	char *buf = NULL;
-	char *full_buffer = NULL;
-	size_t allocated_len = 0;
-	int result = 0;
 	DIR *directory = NULL;
 	struct dirent *dir_entry = NULL;
-	size_t size_to_allocate = 0;
-	char full_path_to_file[512] = {0};
+	char full_path_to_file[PATH_MAX];
+	char *buf = NULL;
+	char *fbuf = NULL;
+	char *nbuf = NULL;
+	size_t flen = 0;
+	size_t total_len = 0;
 	size_t name_len = 0;
 
-	directory = opendir(_sr_jsdt_load_dir.s);
-	if(directory) {
-		while(((dir_entry = readdir(directory)) != NULL) && (result == 0)) {
-			if(strcmp(dir_entry->d_name, ".") == 0
-					|| strcmp(dir_entry->d_name, "..") == 0) {
-				continue; // Skip current and parent directories
-			}
-
-			// Check if the file has a .js extension
-			name_len = strlen(dir_entry->d_name);
-			if(name_len >= 3
-					&& strcmp(dir_entry->d_name + name_len - 3, ".js") == 0) {
-				snprintf(full_path_to_file, 512, "%s/%s", _sr_jsdt_load_dir.s,
-						dir_entry->d_name);
-
-				LM_DBG("loading js script file: %s from folder %.*s\n",
-						dir_entry->d_name, _sr_jsdt_load_dir.len,
-						_sr_jsdt_load_dir.s);
-
-				if(stat(full_path_to_file, &st) != 0) {
-					LM_ERR("Unable to get file length\n");
-				} else {
-					size_to_allocate = st.st_size >= JSDT_SCRIPT_MAX_SIZE
-											   ? st.st_size
-											   : JSDT_SCRIPT_MAX_SIZE;
-					buf = NULL;
-
-					if(full_buffer == NULL) {
-						LM_DBG("Allocating buffer space to %ld\n",
-								size_to_allocate);
-						full_buffer = (char *)malloc(size_to_allocate);
-
-						if(full_buffer) {
-							memset(full_buffer, 0, size_to_allocate);
-							buf = full_buffer;
-							allocated_len = size_to_allocate;
-						}
-					} else {
-						if((allocated_len - total_len) < st.st_size) {
-							LM_DBG("Reallocating buffer space to %ld\n",
-									allocated_len + size_to_allocate);
-
-							full_buffer = (char *)realloc(full_buffer,
-									allocated_len + size_to_allocate);
-
-							if(full_buffer) {
-								buf = &full_buffer[total_len];
-								allocated_len += size_to_allocate;
-							}
-						} else {
-							buf = &full_buffer[total_len];
-						}
-					}
-
-					if(buf == NULL) {
-						LM_ERR("Unable to allocate buffer memory to load "
-							   "javascript file\n");
-						result = -1;
-					} else {
-						f = fopen(full_path_to_file, "rb");
-						if(f) {
-							len = fread((void *)buf, 1, st.st_size, f);
-							fclose(f);
-							if(len > 0) {
-								total_len += len;
-							} else {
-								LM_ERR("empty content\n");
-								result = -1;
-							}
-						} else {
-							LM_ERR("cannot open file\n");
-							result = -1;
-						}
-					}
-				}
-			}
-		}
-		closedir(directory);
-
-		if(full_buffer != NULL) {
-			duk_push_lstring(
-					ctx, (const char *)full_buffer, (duk_size_t)total_len);
-			free(full_buffer);
-		}
-	} else {
-		LM_ERR("cannot open directory\n");
-		result = -1;
+	directory = opendir(path);
+	if(directory == NULL) {
+		LM_ERR("cannot open directory: %s\n", path);
+		return NULL;
 	}
+	while((dir_entry = readdir(directory)) != NULL) {
+		if(strcmp(dir_entry->d_name, ".") == 0
+				|| strcmp(dir_entry->d_name, "..") == 0) {
+			continue; /* skip current and parent directories */
+		}
+		/* check if the file has a .js extension */
+		name_len = strlen(dir_entry->d_name);
+		if(name_len < 3
+				|| strcmp(dir_entry->d_name + name_len - 3, ".js") != 0) {
+			continue;
+		}
+		snprintf(full_path_to_file, PATH_MAX, "%s/%s", path, dir_entry->d_name);
+		LM_DBG("loading js script file: %s from folder %s\n", dir_entry->d_name,
+				path);
+		fbuf = jsdt_read_file(full_path_to_file, &flen);
+		if(fbuf == NULL) {
+			goto error;
+		}
+		/* +1 for new line separator, +1 for zero termination */
+		nbuf = (char *)realloc(buf, total_len + flen + 2);
+		if(nbuf == NULL) {
+			LM_ERR("unable to allocate buffer memory to load javascript "
+				   "files\n");
+			free(fbuf);
+			goto error;
+		}
+		buf = nbuf;
+		memcpy(buf + total_len, fbuf, flen);
+		total_len += flen;
+		buf[total_len++] = '\n';
+		buf[total_len] = '\0';
+		free(fbuf);
+	}
+	closedir(directory);
+	if(buf == NULL) {
+		LM_ERR("no js files in directory: %s\n", path);
+		return NULL;
+	}
+	*plen = total_len;
+	return buf;
 
-	/* return 0; */
-	return result;
+error:
+	closedir(directory);
+	if(buf != NULL)
+		free(buf);
+	return NULL;
 }
 
 /**
@@ -576,34 +523,81 @@ int jsdt_sr_init_mod(void)
 /**
  *
  */
-int jsdt_kemi_load_script(void)
+static int jsdt_kemi_load_script(JSContext *ctx)
 {
+	char *buf = NULL;
+	size_t len = 0;
+	const char *fname = NULL;
+	int ret;
+
 	if(_sr_jsdt_load_dir.s != NULL && _sr_jsdt_load_dir.len > 0) {
 		LM_DBG("loading js script directory: %.*s\n", _sr_jsdt_load_dir.len,
 				_sr_jsdt_load_dir.s);
-
-		if(jsdt_load_dir(_sr_J_env.JJ, _sr_jsdt_load_dir.s) < 0) {
+		buf = jsdt_read_dir(_sr_jsdt_load_dir.s, &len);
+		if(buf == NULL) {
 			LM_ERR("failed to load js directory file: %.*s\n",
 					_sr_jsdt_load_dir.len, _sr_jsdt_load_dir.s);
 			return -1;
 		}
+		fname = _sr_jsdt_load_dir.s;
 	} else {
 		LM_DBG("loading js script file: %.*s\n", _sr_jsdt_load_file.len,
 				_sr_jsdt_load_file.s);
-
-		if(jsdt_load_file(_sr_J_env.JJ, _sr_jsdt_load_file.s) < 0) {
+		buf = jsdt_read_file(_sr_jsdt_load_file.s, &len);
+		if(buf == NULL) {
 			LM_ERR("failed to load js script file: %.*s\n",
 					_sr_jsdt_load_file.len, _sr_jsdt_load_file.s);
 			return -1;
 		}
+		fname = _sr_jsdt_load_file.s;
 	}
-	if(duk_peval(_sr_J_env.JJ) != 0) {
-		LM_ERR("failed running: %s\n", duk_safe_to_string(_sr_J_env.JJ, -1));
-		duk_pop(_sr_J_env.JJ); /* ignore result */
-		return -1;
+	ret = jsdt_eval_buf(ctx, buf, len, fname);
+	free(buf);
+	return (ret < 0) ? -1 : 0;
+}
+
+/**
+ * create a new load context and evaluate the script in it
+ * - a new context is needed for each (re)load, because the global
+ *   lexical declarations (let, const, class) cannot be redeclared
+ * - return the new context or NULL on error
+ */
+static JSContext *jsdt_load_ctx_new(void)
+{
+	char base[PATH_MAX];
+	JSContext *ctx;
+
+	ctx = JS_NewContext(_sr_J_env.R);
+	if(ctx == NULL) {
+		LM_ERR("cannot create load JS context (load)\n");
+		return NULL;
 	}
-	duk_pop(_sr_J_env.JJ); /* ignore result */
-	return 0;
+	if(_sr_jsdt_mode == 1) {
+		/* require() resolves relative to the script file, or to
+		 * a file inside the scripts directory */
+		if(_sr_jsdt_load_dir.s != NULL && _sr_jsdt_load_dir.len > 0) {
+			snprintf(base, PATH_MAX, "%.*s/-", _sr_jsdt_load_dir.len,
+					_sr_jsdt_load_dir.s);
+		} else {
+			snprintf(base, PATH_MAX, "%.*s", _sr_jsdt_load_file.len,
+					_sr_jsdt_load_file.s);
+		}
+		if(jsdt_modules_require_init(ctx, base) < 0) {
+			LM_ERR("failed to initialize require()\n");
+			goto error;
+		}
+	}
+	if(jsdt_sr_kemi_register_libs(ctx) < 0) {
+		goto error;
+	}
+	if(jsdt_kemi_load_script(ctx) < 0) {
+		goto error;
+	}
+	return ctx;
+
+error:
+	JS_FreeContext(ctx);
+	return NULL;
 }
 
 /**
@@ -612,30 +606,25 @@ int jsdt_kemi_load_script(void)
 int jsdt_sr_init_child(int rank)
 {
 	memset(&_sr_J_env, 0, sizeof(sr_jsdt_env_t));
-	_sr_J_env.J = duk_create_heap_default();
+	_sr_J_env.R = JS_NewRuntime();
+	if(_sr_J_env.R == NULL) {
+		LM_ERR("cannot create JS runtime\n");
+		return -1;
+	}
+	jsdt_modules_esm_init(_sr_J_env.R);
+
+	_sr_J_env.J = JS_NewContext(_sr_J_env.R);
 	if(_sr_J_env.J == NULL) {
 		LM_ERR("cannot create JS context (exec)\n");
 		return -1;
 	}
-	jsdt_sr_kemi_register_libs(_sr_J_env.J);
+	if(jsdt_sr_kemi_register_libs(_sr_J_env.J) < 0) {
+		return -1;
+	}
 	if((_sr_jsdt_load_file.s != NULL && _sr_jsdt_load_file.len > 0)
 			|| (_sr_jsdt_load_dir.s != NULL && _sr_jsdt_load_dir.len > 0)) {
-		_sr_J_env.JJ = duk_create_heap_default();
+		_sr_J_env.JJ = jsdt_load_ctx_new();
 		if(_sr_J_env.JJ == NULL) {
-			LM_ERR("cannot create load JS context (load)\n");
-			return -1;
-		}
-		if(_sr_jsdt_mode == 1) {
-			duk_push_object(_sr_J_env.JJ);
-			duk_push_c_function(_sr_J_env.JJ, cb_resolve_module, DUK_VARARGS);
-			duk_put_prop_string(_sr_J_env.JJ, -2, "resolve");
-			duk_push_c_function(_sr_J_env.JJ, cb_load_module, DUK_VARARGS);
-			duk_put_prop_string(_sr_J_env.JJ, -2, "load");
-			duk_module_node_init(_sr_J_env.JJ);
-		}
-		jsdt_sr_kemi_register_libs(_sr_J_env.JJ);
-
-		if(jsdt_kemi_load_script() < 0) {
 			return -1;
 		}
 	}
@@ -649,12 +638,16 @@ int jsdt_sr_init_child(int rank)
 void jsdt_sr_destroy(void)
 {
 	if(_sr_J_env.J != NULL) {
-		duk_destroy_heap(_sr_J_env.J);
+		JS_FreeContext(_sr_J_env.J);
 		_sr_J_env.J = NULL;
 	}
 	if(_sr_J_env.JJ != NULL) {
-		duk_destroy_heap(_sr_J_env.JJ);
+		JS_FreeContext(_sr_J_env.JJ);
 		_sr_J_env.JJ = NULL;
+	}
+	if(_sr_J_env.R != NULL) {
+		JS_FreeRuntime(_sr_J_env.R);
+		_sr_J_env.R = NULL;
 	}
 	memset(&_sr_J_env, 0, sizeof(sr_jsdt_env_t));
 }
@@ -665,6 +658,8 @@ void jsdt_sr_destroy(void)
 int jsdt_kemi_reload_script(void)
 {
 	int v;
+	JSContext *ctx;
+
 	if((_sr_jsdt_load_file.s == NULL && _sr_jsdt_load_file.len <= 0)
 			&& (_sr_jsdt_load_dir.s == NULL && _sr_jsdt_load_dir.len <= 0)) {
 		LM_WARN("script file path not provided\n");
@@ -687,7 +682,14 @@ int jsdt_kemi_reload_script(void)
 	LM_DBG("reloading js script file: %.*s (%d => %d)\n",
 			_sr_jsdt_load_file.len, _sr_jsdt_load_file.s,
 			_sr_jsdt_local_version, v);
-	jsdt_kemi_load_script();
+	/* load in a new context, switch to it only if loading succeeded */
+	ctx = jsdt_load_ctx_new();
+	if(ctx == NULL) {
+		LM_ERR("failed to reload js script, keeping the previous one\n");
+	} else {
+		JS_FreeContext(_sr_J_env.JJ);
+		_sr_J_env.JJ = ctx;
+	}
 	_sr_jsdt_local_version = v;
 	return 0;
 }
@@ -700,9 +702,12 @@ int app_jsdt_run_ex(
 {
 	int n;
 	int ret;
-	str txt;
 	sip_msg_t *bmsg;
-	duk_idx_t jtop;
+	JSContext *ctx;
+	JSValue global;
+	JSValue fn;
+	JSValue r;
+	JSValue argv[3];
 
 	if(_sr_J_env.JJ == NULL) {
 		LM_ERR("js loading state not initialized (call: %s)\n", func);
@@ -711,79 +716,49 @@ int app_jsdt_run_ex(
 	/* check the script version loaded */
 	jsdt_kemi_reload_script();
 
+	ctx = _sr_J_env.JJ;
 	LM_DBG("executing js function: [[%s]]\n", func);
-	jtop = duk_get_top(_sr_J_env.JJ);
-	LM_DBG("js top index is: %d\n", (int)jtop);
-	duk_get_global_string(_sr_J_env.JJ, func);
-	if(!duk_is_function(_sr_J_env.JJ, -1)) {
+	global = JS_GetGlobalObject(ctx);
+	fn = JS_GetPropertyStr(ctx, global, func);
+	JS_FreeValue(ctx, global);
+	if(!JS_IsFunction(ctx, fn)) {
+		JS_FreeValue(ctx, fn);
 		if(emode) {
 			LM_ERR("no such function [%s] in js scripts\n", func);
-			LM_ERR("top stack type [%d]\n", duk_get_type(_sr_J_env.JJ, -1));
-			txt.s = (char *)duk_to_string(_sr_J_env.JJ, -1);
-			LM_ERR("error from JS: %s\n", (txt.s) ? txt.s : "unknown");
-			duk_set_top(_sr_J_env.JJ, jtop);
 			return -1;
-		} else {
-			duk_set_top(_sr_J_env.JJ, jtop);
-			return 1;
 		}
+		return 1;
 	}
 	n = 0;
 	if(p1 != NULL) {
-		duk_push_string(_sr_J_env.JJ, p1);
-		n++;
+		argv[n++] = JS_NewString(ctx, p1);
 		if(p2 != NULL) {
-			duk_push_string(_sr_J_env.JJ, p2);
-			n++;
+			argv[n++] = JS_NewString(ctx, p2);
 			if(p3 != NULL) {
-				duk_push_string(_sr_J_env.JJ, p3);
-				n++;
+				argv[n++] = JS_NewString(ctx, p3);
 			}
 		}
 	}
 	bmsg = _sr_J_env.msg;
 	_sr_J_env.msg = msg;
-	ret = duk_pcall(_sr_J_env.JJ, n);
-	_sr_J_env.msg = bmsg;
-	if(ret != DUK_EXEC_SUCCESS) {
-		n = 0;
-		if(duk_is_error(_sr_J_env.JJ, -1)) {
-			duk_get_prop_string(_sr_J_env.JJ, -1, "stack");
-			LM_ERR("error stack from js: %s\n",
-					duk_safe_to_string(_sr_J_env.JJ, -1));
-			duk_pop(_sr_J_env.JJ);
-		} else {
-			txt.s = (char *)duk_safe_to_string(_sr_J_env.JJ, -1);
-			if(txt.s != NULL) {
-				for(n = 0; txt.s[n] != '\0'
-						   && _sr_kemi_jsdt_exit_string.s[n] != '\0';
-						n++) {
-					if(txt.s[n] != _sr_kemi_jsdt_exit_string.s[n])
-						break;
-				}
-				if(txt.s[n] != '\0' || _sr_kemi_jsdt_exit_string.s[n] != '\0') {
-					LM_ERR("error from js: %s\n", txt.s);
-					n = 0;
-				} else {
-					LM_DBG("ksr error call from js: %s\n", txt.s);
-					n = 1;
-				}
-			} else {
-				LM_ERR("error from js: unknown\n");
-			}
+	r = JS_Call(ctx, fn, JS_UNDEFINED, n, (JSValueConst *)argv);
+	ret = 1;
+	if(JS_IsException(r)) {
+		if(jsdt_log_exception(ctx, "error from js") != 1) {
+			LM_ERR("error executing: %s\n", func);
+			ret = -1;
 		}
-		if(n == 1) {
-			duk_set_top(_sr_J_env.JJ, jtop);
-			return 1;
-		} else {
-			LM_ERR("error executing: %s (err: %d)\n", func, ret);
-			duk_set_top(_sr_J_env.JJ, jtop);
-			return -1;
-		}
+	} else {
+		JS_FreeValue(ctx, r);
+		jsdt_run_jobs(ctx);
 	}
-	duk_set_top(_sr_J_env.JJ, jtop);
+	_sr_J_env.msg = bmsg;
+	while(n > 0) {
+		JS_FreeValue(ctx, argv[--n]);
+	}
+	JS_FreeValue(ctx, fn);
 
-	return 1;
+	return ret;
 }
 
 /**
@@ -810,18 +785,11 @@ int app_jsdt_runstring(sip_msg_t *msg, char *script)
 	jsdt_kemi_reload_script();
 
 	LM_DBG("running js string: [[%s]]\n", script);
-	LM_DBG("js top index is: %d\n", duk_get_top(_sr_J_env.JJ));
 	bmsg = _sr_J_env.msg;
 	_sr_J_env.msg = msg;
-	duk_push_string(_sr_J_env.JJ, script);
-	ret = duk_peval(_sr_J_env.JJ);
-	if(ret != 0) {
-		LM_ERR("JS failed running: %s\n", duk_safe_to_string(_sr_J_env.JJ, -1));
-	}
-	duk_pop(_sr_J_env.JJ); /* ignore result */
-
+	ret = jsdt_eval_buf(_sr_J_env.JJ, script, strlen(script), "<runstring>");
 	_sr_J_env.msg = bmsg;
-	return (ret == 0) ? 1 : -1;
+	return (ret < 0) ? -1 : 1;
 }
 
 /**
@@ -833,17 +801,11 @@ int app_jsdt_dostring(sip_msg_t *msg, char *script)
 	sip_msg_t *bmsg;
 
 	LM_DBG("executing js string: [[%s]]\n", script);
-	LM_DBG("JS top index is: %d\n", duk_get_top(_sr_J_env.J));
 	bmsg = _sr_J_env.msg;
 	_sr_J_env.msg = msg;
-	duk_push_string(_sr_J_env.J, script);
-	ret = duk_peval(_sr_J_env.J);
-	if(ret != 0) {
-		LM_ERR("JS failed running: %s\n", duk_safe_to_string(_sr_J_env.J, -1));
-	}
-	duk_pop(_sr_J_env.J); /* ignore result */
+	ret = jsdt_eval_buf(_sr_J_env.J, script, strlen(script), "<dostring>");
 	_sr_J_env.msg = bmsg;
-	return (ret == 0) ? 1 : -1;
+	return (ret < 0) ? -1 : 1;
 }
 
 /**
@@ -853,51 +815,97 @@ int app_jsdt_dofile(sip_msg_t *msg, char *script)
 {
 	int ret;
 	sip_msg_t *bmsg;
+	char *buf;
+	size_t len = 0;
 
 	LM_DBG("executing js file: [[%s]]\n", script);
-	LM_DBG("JS top index is: %d\n", duk_get_top(_sr_J_env.J));
-	bmsg = _sr_J_env.msg;
-	_sr_J_env.msg = msg;
-	if(jsdt_load_file(_sr_J_env.J, script) < 0) {
+	buf = jsdt_read_file(script, &len);
+	if(buf == NULL) {
 		LM_ERR("failed to load js script file: %s\n", script);
 		return -1;
 	}
-	ret = duk_peval(_sr_J_env.J);
-	if(ret != 0) {
-		LM_ERR("JS failed running: %s\n", duk_safe_to_string(_sr_J_env.J, -1));
-	}
-	duk_pop(_sr_J_env.J); /* ignore result */
-
+	bmsg = _sr_J_env.msg;
+	_sr_J_env.msg = msg;
+	ret = jsdt_eval_buf(_sr_J_env.J, buf, len, script);
 	_sr_J_env.msg = bmsg;
-	return (ret == 0) ? 1 : -1;
+	free(buf);
+	return (ret < 0) ? -1 : 1;
+}
+
+/**
+ * line number of the js code calling the kemi function
+ * - slow (builds an Error with backtrace), used only for latency logging
+ */
+static int jsdt_caller_line(JSContext *J)
+{
+	JSValue err;
+	JSValue stack;
+	const char *s;
+	const char *p;
+	const char *e;
+	const char *c;
+	int line = 0;
+
+	err = JS_NewError(J);
+	stack = JS_GetPropertyStr(J, err, "stack");
+	s = JS_ToCString(J, stack);
+	if(s != NULL) {
+		/* frames: "    at fname (file:line:col)", skip native ones */
+		for(p = s; p != NULL && *p != '\0'; p = (e) ? e + 1 : NULL) {
+			e = strchr(p, '\n');
+			c = (e) ? e : p + strlen(p);
+			while(c > p && (*(c - 1) == ')' || *(c - 1) == ' '))
+				c--;
+			/* c points after "line:col" - go back over ":col" */
+			while(c > p && *(c - 1) >= '0' && *(c - 1) <= '9')
+				c--;
+			if(c <= p || *(c - 1) != ':')
+				continue;
+			c--;
+			while(c > p && *(c - 1) >= '0' && *(c - 1) <= '9')
+				c--;
+			if(c <= p || *(c - 1) != ':')
+				continue;
+			line = atoi(c);
+			break;
+		}
+		JS_FreeCString(J, s);
+	}
+	JS_FreeValue(J, stack);
+	JS_FreeValue(J, err);
+	return line;
 }
 
 /**
  *
  */
-int sr_kemi_jsdt_exec_func_ex(duk_context *J, sr_kemi_t *ket)
+static JSValue sr_kemi_jsdt_exec_func_ex(
+		JSContext *J, sr_kemi_t *ket, int argc, JSValueConst *argv)
 {
 	int i;
-	int argc;
 	int ret;
+	size_t slen;
 	sr_kemi_xval_t *xret;
 	str *fname;
 	str *mname;
 	sr_kemi_xval_t vps[SR_KEMI_PARAMS_MAX];
+	const char *cstrs[SR_KEMI_PARAMS_MAX];
 	sr_jsdt_env_t *env_J;
+	JSValue rv;
+	int32_t n32;
+	int64_t n64;
 
 	env_J = jsdt_sr_env_get();
 
 	if(env_J == NULL || env_J->msg == NULL || ket == NULL) {
 		LM_ERR("invalid JS environment attributes or parameters\n");
-		return app_jsdt_return_false(J);
+		return JS_FALSE;
 	}
 
 	fname = &ket->fname;
 	mname = &ket->mname;
 
-	argc = duk_get_top(J);
-	if(argc == 0 && ket->ptypes[0] == SR_KEMIP_NONE) {
+	if(ket->ptypes[0] == SR_KEMIP_NONE) {
 		if(ket->rtype == SR_KEMIP_XVAL) {
 			xret = ((sr_kemi_xfm_f)(ket->func))(env_J->msg);
 			return sr_kemi_jsdt_return_xval(J, ket, xret);
@@ -906,67 +914,92 @@ int sr_kemi_jsdt_exec_func_ex(duk_context *J, sr_kemi_t *ket)
 			return sr_kemi_jsdt_return_int(J, ket, ret);
 		}
 	}
-	if(argc == 0 && ket->ptypes[0] != SR_KEMIP_NONE) {
-		LM_ERR("invalid number of parameters for: %.*s.%.*s\n", mname->len,
-				mname->s, fname->len, fname->s);
-		return app_jsdt_return_false(J);
-	}
 
 	if(argc > SR_KEMI_PARAMS_MAX) {
 		LM_ERR("too many parameters for: %.*s.%.*s\n", mname->len, mname->s,
 				fname->len, fname->s);
-		return app_jsdt_return_false(J);
+		return JS_FALSE;
 	}
 
 	memset(vps, 0, SR_KEMI_PARAMS_MAX * sizeof(sr_kemi_xval_t));
+	memset(cstrs, 0, SR_KEMI_PARAMS_MAX * sizeof(char *));
 	for(i = 0; i < SR_KEMI_PARAMS_MAX; i++) {
 		if(ket->ptypes[i] == SR_KEMIP_NONE) {
 			break;
-		} else if(ket->ptypes[i] == SR_KEMIP_STR) {
+		}
+		if(i >= argc) {
+			LM_ERR("invalid number of parameters for: %.*s.%.*s\n", mname->len,
+					mname->s, fname->len, fname->s);
+			rv = JS_FALSE;
+			goto done;
+		}
+		if(ket->ptypes[i] == SR_KEMIP_STR) {
+			cstrs[i] = JS_ToCStringLen(J, &slen, argv[i]);
+			if(cstrs[i] == NULL) {
+				rv = JS_EXCEPTION;
+				goto done;
+			}
 			vps[i].vtype = SR_KEMIP_STR;
-			vps[i].v.s.s = (char *)duk_to_string(J, i);
-			vps[i].v.s.len = strlen(vps[i].v.s.s);
+			vps[i].v.s.s = (char *)cstrs[i];
+			vps[i].v.s.len = (int)slen;
 			LM_DBG("param[%d] for: %.*s is str: %.*s\n", i, fname->len,
 					fname->s, vps[i].v.s.len, vps[i].v.s.s);
 		} else if(ket->ptypes[i] == SR_KEMIP_INT) {
+			if(JS_ToInt32(J, &n32, argv[i]) < 0) {
+				rv = JS_EXCEPTION;
+				goto done;
+			}
 			vps[i].vtype = SR_KEMIP_INT;
-			vps[i].v.n = duk_to_int(J, i);
+			vps[i].v.n = n32;
 			LM_DBG("param[%d] for: %.*s is int: %d\n", i, fname->len, fname->s,
 					vps[i].v.n);
 		} else if(ket->ptypes[i] == SR_KEMIP_LONG) {
+			if(JS_ToInt64(J, &n64, argv[i]) < 0) {
+				rv = JS_EXCEPTION;
+				goto done;
+			}
 			vps[i].vtype = SR_KEMIP_LONG;
-			vps[i].v.l = (long)duk_to_number(J, i);
+			vps[i].v.l = (long)n64;
 			LM_DBG("param[%d] for: %.*s is long int: %ld\n", i, fname->len,
 					fname->s, vps[i].v.l);
 		} else {
 			LM_ERR("unknown parameter type %d (%d)\n", ket->ptypes[i], i);
-			return app_jsdt_return_false(J);
+			rv = JS_FALSE;
+			goto done;
 		}
 	}
 
 	xret = sr_kemi_exec_func(ket, env_J->msg, i, vps);
-	return sr_kemi_jsdt_return_xval(J, ket, xret);
+	/* convert before releasing the parameters - the result may refer them */
+	rv = sr_kemi_jsdt_return_xval(J, ket, xret);
+
+done:
+	for(i = 0; i < SR_KEMI_PARAMS_MAX; i++) {
+		if(cstrs[i] != NULL)
+			JS_FreeCString(J, cstrs[i]);
+	}
+	return rv;
 }
 
 /**
- *
+ * single C function for all kemi exports - magic is the export index
  */
-int sr_kemi_jsdt_exec_func(duk_context *J, int eidx)
+static JSValue sr_kemi_jsdt_exec_func(JSContext *J, JSValueConst this_val,
+		int argc, JSValueConst *argv, int magic)
 {
 	sr_kemi_t *ket;
-	int ret;
+	JSValue ret;
 	struct timeval tvb = {0}, tve = {0};
 	struct timezone tz;
 	unsigned int tdiff;
-	int sline = 0;
 
-	ket = sr_kemi_jsdt_export_get(eidx);
+	ket = sr_kemi_jsdt_export_get(magic);
 	if(unlikely(cfg_get(core, core_cfg, latency_limit_action) > 0)
 			&& is_printable(cfg_get(core, core_cfg, latency_log))) {
 		gettimeofday(&tvb, &tz);
 	}
 
-	ret = sr_kemi_jsdt_exec_func_ex(J, ket);
+	ret = sr_kemi_jsdt_exec_func_ex(J, ket, argc, argv);
 
 	if(unlikely(cfg_get(core, core_cfg, latency_limit_action) > 0)
 			&& is_printable(cfg_get(core, core_cfg, latency_log))) {
@@ -974,16 +1007,12 @@ int sr_kemi_jsdt_exec_func(duk_context *J, int eidx)
 		tdiff = (tve.tv_sec - tvb.tv_sec) * 1000000
 				+ (tve.tv_usec - tvb.tv_usec);
 		if(tdiff >= cfg_get(core, core_cfg, latency_limit_action)) {
-			duk_inspect_callstack_entry(J, -1);
-			duk_get_prop_string(J, -1, "lineNumber");
-			sline = (int)duk_to_int(J, -1);
-			duk_pop_2(J);
 			LOG(cfg_get(core, core_cfg, latency_log),
 					"alert - action KSR.%s%s%s(...)"
 					" took too long [%u us] (line: %d)\n",
 					(ket->mname.len > 0) ? ket->mname.s : "",
 					(ket->mname.len > 0) ? "." : "", ket->fname.s, tdiff,
-					sline);
+					jsdt_caller_line(J));
 		}
 	}
 
@@ -991,127 +1020,111 @@ int sr_kemi_jsdt_exec_func(duk_context *J, int eidx)
 }
 
 /**
- *
+ * add the kemi exports from kexp as functions to obj
  */
-duk_function_list_entry *_sr_J_KSRMethods = NULL;
-#define SR_JSDT_KSR_MODULES_SIZE 256
-#define SR_JSDT_KSR_METHODS_SIZE \
-	(SR_KEMI_JSDT_EXPORT_SIZE + SR_JSDT_KSR_MODULES_SIZE)
-
-
-/**
- *
- */
-duk_ret_t dukopen_KSR(duk_context *J)
+static int jsdt_kemi_add_functions(
+		JSContext *J, JSValueConst obj, const char *oname, sr_kemi_t *kexp)
 {
-	duk_function_list_entry *_sr_crt_J_KSRMethods = NULL;
-	sr_kemi_module_t *emods = NULL;
-	int emods_size = 0;
 	int i;
 	int k;
-	int n;
-	char mname[128];
-	char malias[256];
+	int idx;
+	JSValue fn;
 
-	_sr_J_KSRMethods =
-			malloc(SR_JSDT_KSR_METHODS_SIZE * sizeof(duk_function_list_entry));
-	if(_sr_J_KSRMethods == NULL) {
-		SYS_MEM_ERROR;
-		return 0;
+	for(i = 0; kexp[i].func != NULL; i++) {
+		LM_DBG("exporting %s.%s(...)\n", oname, kexp[i].fname.s);
+		idx = sr_kemi_jsdt_export_associate(&kexp[i]);
+		if(idx < 0) {
+			LM_ERR("failed to associate kemi function with js export\n");
+			return -1;
+		}
+		for(k = 0; k < SR_KEMI_PARAMS_MAX && kexp[i].ptypes[k] != SR_KEMIP_NONE;
+				k++)
+			;
+		/* the length makes QuickJS pass undefined for missing arguments */
+		fn = JS_NewCFunctionMagic(J, sr_kemi_jsdt_exec_func, kexp[i].fname.s, k,
+				JS_CFUNC_generic_magic, idx);
+		if(JS_IsException(fn)) {
+			return -1;
+		}
+		if(JS_SetPropertyStr(J, obj, kexp[i].fname.s, fn) < 0) {
+			return -1;
+		}
 	}
-	memset(_sr_J_KSRMethods, 0,
-			SR_JSDT_KSR_METHODS_SIZE * sizeof(duk_function_list_entry));
+	return 0;
+}
+
+/**
+ * create the KSR object (and KSR_<module> aliases) in the global object
+ */
+static int jsdt_open_KSR(JSContext *J)
+{
+	sr_kemi_module_t *emods = NULL;
+	int emods_size = 0;
+	int k;
+	char mname[128];
+	JSValue global;
+	JSValue ksr;
+	JSValue obj;
+	int ret = -1;
 
 	emods_size = sr_kemi_modules_size_get();
 	emods = sr_kemi_modules_get();
 
-	n = 0;
-	_sr_crt_J_KSRMethods = _sr_J_KSRMethods;
 	if(emods_size == 0 || emods[0].kexp == NULL) {
 		LM_ERR("no kemi exports registered\n");
-		return 0;
+		return -1;
 	}
 
-	for(i = 0; emods[0].kexp[i].func != NULL; i++) {
-		LM_DBG("exporting KSR.%s(...)\n", emods[0].kexp[i].fname.s);
-		_sr_crt_J_KSRMethods[i].key = emods[0].kexp[i].fname.s;
-		_sr_crt_J_KSRMethods[i].value =
-				sr_kemi_jsdt_export_associate(&emods[0].kexp[i]);
-		if(_sr_crt_J_KSRMethods[i].value == NULL) {
-			LM_ERR("failed to associate kemi function with js export\n");
-			free(_sr_J_KSRMethods);
-			_sr_J_KSRMethods = NULL;
-			return 0;
-		}
-		_sr_crt_J_KSRMethods[i].nargs = DUK_VARARGS;
-		n++;
+	global = JS_GetGlobalObject(J);
+	ksr = JS_NewObject(J);
+	if(jsdt_kemi_add_functions(J, ksr, "KSR", emods[0].kexp) < 0) {
+		goto done;
 	}
 
-	duk_push_global_object(J);
-	duk_push_object(J); /* -> [ ... global obj ] */
-	duk_put_function_list(J, -1, _sr_crt_J_KSRMethods);
-	duk_put_prop_string(J, -2, "KSR"); /* -> [ ... global ] */
-	duk_pop(J);
-
-	duk_push_global_object(J);
-	duk_push_object(J); /* -> [ ... global obj ] */
-	duk_put_function_list(J, -1, _sr_kemi_x_J_Map);
-	duk_put_prop_string(J, -2, "KSR_x"); /* -> [ ... global ] */
-	duk_pop(J);
-	duk_eval_string_noresult(J, "KSR.x = KSR_x;");
+	/* KSR.x - also as KSR_x global for compatibility */
+	obj = JS_NewObject(J);
+	JS_SetPropertyFunctionList(J, obj, _sr_kemi_x_J_Map,
+			sizeof(_sr_kemi_x_J_Map) / sizeof(_sr_kemi_x_J_Map[0]));
+	JS_SetPropertyStr(J, ksr, "x", JS_DupValue(J, obj));
+	JS_SetPropertyStr(J, global, "KSR_x", obj);
 
 	/* registered kemi modules */
-	if(emods_size > 1) {
-		for(k = 1; k < emods_size; k++) {
-			n++;
-			_sr_crt_J_KSRMethods = _sr_J_KSRMethods + n;
-			snprintf(mname, 128, "KSR_%s", emods[k].kexp[0].mname.s);
-			for(i = 0; emods[k].kexp[i].func != NULL; i++) {
-				LM_DBG("exporting %s.%s(...)\n", mname,
-						emods[k].kexp[i].fname.s);
-				_sr_crt_J_KSRMethods[i].key = emods[k].kexp[i].fname.s;
-				_sr_crt_J_KSRMethods[i].value =
-						sr_kemi_jsdt_export_associate(&emods[k].kexp[i]);
-				if(_sr_crt_J_KSRMethods[i].value == NULL) {
-					LM_ERR("failed to associate kemi function with func "
-						   "export\n");
-					free(_sr_J_KSRMethods);
-					_sr_J_KSRMethods = NULL;
-					return 0;
-				}
-				_sr_crt_J_KSRMethods[i].nargs = DUK_VARARGS;
-				n++;
-			}
-
-			duk_push_global_object(J);
-			duk_push_object(J); /* -> [ ... global obj ] */
-			duk_put_function_list(J, -1, _sr_crt_J_KSRMethods);
-			duk_put_prop_string(J, -2, mname); /* -> [ ... global ] */
-			duk_pop(J);
-			snprintf(malias, 256, "KSR.%s = KSR_%s;", emods[k].kexp[0].mname.s,
-					emods[k].kexp[0].mname.s);
-			duk_eval_string_noresult(J, malias);
-
-			LM_DBG("initializing kemi sub-module: %s (%s)\n", mname,
-					emods[k].kexp[0].mname.s);
+	for(k = 1; k < emods_size; k++) {
+		snprintf(mname, 128, "KSR_%s", emods[k].kexp[0].mname.s);
+		obj = JS_NewObject(J);
+		if(jsdt_kemi_add_functions(J, obj, mname, emods[k].kexp) < 0) {
+			JS_FreeValue(J, obj);
+			goto done;
 		}
+		JS_SetPropertyStr(
+				J, ksr, emods[k].kexp[0].mname.s, JS_DupValue(J, obj));
+		JS_SetPropertyStr(J, global, mname, obj);
+		LM_DBG("initializing kemi sub-module: %s (%s)\n", mname,
+				emods[k].kexp[0].mname.s);
 	}
+	ret = 0;
 	LM_DBG("module 'KSR' has been initialized\n");
-	return 1;
+
+done:
+	if(ret == 0) {
+		JS_SetPropertyStr(J, global, "KSR", ksr);
+	} else {
+		JS_FreeValue(J, ksr);
+	}
+	JS_FreeValue(J, global);
+	return ret;
 }
 
 /**
  *
  */
-void jsdt_sr_kemi_register_libs(duk_context *J)
+static int jsdt_sr_kemi_register_libs(JSContext *J)
 {
-	int ret;
-
-	duk_push_c_function(J, dukopen_KSR, 0 /*nargs*/);
-	ret = duk_pcall(J, 0);
-	if(ret != DUK_EXEC_SUCCESS) {
+	if(jsdt_open_KSR(J) < 0) {
 		LM_ERR("failed to initialize KSR module\n");
+		return -1;
 	}
+	return 0;
 }
 
 static const char *app_jsdt_rpc_reload_doc[2] = {"Reload javascript file", 0};
@@ -1211,84 +1224,4 @@ int app_jsdt_init_rpc(void)
 		return -1;
 	}
 	return 0;
-}
-
-/**
-*  Duktape - duk_module_node - resolve
-*/
-duk_ret_t cb_resolve_module(duk_context *JJ)
-{
-	const char *requested_id = duk_get_string(JJ, 0);
-	const char *parent_id = duk_get_string(JJ, 1);
-
-	char requested_path[PATH_MAX];
-	char resolved_id[PATH_MAX];
-	char *ptr = NULL;
-
-	if(requested_id == NULL) {
-		return duk_generic_error(JJ, "Invalid parameter");
-	}
-	if(strlen(requested_id) >= PATH_MAX) {
-		return duk_generic_error(JJ, "Parameter too long");
-	}
-	requested_path[0] = '\0';
-	if(requested_id[0] == '/') {
-		// absolute
-		strcpy(requested_path, requested_id);
-	} else if(strncmp(requested_id, "./", 2)
-			  || strncmp(requested_id, "../", 3)) {
-		if(parent_id != NULL && strlen(parent_id) > 0) {
-			if(strlen(parent_id) >= PATH_MAX) {
-				return duk_generic_error(JJ, "Second parameter too long");
-			}
-			// relative to parent
-			strcpy(requested_path, parent_id);
-		} else {
-			if(strlen(_sr_jsdt_load_file.s) >= PATH_MAX) {
-				return duk_generic_error(JJ, "Load file path too long");
-			}
-			// no parent so relative to jsdt_load_file
-			strcpy(requested_path, _sr_jsdt_load_file.s);
-		}
-		ptr = strrchr(requested_path, '/');
-		if(ptr) {
-			ptr++;
-			*ptr = '\0';
-		}
-		if(strlen(requested_path) + strlen(requested_id) >= PATH_MAX) {
-			return duk_generic_error(JJ, "Path too long");
-		}
-		strcat(requested_path, requested_id);
-	} else {
-		LM_INFO("cb_resolve_module - TODO resolve pathless module names");
-		goto error;
-	}
-	// if missing add .js ext
-	if(strcmp(strrchr(requested_path, '\0') - 3, ".js")) {
-		if(strlen(requested_path) + 3 >= PATH_MAX) {
-			return duk_generic_error(JJ, "Path too long");
-		}
-		strcat(requested_path, ".js");
-	}
-	if(realpath(requested_path, resolved_id)) {
-		duk_push_string(JJ, resolved_id);
-		return 1; /*nrets*/
-	} else {
-		goto error;
-	}
-
-error:
-	return duk_generic_error(JJ, "Could not resolve module '%s'", requested_id);
-}
-
-/**
-*  Duktape - duk_module_node - node
-*/
-duk_ret_t cb_load_module(duk_context *JJ)
-{
-	const char *resolved_id = duk_get_string(JJ, 0);
-	if(0 > jsdt_load_file(JJ, resolved_id)) {
-		return duk_generic_error(JJ, "Could not load module '%s'", resolved_id);
-	}
-	return 1; /*nrets*/
 }
