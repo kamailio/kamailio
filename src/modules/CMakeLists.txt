@@ -233,6 +233,7 @@ foreach(module_dir IN LISTS ALL_MODULE_DIRECTORIES)
   endif()
   register_module_docs("${module_name}" "ALL")
 endforeach()
+get_property(ALL_EXISTING_MODULE_DOC_README_TARGETS GLOBAL PROPERTY ALL_MODULE_DOC_README_TARGETS)
 get_property(ALL_EXISTING_MODULE_DOC_HTML_TARGETS GLOBAL PROPERTY ALL_MODULE_DOC_HTML_TARGETS)
 
 add_custom_target(
@@ -266,6 +267,12 @@ add_custom_target(
   modules_list_html
   DEPENDS ${ALL_EXISTING_MODULE_DOC_HTML_TARGETS}
   COMMENT "Generating HTML docs for every module directory"
+)
+
+add_custom_target(
+  modules_list_readme
+  DEPENDS ${ALL_EXISTING_MODULE_DOC_README_TARGETS}
+  COMMENT "Generating README files for every module directory"
 )
 
 add_custom_target(
