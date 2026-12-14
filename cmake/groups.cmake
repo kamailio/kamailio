@@ -803,10 +803,9 @@ function(find_group_name module)
       return()
     endif()
   endforeach()
-  message(STATUS "module ${module} not found in any group")
-  # if not found in any group, it's probably in include_modules list
-  # Use the group name "user_specified_list" associated with include_modules
-  # list, otherwise it will generate Unknown group component
+  if(VERBOSE)
+    message(STATUS "Module ${module} not found in any selected group; using user_specified_list")
+  endif()
   set(group_name
       "user_specified_list"
       PARENT_SCOPE

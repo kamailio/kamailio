@@ -23,11 +23,12 @@ function(add_db_target db_name xsl_file)
     set(db_name_folder ${db_name})
   endif()
 
-  if(NOT (db_name_folder IN_LIST added_modules))
-    return()
+  if(db_name_folder IN_LIST added_modules)
+    set(db_selected TRUE)
+    find_group_name(${db_name_folder})
+  else()
+    set(db_selected FALSE)
   endif()
-
-  find_group_name(${db_name_folder})
   # message(WARNING "group name is ${group_name}")
 
   add_custom_target(
@@ -117,8 +118,13 @@ function(add_db_target db_name xsl_file)
     COMMENT "Cleaning ${db_name} schema files"
   )
 
-  add_dependencies(dbschema dbschema_${db_name})
-  add_dependencies(dbschema_clean dbschema_${db_name}_clean)
+  add_dependencies(dbschema_all dbschema_${db_name})
+  add_dependencies(dbschema_all_clean dbschema_${db_name}_clean)
+
+  if(db_selected)
+    add_dependencies(dbschema dbschema_${db_name})
+    add_dependencies(dbschema_clean dbschema_${db_name}_clean)
+  endif()
 
   # When a schema file is updated, we should run the `dbschema_${db_name}`
   # target to update the generated schema files in the source directory.
@@ -136,13 +142,15 @@ function(add_db_target db_name xsl_file)
     COMMENT "Copying generated schema files for ${db_name} to source directory"
   )
 
-  # Install from source tree (should always be up to date)
-  install(
-    DIRECTORY ${CMAKE_SOURCE_DIR}/utils/kamctl/${install_folder}/
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/${MAIN_NAME}/${install_folder}
-    OPTIONAL
-    COMPONENT ${group_name}
-  )
+  if(db_selected)
+    # Install from source tree (should always be up to date)
+    install(
+      DIRECTORY ${CMAKE_SOURCE_DIR}/utils/kamctl/${install_folder}/
+      DESTINATION ${CMAKE_INSTALL_DATADIR}/${MAIN_NAME}/${install_folder}
+      OPTIONAL
+      COMPONENT ${group_name}
+    )
+  endif()
 endfunction()
 
 if(NOT XSLTPROC_EXECUTABLE)
@@ -150,10 +158,16 @@ if(NOT XSLTPROC_EXECUTABLE)
 else()
   #  Add targets for each database type
   if(NOT TARGET dbschema)
-    add_custom_target(dbschema COMMENT "Generating schemas for all dbs...")
+    add_custom_target(dbschema COMMENT "Generating schemas for selected dbs...")
   endif()
   if(NOT TARGET dbschema_clean)
-    add_custom_target(dbschema_clean COMMENT "Cleaning schemas for all dbs...")
+    add_custom_target(dbschema_clean COMMENT "Cleaning schemas for selected dbs...")
+  endif()
+  if(NOT TARGET dbschema_all)
+    add_custom_target(dbschema_all COMMENT "Generating schemas for all dbs...")
+  endif()
+  if(NOT TARGET dbschema_all_clean)
+    add_custom_target(dbschema_all_clean COMMENT "Cleaning schemas for all dbs...")
   endif()
 
   option(XSLT_VALIDATE "Enable schema validation during XSL transformations" ON)
@@ -208,13 +222,15 @@ if(TARGET dbschema_db_mongodb)
     COMMENT "Creating version-create.mongo from JSON files"
   )
 
-  find_group_name("db_mongodb")
-  install(
-    FILES ${CMAKE_BINARY_DIR}/utils/kamctl/db_mongodb/kamailio/version-create.mongo
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/${MAIN_NAME}/mongodb/${MAIN_NAME}
-    OPTIONAL
-    COMPONENT ${group_name}
-  )
+  if("db_mongodb" IN_LIST added_modules)
+    find_group_name("db_mongodb")
+    install(
+      FILES ${CMAKE_BINARY_DIR}/utils/kamctl/db_mongodb/kamailio/version-create.mongo
+      DESTINATION ${CMAKE_INSTALL_DATADIR}/${MAIN_NAME}/mongodb/${MAIN_NAME}
+      OPTIONAL
+      COMPONENT ${group_name}
+    )
+  endif()
 endif()
 
 #---- DB mysql
@@ -252,7 +268,4 @@ if(XSLTPROC_EXECUTABLE
   add_dependencies(
     dbschema_xhttp_pi_clean dbschema_pi_framework_table_clean dbschema_pi_framework_mod_clean
   )
-
-  add_dependencies(dbschema dbschema_pi_framework_table dbschema_pi_framework_mod)
-  add_dependencies(dbschema_clean dbschema_pi_framework_table_clean dbschema_pi_framework_mod_clean)
 endif()
