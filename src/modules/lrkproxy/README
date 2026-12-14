@@ -4,7 +4,7 @@ Mojtaba Esfandiari.S
 
    Nasim Telecom
 
-   Copyright © 2020 Nasim Telecom Inc.
+   Copyright � 2020 Nasim Telecom Inc.
      __________________________________________________________________
 
    Table of Contents
@@ -189,7 +189,7 @@ Chapter 1. Admin Guide
    insert sockets into a single set with default value set ID '0'. To
    define multiple LRKP_TSL, just add the instances in each modparam.
 
-   Default value is “NONE” (disabled).
+   Default value is "NONE" (disabled).
 
    Example 1.1. Set lrkproxy_sock parameter
                                                 ...
@@ -212,7 +212,7 @@ ock", "udp:192.168.122.109:8080")
    module will not attempt to establish communication to LRKP_TSL for
    lrkproxy_disable_tout seconds.
 
-   Default value is “60”.
+   Default value is "60".
 
    Example 1.2. Set lrkproxy_disable_tout parameter
                                                 ...
@@ -224,7 +224,7 @@ isable_tout", 20)
 
    Timeout value in waiting for reply from LRKP_TSL.
 
-   Default value is “1”.
+   Default value is "1".
 
    Example 1.3. Set lrkproxy_tout parameter
                                                 ...
@@ -237,7 +237,7 @@ out", 2)
    How many times the LRKP_CL should retry to send and receive after
    timeout was generated.
 
-   Default value is “5”.
+   Default value is "5".
 
    Example 1.4. Set lrkproxy_retr parameter
                                                 ...
@@ -250,7 +250,7 @@ etr", 2)
    This parameter set the algorithm of LRKP_TSL selection. lrk_LINER=0,
    lrk_RR=1
 
-   Default value is “0”.
+   Default value is "0".
 
    Example 1.5. Set lrkp_alg parameter
                                                 ...
@@ -276,7 +276,7 @@ etr", 2)
    NOTE: When configuring this parameter, one should consider maximum call
    time VS shared memory for unfinished calls.
 
-   Default value is “3600”.
+   Default value is "3600".
 
    Example 1.6. Set hash_table_tout parameter
                                                 ...
@@ -288,7 +288,7 @@ _tout", "3600")
 
    Size of the hash table. Default value is 128.
 
-   Default value is “128”.
+   Default value is "128".
 
    Example 1.7. Set hash_table_size parameter
                                                 ...
@@ -302,7 +302,7 @@ _size", 256)
    NAT devices safe and sound. In this way, it should be set by clients'
    IP public manually.
 
-   Default value is “NULL”.
+   Default value is "NULL".
 
    Example 1.8. Set custom_sdp_ip_avp parameter
                                                 ...
@@ -315,7 +315,7 @@ _ip_avp", "$avp(RR_CUSTOM_SDP_IP_AVP)")
    This option useful for optimization in allocation port resource in
    lrkproxy service.
 
-   Default value is “0”.
+   Default value is "0".
 
    Example 1.9. Set gt parameter
                                                 ...
@@ -329,7 +329,7 @@ _ip_avp", "$avp(RR_CUSTOM_SDP_IP_AVP)")
    1:enable. If you use AWS for LRKProxy, you might should set behind_nat
    option.
 
-   Default value is “0”.
+   Default value is "0".
 
    Example 1.10. Set behind_nat parameter
                                                 ...

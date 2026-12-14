@@ -11,9 +11,9 @@ Elena-Ramona Modroiu
 
    <ramona@rosdev.ro>
 
-   Copyright © 2003 FhG FOKUS
+   Copyright � 2003 FhG FOKUS
 
-   Copyright © 2008-2010 Elena-Ramona Modroiu
+   Copyright � 2008-2010 Elena-Ramona Modroiu
      __________________________________________________________________
 
    Table of Contents
@@ -324,7 +324,7 @@ modparam("xlog", "auto_newline", 1)
             See above options for valid log levels.
        If it is not a pseudo-variable, then what really matters is the
        third letter of the value. If the log level is higher than the
-       “debug” global parameter, the message is not printed to syslog.
+       "debug" global parameter, the message is not printed to syslog.
        If this parameter is missing, the implicit log level is 'L_ERR'.
      * format - The formatted string to be printed.
 

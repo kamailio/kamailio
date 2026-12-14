@@ -1,11 +1,11 @@
 Peerstate Module
 
-Serdar Güçlüer
+Serdar G��l�er
 
    Netgsm ICT Inc.
    <serdar.gucluer@hotmail.com>
 
-   Copyright © 2025 Netgsm ICT Inc., http://www.netgsm.com.tr
+   Copyright � 2025 Netgsm ICT Inc., http://www.netgsm.com.tr
      __________________________________________________________________
 
    Table of Contents
@@ -211,7 +211,7 @@ Chapter 1. Admin Guide
    information. A larger table is much faster but consumes more memory.
    The hash size must be a power of two.
 
-   Default value is “4096”.
+   Default value is "4096".
 
    Example 1.1. Set cache_hash_size parameter
 ...
@@ -225,7 +225,7 @@ modparam("peerstate", "cache_hash_size", 8192)
    conserve memory by removing stale peer information. Minimum allowed
    value is 60 seconds (when enabled).
 
-   Default value is “3600” (1 hour).
+   Default value is "3600" (1 hour).
 
    Example 1.2. Set cache_expire parameter
 ...
@@ -239,7 +239,7 @@ modparam("peerstate", "cache_expire", 7200)
    cleanup. During cleanup, expired entries are removed from the cache.
    Minimum allowed value is 10 seconds (when enabled).
 
-   Default value is “300” (5 minutes).
+   Default value is "300" (5 minutes).
 
    Example 1.3. Set cache_cleanup_interval parameter
 ...
@@ -256,7 +256,7 @@ modparam("peerstate", "cache_cleanup_interval", 600)
    If set to 0, the module extracts peer information from From/To headers.
    If set to 1, AVPs must be set by the routing script.
 
-   Default value is “0” (disabled).
+   Default value is "0" (disabled).
 
    Example 1.4. Set use_avps parameter
 ...
@@ -269,7 +269,7 @@ modparam("peerstate", "use_avps", 1)
    Only used when use_avps is set to 1. The AVP should contain the peer
    identifier in the format "peer@domain".
 
-   Default value is “NULL”.
+   Default value is "NULL".
 
    Example 1.5. Set caller_avp parameter
 ...
@@ -282,7 +282,7 @@ modparam("peerstate", "caller_avp", "$avp(caller_peer)")
    Only used when use_avps is set to 1. The AVP should contain the peer
    identifier in the format "peer@domain".
 
-   Default value is “NULL”.
+   Default value is "NULL".
 
    Example 1.6. Set callee_avp parameter
 ...
@@ -294,7 +294,7 @@ modparam("peerstate", "callee_avp", "$avp(callee_peer)")
    The specification of an AVP that contains the registered peer
    identifier for usrloc events. Only used when use_avps is set to 1.
 
-   Default value is “NULL”.
+   Default value is "NULL".
 
    Example 1.7. Set reg_avp parameter
 ...
@@ -307,7 +307,7 @@ modparam("peerstate", "reg_avp", "$avp(reg_peer)")
    only EARLY, CONFIRMED, and TERMINATED states trigger notifications.
    When enabled, TRYING state will also trigger notifications.
 
-   Default value is “0” (disabled).
+   Default value is "0" (disabled).
 
    Example 1.8. Set enable_notify_on_trying parameter
 ...
@@ -320,7 +320,7 @@ modparam("peerstate", "enable_notify_on_trying", 1)
    calls. When this flag is set on a message, state changes for the caller
    will not trigger notifications. Set to -1 to disable this feature.
 
-   Default value is “-1” (feature disabled).
+   Default value is "-1" (feature disabled).
 
    Example 1.9. Set disable_caller_notify_flag parameter
 ...
@@ -338,7 +338,7 @@ if ($rU == "1234567890") {
    calls. When this flag is set on a message, state changes for the callee
    will not trigger notifications. Set to -1 to disable this feature.
 
-   Default value is “-1” (feature disabled).
+   Default value is "-1" (feature disabled).
 
    Example 1.10. Set disable_callee_notify_flag parameter
 ...
@@ -351,7 +351,7 @@ modparam("peerstate", "disable_callee_notify_flag", 11)
    module will not register callbacks with the usrloc module and will not
    process registration events.
 
-   Default value is “0” (process registration events).
+   Default value is "0" (process registration events).
 
    Example 1.11. Set disable_reg_notify parameter
 ...
@@ -364,7 +364,7 @@ modparam("peerstate", "disable_reg_notify", 1)
    will not register callbacks with the dialog module and will not process
    dialog events.
 
-   Default value is “0” (process dialog events).
+   Default value is "0" (process dialog events).
 
    Example 1.12. Set disable_dlg_notify parameter
 ...

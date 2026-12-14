@@ -23,7 +23,7 @@ Ovidiu Sas
 
    <osas@voipembedded.com>
 
-   Copyright © 2003 FhG FOKUS
+   Copyright � 2003 FhG FOKUS
      __________________________________________________________________
 
    Table of Contents
@@ -286,7 +286,7 @@ Chapter 1. Admin Guide
    Search functions are applied to the original request, i.e., they ignore
    all changes resulting from message processing in Kamailio script.
 
-   Search ignores folded lines. For example, search(“(From|f):.*@foo.bar”)
+   Search ignores folded lines. For example, search("(From|f):.*@foo.bar")
    doesn't match the following From header field:
 From: medabeda
  <sip:medameda@foo.bar>;tag=1234
@@ -942,7 +942,7 @@ append_urihf("CC-Diversion: ", "\r\n");
 Note
 
    The function is also able to distinguish the compact names. For example
-   “From” will match with “f”.
+   "From" will match with "f".
 
    Meaning of the parameters is as follows:
      * hf_name - Header field name (long or compact form). It can be only
@@ -999,8 +999,8 @@ if (is_present_hf_re_pv_("^$var(prefix)"))
 
    Adds a time header to the reply of the request. You must use it before
    functions that are likely to send a reply, e.g., save() from
-   'registrar' module. Header format is: “Date: %a, %d %b %Y %H:%M:%S
-   GMT”, with the legend:
+   'registrar' module. Header format is: "Date: %a, %d %b %Y %H:%M:%S
+   GMT", with the legend:
      * %a abbreviated week of day name (locale)
      * %d day of month as decimal number
      * %b abbreviated month name (locale)
@@ -1021,8 +1021,8 @@ append_time();
 
 4.36.  append_time_to_request()
 
-   Adds a time header to the request. Header format is: “Date: %a, %d %b
-   %Y %H:%M:%S GMT”, with the legend:
+   Adds a time header to the request. Header format is: "Date: %a, %d %b
+   %Y %H:%M:%S GMT", with the legend:
      * %a abbreviated week of day name (locale)
      * %d day of month as decimal number
      * %b abbreviated month name (locale)
@@ -1081,7 +1081,7 @@ if(is_method("OPTION|UPDATE"))
 
 4.38.  remove_hf(hname)
 
-   Remove from message all headers with name “hname”. Header matching is
+   Remove from message all headers with name "hname". Header matching is
    case-insensitive. Matches and removes also the compact header forms.
 
    Returns true if at least one header is found and removed.
@@ -1118,7 +1118,7 @@ remove_hf_pv("$var(hname)");
 4.40.  remove_hf_re(re)
 
    Remove from message all headers with name matching regular expression
-   “re”
+   "re"
 
    Returns true if at least one header is found and removed.
 
@@ -1151,7 +1151,7 @@ if(remove_hf_re_pv("^$var(prefix)"))
 4.42.  remove_hf_exp(expmatch, expskip)
 
    Remove from message all headers with name matching regular expression
-   “expmatch”, but not matching regular expression “expskip”.
+   "expmatch", but not matching regular expression "expskip".
 
    Returns true if at least one header is found and removed.
 
@@ -1211,7 +1211,7 @@ remove_hf_idx("X-My-Header", "-1");
 4.45.  remove_hf_match(hname, op, expr)
 
    Remove from message all headers with name 'hname' matching the body
-   with expression “expr”, based on operator “op”.
+   with expression "expr", based on operator "op".
 
    Returns true if at least one header is found and removed.
 
@@ -1234,13 +1234,13 @@ if(remove_hf_match("X-Info", "in", "^data")) {
 4.46.  has_body(), has_body(mime)
 
    The function returns true if the SIP message has a body attached. The
-   check includes also the “Content-Length” header presence and value.
+   check includes also the "Content-Length" header presence and value.
 
    If a parameter is given, the mime described will be also checked
-   against the “Content-Type” header.
+   against the "Content-Type" header.
 
    Meaning of the parameters is as follows:
-     * mime - mime to be checked against the “Content-Type” header. If not
+     * mime - mime to be checked against the "Content-Type" header. If not
        present or 0, this check will be disabled.
 
    This function can be used from REQUEST_ROUTE, ONREPLY_ROUTE,
@@ -1736,5 +1736,5 @@ Chapter 2. Developer Guide
    For programmatic use only--import the Textops API.
 
    Meaning of the parameters is as follows:
-     * import_structure - Pointer to the import structure - see “struct
-       textops_binds” in modules/textops/api.h
+     * import_structure - Pointer to the import structure - see "struct
+       textops_binds" in modules/textops/api.h

@@ -5,7 +5,7 @@ Xenofon Karamanos
    GILAWA Ltd
    <xk@gilawa.com>
 
-   Copyright © 2024 GILAWA Ltd
+   Copyright � 2024 GILAWA Ltd
      __________________________________________________________________
 
    Table of Contents
@@ -106,7 +106,7 @@ Chapter 1. Admin Guide
 
    Absolute path to the folder where log files should be saved.
 
-   Default value is “/var/log/kamailio/file_out”.
+   Default value is "/var/log/kamailio/file_out".
 
    Example 1.1. Set base_folder parameter
 ...
@@ -126,15 +126,15 @@ ded.
      * name (Required) - the name of the file
        No default value. This parameter is required.
      * extension (Optional) - the extension of the file
-       Default value is “.out”.
+       Default value is ".out".
      * interval (Optional) - the interval in seconds of the file rotation
-       Default value is “600” (10min).
+       Default value is "600" (10min).
      * prefix (Optional) - the prefix for log messages
-       Default value is “""” (empty string).
+       Default value is """" (empty string).
      * interval_range (Optional) - range percentage for rotation interval
-       Default value is “0” (no change). Allowed range is “0..100”.
+       Default value is "0" (no change). Allowed range is "0..100".
      * workers (Optional) - number of writer workers for this file
-       Default value is “1”. Allowed range is “1..16”.
+       Default value is "1". Allowed range is "1..16".
 
    Flow summary: each call to file_out() resolves the configured file,
    selects one worker queue randomly for that file, enqueues the message,
@@ -154,7 +154,7 @@ modparam("file_out", "file", "name=accounting;extension=.txt;workers=1")
    The time in microseconds which worker will sleep for until next
    iteration.
 
-   Default value is “10000” (10 ms).
+   Default value is "10000" (10 ms).
 
    Example 1.3. Set worker_usleep parameter
 ...

@@ -22,9 +22,9 @@ Camille Oudot
 
    <camille.oudot@orange.com>
 
-   Copyright © 2010 asipto.com
+   Copyright � 2010 asipto.com
 
-   Copyright © 2006 voice-system.ro
+   Copyright � 2006 voice-system.ro
      __________________________________________________________________
 
    Table of Contents
@@ -193,7 +193,7 @@ Chapter 1. Admin Guide
        configuration file. In this case the original message is processed
        along with its corresponding transaction/dialog if certain flags
        are used.
-     * by setting “trace_mode” to mirror or store to db all traffic.
+     * by setting "trace_mode" to mirror or store to db all traffic.
 
    The tracing can be turned on/off using Kamailio RPC commands.
 
@@ -266,7 +266,7 @@ modparam("siptrace", "db_url", "dbdriver://username:password@dbhost/dbname")
 
    Name of the table where to store the SIP messages.
 
-   Default value is “sip_trace”.
+   Default value is "sip_trace".
 
    Example 1.2. Set table parameter
 ...
@@ -298,7 +298,7 @@ modparam("siptrace", "trace_on", 1)
 3.5. traced_user_avp (str)
 
    The name of the AVP storing the SIP URI of the traced user. If the AVP
-   is set, messages are stored in a database table and the “traced_user”
+   is set, messages are stored in a database table and the "traced_user"
    column is filled with AVP's value. You can store the message many times
    for many users by having multiple values for this AVP.
 
@@ -312,10 +312,10 @@ modparam("siptrace", "traced_user_avp", "$avp(user)")
 3.6. trace_table_avp (str)
 
    The name of the AVP storing the name of the table where to store the
-   SIP messages. If it is not set, the value of “table” parameter is used.
+   SIP messages. If it is not set, the value of "table" parameter is used.
    In this way one can select dynamically where to store the traced
    messages. The table must exist, and must have the same structure as the
-   “sip_trace” table.
+   "sip_trace" table.
 
    Default value is "NULL" (feature disabled).
 
@@ -341,7 +341,7 @@ modparam("siptrace", "duplicate_uri", "sip:10.1.1.1:5888")
 
    Parameter to enable/disable inserts to the database from this Kamailio.
 
-   In case we only want to send the SIP messages to the “duplicate_uri”
+   In case we only want to send the SIP messages to the "duplicate_uri"
    and not store the information to the local database we can set this to
    "0".
 
@@ -354,7 +354,7 @@ modparam("siptrace", "trace_to_database", 0)
 
 3.9. trace_local_ip (str)
 
-   The address to be used in “fromip” field for locally generated
+   The address to be used in "fromip" field for locally generated
    messages. If not set, the module sets it to the address of the socket
    that will be used to send the message.
 
@@ -397,9 +397,9 @@ modparam("siptrace", "trace_sl_acks", 0)
 
    Parameter to enable/disable writing of x-headers.
 
-   Stores “fromip”, “toip”, “method” and “direction” in “X-Siptrace-*”
+   Stores "fromip", "toip", "method" and "direction" in "X-Siptrace-*"
    headers. This allows to transmit them to a second Kamailio server using
-   the “duplicate_uri” feature. Because the headers are added after the
+   the "duplicate_uri" feature. Because the headers are added after the
    data is written to the database, the headers only show up in the
    packets sent by duplicate_uri.
 
@@ -420,7 +420,7 @@ modparam("siptrace", "xheaders_write", 0)
 
    Parameter to enable/disable reading of x-headers.
 
-   Reads and removes the “X-Siptrace-*” headers. Packets not containing
+   Reads and removes the "X-Siptrace-*" headers. Packets not containing
    the headers are neither stored to the database nor relayed
    (duplicate_uri). See xheaders_write for further information.
 
@@ -444,8 +444,8 @@ modparam("siptrace", "hep_mode_on", 1)
 
 3.15. hep_version (integer)
 
-   The parameter indicate the version of the HEP protocol. Can be “1”, “2”
-   or “3”. In HEPv2 and HEPv3 the timestamp and capture agent ID will be
+   The parameter indicate the version of the HEP protocol. Can be "1", "2"
+   or "3". In HEPv2 and HEPv3 the timestamp and capture agent ID will be
    included in the HEP header.
 
    Default value is "1".
@@ -469,13 +469,13 @@ modparam("siptrace", "hep_capture_id", 234)
 
 3.17. trace_db_mode (integer)
 
-   If set to 1, the module uses “INSERT DELAYED” to store to database
-   (when it is available, otherwise falls back to “INSERT”).
+   If set to 1, the module uses "INSERT DELAYED" to store to database
+   (when it is available, otherwise falls back to "INSERT").
 
-   If set to 2, the module uses “ASYNC-INSERT” to store to database (when
-   it is available, otherwise falls back to “INSERT”).
+   If set to 2, the module uses "ASYNC-INSERT" to store to database (when
+   it is available, otherwise falls back to "INSERT").
 
-   Default value is 0 (use “INSERT”).
+   Default value is 0 (use "INSERT").
 
    Example 1.17. Set trace_db_mode parameter
 ...
@@ -743,7 +743,7 @@ hlog("$hdr(P-MyID)", "Another one with a custom correlation ID");
      * on or off: turns on/off SIP message tracing. Possible values are:
           + on
           + off
-     * “check” does not change siptrace status, just reports the current
+     * "check" does not change siptrace status, just reports the current
        status.
 
    RPC Command Format:

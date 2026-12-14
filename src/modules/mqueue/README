@@ -24,9 +24,9 @@ Julien Chavanton
 
    <jchavanton@gmail.com>
 
-   Copyright © 2010 Elena-Ramona Modroiu (asipto.com)
+   Copyright � 2010 Elena-Ramona Modroiu (asipto.com)
 
-   Copyright © 2018-2020 Julien chavanton, Flowroute
+   Copyright � 2018-2020 Julien chavanton, Flowroute
      __________________________________________________________________
 
    Table of Contents
@@ -167,7 +167,7 @@ val character varying(4096) DEFAULT "" NOT NULL
 
    Definition of a memory queue
 
-   Default value is “none”.
+   Default value is "none".
 
    Value must be a list of parameters: attr=value;...
      * Mandatory attributes:
@@ -205,7 +205,7 @@ modparam("mqueue", "mqueue", "name=qaz;addmode=1")
 
    Definition of a memory queue, just by name.
 
-   Default value is “none”.
+   Default value is "none".
 
    Value must be a string.
 
@@ -224,7 +224,7 @@ modparam("mqueue", "mqueue_name", "my_own_queue")
    Definition of the size of all memory queues defined via "mqueue_name"
    parameter.
 
-   Default value is “0”.
+   Default value is "0".
 
    Value must be an int.
 
@@ -244,7 +244,7 @@ modparam("mqueue", "mqueue_size", 1024)
      * 1 Unique key, keep oldest (key,value)
      * 2 Unique key, keep newest(key,value)
 
-   Default value is “0”.
+   Default value is "0".
 
    Value must be an int.
 

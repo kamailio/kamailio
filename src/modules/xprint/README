@@ -4,7 +4,7 @@ Elena-Ramona Modroiu
 
    Asipto
 
-   Copyright © 2003 FhG FOKUS
+   Copyright � 2003 FhG FOKUS
      __________________________________________________________________
 
    Table of Contents
@@ -75,7 +75,7 @@ Chapter 1. Admin Guide
    This module provides the possibility to print user formatted log or
    debug messages from SER scripts, similar to printf function but now a
    specifier is replaced with a part of the SIP request. Section 2,
-   “Implemented Specifiers” shows what can be printed out.
+   "Implemented Specifiers" shows what can be printed out.
 
 2. Implemented Specifiers
 

@@ -10,7 +10,7 @@ Ramona-Elena Modroiu
 
    <ramona@rosdev.ro>
 
-   Copyright © 2004, 2005 Voice Sistem SRL
+   Copyright � 2004, 2005 Voice Sistem SRL
      __________________________________________________________________
 
    Table of Contents
@@ -245,7 +245,7 @@ modparam("avpops","use_domain",1)
 
    Name of column containing the uuid (unique user id).
 
-   Default value is “uuid”.
+   Default value is "uuid".
 
    Example 1.5. Set uuid_column parameter
 ...
@@ -256,7 +256,7 @@ modparam("avpops","uuid_column","uuid")
 
    Name of column containing the username.
 
-   Default value is “username”.
+   Default value is "username".
 
    Example 1.6. Set username_column parameter
 ...
@@ -267,7 +267,7 @@ modparam("avpops","username_column","username")
 
    Name of column containing the domain name.
 
-   Default value is “domain”.
+   Default value is "domain".
 
    Example 1.7. Set domain_column parameter
 ...
@@ -278,7 +278,7 @@ modparam("avpops","domain_column","domain")
 
    Name of column containing the attribute name (AVP name).
 
-   Default value is “attribute”.
+   Default value is "attribute".
 
    Example 1.8. Set attribute_column parameter
 ...
@@ -289,7 +289,7 @@ modparam("avpops","attribute_column","attribute")
 
    Name of column containing the AVP value.
 
-   Default value is “value”.
+   Default value is "value".
 
    Example 1.9. Set value_column parameter
 ...
@@ -300,7 +300,7 @@ modparam("avpops","value_column","value")
 
    Name of integer column containing the AVP type.
 
-   Default value is “type”.
+   Default value is "type".
 
    Possible column values are
      * 0 - AVP with string name and string value
@@ -328,7 +328,7 @@ modparam("avpops","type_column","type")
           + 'value_type='('integer'|'string')
           + 'table='string
 
-   Default value is “NULL”.
+   Default value is "NULL".
 
    Example 1.11. Set db_scheme parameter
 ...
@@ -440,8 +440,8 @@ avp_db_delete("$uuid","$avp(s:404fwd)/fwd_table");
        used in the query makes you vulnerable to SQL injection, e.g. make
        it possible for an outside attacker to alter your database content.
      * dest - a list with AVP names where to store the result. The format
-       is “$avp(name1);$avp(name2);...”. If this parameter is ommited, the
-       result is stored in “$avp(i:1);$avp(i:2);...”. If the result gives
+       is "$avp(name1);$avp(name2);...". If this parameter is ommited, the
+       result is stored in "$avp(i:1);$avp(i:2);...". If the result gives
        many rows, then multiple AVPs with corresponding name will be
        added. The value type of the AVP (string or integer) will be
        derived from the type of the columns. Please note that only this

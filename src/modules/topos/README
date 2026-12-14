@@ -14,9 +14,9 @@ Frederic Gaisnon
 
    <frederic.gaisnon@gmail.com>
 
-   Copyright © 2016 FhG FOKUS
+   Copyright � 2016 FhG FOKUS
 
-   Copyright © 2021 MomentTech
+   Copyright � 2021 MomentTech
      __________________________________________________________________
 
    Table of Contents
@@ -247,7 +247,7 @@ Chapter 1. Admin Guide
      * redis - Redis Backend
      * htable - htable module Backend
 
-   Default value is “db”.
+   Default value is "db".
 
    Example 1.1. Set storage parameter
 ...
@@ -258,7 +258,7 @@ modparam("topos", "storage", "redis")
 
    Database URL.
 
-   Default value is “mysql://kamailio:kamailiorw@localhost/kamailio”.
+   Default value is "mysql://kamailio:kamailiorw@localhost/kamailio".
 
    Example 1.2. Set db_url parameter
 ...
@@ -402,7 +402,7 @@ modparam("topos", "contact_host", "proxy.domain.com")
 
    Controls where the topology lookup key is stored in the generated
    Contact URI: 0 uses the user part, 1 uses the URI parameter named by
-   cparam_name (default “tps”). For example,
+   cparam_name (default "tps"). For example,
    <sip:atpsh-KEY@proxy.example.org> with value 0, or
    <sip:alice@proxy.example.org;tps=atpsh-KEY> with value 1. Other values
    are rejected during module initialization.
@@ -445,7 +445,7 @@ modparam("topos", "key_location", 1)
 
    This parameter is only used when key_location is set to 1.
 
-   Default value is “tps”.
+   Default value is "tps".
 
    Example 1.12. Set cparam_name parameter
 ...
@@ -456,7 +456,7 @@ modparam("topos", "cparam_name", "xyz")
 
    Set the prefix of the uuid that topos generates for the masked values.
    Only the first 4 characters are used. A shorter value gets the missing
-   ones from “srid”, e.g. “ab” becomes “abid”. Default value is “tpsh”.
+   ones from "srid", e.g. "ab" becomes "abid". Default value is "tpsh".
 
    Example 1.13. Set uuid_prefix parameter
 ...
@@ -471,7 +471,7 @@ modparam("topos", "uuid_prefix", "abcd")
    Note: this parameter must be set if any other parameter prefixed with
    `xavu_field_` is used.
 
-   Default value is “NULL” (disabled).
+   Default value is "NULL" (disabled).
 
    Example 1.14. Set xavu_cfg parameter
 ...
@@ -688,7 +688,7 @@ modparam("topos", "dlg_mode", 1)
 
    The value has to be maximum 12 characters.
 
-   Default value is “NULL” (disabled).
+   Default value is "NULL" (disabled).
 
    Example 1.23. Set context parameter
 ...
@@ -699,7 +699,7 @@ modparam("topos", "context", "srvone")
 
    List of SIP methods to skip adding Contact header for.
 
-   Default value is “BYE,CANCEL,PRACK”.
+   Default value is "BYE,CANCEL,PRACK".
 
    Example 1.24. Set methods_nocontact parameter
 ...
@@ -716,7 +716,7 @@ modparam("topos", "methods_nocontact", "CANCEL,PRACK")
    disable multiple comma separated values for Record-Route header (4) -
    disable multiple comma separated values for Route header
 
-   Default value is “0”.
+   Default value is "0".
 
    Example 1.25. Set header_mode parameter
 ...
@@ -728,7 +728,7 @@ modparam("topos", "header_mode", 1)
    List of SIP methods to skip doing topos if it is an initial request (no
    To-tag).
 
-   Default value is “” (no method).
+   Default value is "" (no method).
 
    Example 1.26. Set methods_noinitial parameter
 ...
@@ -739,7 +739,7 @@ modparam("topos", "methods_noinitial", "OPTIONS,NOTIFY")
 
    If set to 0, the module will skip checking the version of the tables.
 
-   Default value is “1 (check for table version)”.
+   Default value is "1 (check for table version)".
 
    Example 1.27. version_table parameter usage
 ...
@@ -753,7 +753,7 @@ modparam("topos", "version_table", 0)
    in-dialog requests. This allows extending the dialog lifetime for
    specific methods beyond the initial INVITE.
 
-   Default value is “SUBSCRIBE”.
+   Default value is "SUBSCRIBE".
 
    Example 1.28. Set methods_update_time parameter
 ...

@@ -14,7 +14,7 @@ Muhammad Shahzad Shafi
 
    <shahzad@voip-demos.com>
 
-   Copyright © 2012 asipto.com
+   Copyright � 2012 asipto.com
      __________________________________________________________________
 
    Table of Contents
@@ -264,12 +264,12 @@ Chapter 1. Admin Guide
 
 3.1. alias_subdomains (string)
 
-   Register a domain and all its sub-domains to match the “myself”
+   Register a domain and all its sub-domains to match the "myself"
    condition. It can be set many times. Its full format is:
    'proto:domain:port', allowing to set restrictions on protocol and port
    as well. Protocol and port are optional.
 
-   Default value is “NULL”.
+   Default value is "NULL".
 
    Example 1.1. Set alias_subdomains parameter
 ...
@@ -295,7 +295,7 @@ modparam("corex", "alias_subdomains", "udp:sip-router.org:5060")
        2 - the record is permanent (never times out, never deleted, never
        overwritten)
 
-   Default value is “NULL”.
+   Default value is "NULL".
 
    Example 1.2. Set dns_cache parameter
 ...
@@ -316,7 +316,7 @@ modparam("corex", "dns_cache", "type=AAAA;name=kamailio.org;addr=2a00:d60:0:400:
    with '#'. Comments are not accepted after dns_cache records, only on
    separate lines.
 
-   Default value is “NULL”.
+   Default value is "NULL".
 
    Example 1.3. Set dns_file parameter
 ...
@@ -336,7 +336,7 @@ modparam("corex", "dns_file", "/etc/kamailio/kamailio-cache.dns")
    Name of KEMI callback function to be executed instead of
    event_route[corex:reply-out].
 
-   Default value is “NULL”.
+   Default value is "NULL".
 
    Example 1.4. Set evcb_reply_out parameter
 ...
@@ -682,8 +682,8 @@ set_send_socket_name("sock1");
    string clears the map.
 
    Meaning of the parameters is as follows:
-     * smap - semicolon-separated assignments using the keys “udp”, “tcp”,
-       “tls”, and “sctp”. Values are configured local socket names. The
+     * smap - semicolon-separated assignments using the keys "udp", "tcp",
+       "tls", and "sctp". Values are configured local socket names. The
        value can be a static string or contain a pseudo-variable.
 
    This function can be used from ANY_ROUTE.

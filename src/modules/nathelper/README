@@ -18,13 +18,13 @@ Juha Heinanen
 
 Ovidiu Sas
 
-   Copyright © 2003-2008 Sippy Software, Inc.
+   Copyright � 2003-2008 Sippy Software, Inc.
 
-   Copyright © 2005 Voice Sistem SRL
+   Copyright � 2005 Voice Sistem SRL
 
-   Copyright © 2009 TuTPro Inc.
+   Copyright � 2009 TuTPro Inc.
 
-   Copyright © 2010 VoIPEmbedded Inc.
+   Copyright � 2010 VoIPEmbedded Inc.
      __________________________________________________________________
 
    Table of Contents
@@ -186,14 +186,14 @@ Chapter 1. Admin Guide
    connections. In particular, it helps symmetric UAs that don't advertise
    they are symmetric and are not able to determine their public address.
 
-   The function fix_nated_contact() rewrites the “Contact” header field
+   The function fix_nated_contact() rewrites the "Contact" header field
    with request's source address:port pair. The function fix_nated_sdp()
    adds the active direction indication to SDP (flag 0x01) and updates the
    source IP address too (flag 0x02). The function fix_nated_register()
    exports the request's source address:port into an AVP to be used during
-   save() and should be used for “REGISTER” requests.
+   save() and should be used for "REGISTER" requests.
 
-   Note: fix_nated_contact() changes the “Contact” header, thus it breaks
+   Note: fix_nated_contact() changes the "Contact" header, thus it breaks
    the RFC. Although this is not always an issue, it may cause problems
    with strict SIP clients. An alternative is to use add_contact_alias()
    (or set_contact_alias()) that together with the handle_ruri_alias() is
@@ -261,7 +261,7 @@ Chapter 1. Admin Guide
    Socket to be used when sending NAT pings for UDP communication. If no
    one specified, the OS will choose a socket.
 
-   Default value is “NULL”.
+   Default value is "NULL".
 
    Example 1.1. Set force_socket parameter
 ...
@@ -289,8 +289,8 @@ modparam("nathelper", "natping_interval", 10)
 4.3. ping_nated_only (integer)
 
    If this parameter is set to 1 then only contacts that have the behind
-   NAT “nat_bflag” flag set in user location records get the NAT ping (the
-   “nat_bflag” is specified via modparam of usrloc module). By default the
+   NAT "nat_bflag" flag set in user location records get the NAT ping (the
+   "nat_bflag" is specified via modparam of usrloc module). By default the
    ping is done with 4-bytes UDP packet. If sipping_bflag is also set,
    then the ping is done with a stateless SIP request (by default: OPTIONS
    request).
@@ -341,7 +341,7 @@ modparam("nathelper", "natping_socket", "192.168.1.1:5006")
 Note
 
    You must set this parameter if you use fix_nated_register. In such case
-   you must set the parameter with same name in the “registrar” module to
+   you must set the parameter with same name in the "registrar" module to
    same value.
 
    Default value is "NULL" (disabled).
@@ -371,7 +371,7 @@ modparam("nathelper", "sipping_bflag", 7)
    feature, you have to set this parameter. The SIP request pinging will
    be used only for requests marked so.
 
-   Default value is “NULL”.
+   Default value is "NULL".
 
    Example 1.8. Set sipping_from parameter
 ...
@@ -383,7 +383,7 @@ modparam("nathelper", "sipping_from", "sip:pinger@siphub.net")
    The parameter sets the SIP method to be used in generating the SIP
    requests for NAT ping purposes.
 
-   Default value is “OPTIONS”.
+   Default value is "OPTIONS".
 
    Example 1.9. Set sipping_method parameter
 ...
@@ -415,7 +415,7 @@ Note
 
    The string must be a complete SDP line, including the EOH (\r\n).
 
-   Default value is “a=nortpproxy:yes\r\n”.
+   Default value is "a=nortpproxy:yes\r\n".
 
    Example 1.11. Set nortpproxy_str parameter
 ...
@@ -434,7 +434,7 @@ modparam("nathelper", "nortpproxy_str", "a=sdpmangled:yes\r\n")
    Keepalives are sent stateless, not using TM module. The value of this
    parameter has to be few times higher than natping_interval.
 
-   Default value is “0” (feature disabled).
+   Default value is "0" (feature disabled).
 
    Example 1.12. Set keepalive_timeout parameter
 ...
@@ -446,7 +446,7 @@ modparam("nathelper", "keepalive_timeout", 120)
    Enable sending UDP pings (keepalives) using raw socket from Path
    address.
 
-   Default value is “0” (feature disabled).
+   Default value is "0" (feature disabled).
 
    Example 1.13. Set udpping_from_path parameter
 ...
@@ -458,7 +458,7 @@ modparam("nathelper", "udpping_from_path", 1)
    Enable ignore of Path header address when sending UDP pings
    (keepalives).
 
-   Default value is “0” (feature disabled). UDP pings are sent to Path
+   Default value is "0" (feature disabled). UDP pings are sent to Path
    header if header is present.
 
    Example 1.14. Set ignore_path parameter
@@ -471,7 +471,7 @@ modparam("nathelper", "ignore_path", 1)
    The parameter controls if oldmediaip field should be appended to the
    SDP.
 
-   Default value is “1” (feature enabled).
+   Default value is "1" (feature enabled).
 
    Example 1.15. Set append_sdp_oldmediaip parameter
 ...
@@ -480,10 +480,10 @@ modparam("nathelper", "append_sdp_oldmediaip", 1)
 
 4.16. filter_server_id (int)
 
-   Filter contacts by “server_id” core parameter. Use this parameter to
-   limit pinging. When set to “1”, only proxy instances which send packets
+   Filter contacts by "server_id" core parameter. Use this parameter to
+   limit pinging. When set to "1", only proxy instances which send packets
    are those where core server_id matches server_id saved in usrloc.
-   Default value is “0” (disabled).
+   Default value is "0" (disabled).
 
    Example 1.16. Set filter_server_id parameter
 ...
@@ -506,7 +506,7 @@ modparam("nathelper", "filter_server_id", 1)
    Reserved net addresses are:
      * 192.0.0.0/24 - RFC7335 - IETF Protocol Assignments
 
-   Default value is “1”.
+   Default value is "1".
 
    Example 1.17. Set nat_addr_mode parameter
 ...
@@ -519,7 +519,7 @@ modparam("nathelper", "nat_addr_mode", 0)
    set_contact_alias() or add_contact_alias() and processed by
    handle_ruri_alias() in R-URI.
 
-   Default value is “alias”.
+   Default value is "alias".
 
    Example 1.18. Set alias_name parameter
 ...
@@ -541,7 +541,7 @@ modparam("nathelper", "alias_name", "saddr")
 
 5.1.  fix_nated_contact()
 
-   Rewrites the “Contact” header to contain the request's source
+   Rewrites the "Contact" header to contain the request's source
    address:port.
 
    This function can be used from REQUEST_ROUTE, ONREPLY_ROUTE,
@@ -555,18 +555,18 @@ if (search("User-Agent: Cisco ATA.*") {fix_nated_contact();};
 5.2.  fix_nated_sdp(flags [, ip_address])
 
    Alters the SDP information in order to facilitate NAT traversal. What
-   changes to be performed may be controlled via the “flags” parameter.
+   changes to be performed may be controlled via the "flags" parameter.
    Return value is -1 if error occurred, 1 if ip's were replaced, 2 if no
    ip's were replaced.
 
    Meaning of the parameters is as follows:
      * flags - the value may be a bitwise OR of the following flags:
-          + 0x01 - adds “a=direction:active” SDP line;
+          + 0x01 - adds "a=direction:active" SDP line;
           + 0x02 - rewrite media IP address (c=) with source address of
             the message or the provided IP address. (a=rtcp) param will be
             rewritten if exists. (the provided IP address take precedence
             over the source address).
-          + 0x04 - adds “a=nortpproxy:yes” SDP line;
+          + 0x04 - adds "a=nortpproxy:yes" SDP line;
           + 0x08 - rewrite IP from origin description (o=) with source
             address of the message or the provided IP address. (a=rtcp)
             param will be rewritten if exists. (the provided IP address
@@ -587,7 +587,7 @@ if (search("User-Agent: Cisco ATA.*") {fix_nated_sdp("3");};
 
 5.3.  add_rcv_param([flag]),
 
-   Add a received parameter to the “Contact” header fields (available for
+   Add a received parameter to the "Contact" header fields (available for
    all transports) or to the Contact URI (available only for UDP traffic).
 
    The parameter will contain the URI created from the source IP, port,
@@ -618,7 +618,7 @@ add_rcv_param("1"); # add the parameter to the Contact URI
    appended as "received" parameter to Contact in 200 OK and registrar
    will store it in the received column in the location table.
 
-   Note: You have to set the “received_avp” parameter of the nathelper
+   Note: You have to set the "received_avp" parameter of the nathelper
    module and the registrar module (both module parameters must have the
    same value) to use this function.
 
@@ -635,22 +635,22 @@ fix_nated_register();
    parameter determines what heuristics is used.
 
    Meaning of the flags is as follows:
-     * 1 - The “Contact” header field is searched for occurrence of
+     * 1 - The "Contact" header field is searched for occurrence of
        RFC1918 or RFC6598 addresses.
-     * 2 - the "received" test is used: address in the “Via” header is
-       compared against source IP address of signaling. If the “Via”
+     * 2 - the "received" test is used: address in the "Via" header is
+       compared against source IP address of signaling. If the "Via"
        header contains no port, it uses the default SIP port 5060
-     * 4 - The Top Most “Via” is searched for occurrence of RFC1918 or
+     * 4 - The Top Most "Via" is searched for occurrence of RFC1918 or
        RFC6598 addresses
      * 8 - The SDP is searched for occurrence of RFC1918 or RFC6598
        addresses
      * 16 - Test if the source port is different from the port in the
-       “Via” header. If the “Via” header contains no port, it uses the
+       "Via" header. If the "Via" header contains no port, it uses the
        default SIP port 5060
      * 32 - Test if the source IP address of signaling is a RFC1918 or
        RFC6598 address
      * 64 - Test if the source connection of signaling is a WebSocket
-     * 128 - Test if the “Contact” header URI port differs from the source
+     * 128 - Test if the "Contact" header URI port differs from the source
        port of the request (Warning: this is might be legal or even
        intended combination in non NATted scenarios)
      * 256 - Test if the SDP connection address is different from source
@@ -690,9 +690,9 @@ if(is_rfc1918("$rd")) {
 
 5.7.  add_contact_alias([ip_addr, port, proto])
 
-   Adds an “;alias=ip~port~transport” parameter to the contact URI
+   Adds an ";alias=ip~port~transport" parameter to the contact URI
    containing either received ip, port, and transport protocol or those
-   given as parameters. If called without parameters, “;alias” parameter
+   given as parameters. If called without parameters, ";alias" parameter
    is only added if received ip, port, or transport protocol differs from
    that in contact URI.
 
@@ -712,9 +712,9 @@ if(is_rfc1918("$rd")) {
 
 5.8.  handle_ruri_alias([mode])
 
-   Checks if the Request URI has an “alias” parameter and if so, removes
-   it and sets the “$du” based on its value. Note that this means that
-   routing of request is based on “;alias” parameter value of the Request
+   Checks if the Request URI has an "alias" parameter and if so, removes
+   it and sets the "$du" based on its value. Note that this means that
+   routing of request is based on ";alias" parameter value of the Request
    URI rather than the Request URI itself. If you call handle_ruri_alias()
    on a request, make sure that you screen the alias parameter value of
    Request URI the same way as you would screen the Request URI itself.
@@ -723,8 +723,8 @@ if(is_rfc1918("$rd")) {
    otherwise it consumes the last alias parameter. If the parameter mode
    is not provided, it consumes the first parameter.
 
-   Returns 1 if “;alias” parameter was found and “$du” was set and the
-   “$ru” rewritten, 2 if the alias parameter was not found and nothing was
+   Returns 1 if ";alias" parameter was found and "$du" was set and the
+   "$ru" rewritten, 2 if the alias parameter was not found and nothing was
    done, or -1 in case of error.
 
    This function can be used from REQUEST_ROUTE, BRANCH_ROUTE, and
@@ -751,7 +751,7 @@ if(is_rfc1918("$rd")) {
 
 5.9.  set_contact_alias([trim])
 
-   Adds an “;alias=ip~port~transport” parameter to the contact URI
+   Adds an ";alias=ip~port~transport" parameter to the contact URI
    containing the received ip, port, and transport protocol. The update of
    contact URI is signaled to a few other modules in the way the
    fix_nated_contact() does it by using the internal flags. The new value
@@ -780,7 +780,7 @@ if(is_rfc1918("$rd")) {
 
 5.10.  set_alias_to_pv(target_avp)
 
-   Reads “;alias=ip~port~transport” from Contact header then writes to
+   Reads ";alias=ip~port~transport" from Contact header then writes to
    target pseudo-variable as a sip uri.
 
    This function can be used from REQUEST_ROUTE, ONREPLY_ROUTE,
@@ -853,16 +853,16 @@ $c2 = @nathelper.rewrite_contact[1].nameaddr.uri;
 
 Chapter 2. Frequently Asked Questions
 
-   2.1. What happened with “rtpproxy_disable” parameter?
+   2.1. What happened with "rtpproxy_disable" parameter?
    2.2. Where can I find more about Kamailio?
    2.3. Where can I post a question about this module?
    2.4. How can I report a bug?
 
    2.1.
 
-   What happened with “rtpproxy_disable” parameter?
+   What happened with "rtpproxy_disable" parameter?
 
-   It was removed as it became obsolete - now “rtpproxy_sock” can take
+   It was removed as it became obsolete - now "rtpproxy_sock" can take
    empty value to disable the rtpproxy functionality.
 
    2.2.

@@ -16,11 +16,11 @@ Marius Ovidiu Bucur
 
 Charles Chance
 
-   Copyright © 2011 Marius Bucur
+   Copyright � 2011 Marius Bucur
 
-   Copyright © 2013 Charles Chance, Sipcentric Ltd.
+   Copyright � 2013 Charles Chance, Sipcentric Ltd.
 
-   Copyright © 2015 Olle E. Johansson, Edvina AB
+   Copyright � 2015 Olle E. Johansson, Edvina AB
      __________________________________________________________________
 
    Table of Contents
@@ -302,7 +302,7 @@ sip:192.168.40.17:5060;status=not_active
    Note: if server_socket is not set, then this address has to match a
    local socket, which will be used to send/receive messages.
 
-   Default value is “NULL”.
+   Default value is "NULL".
 
    Example 1.2. Set server_address parameter
 ...
@@ -319,7 +319,7 @@ modparam("dmq", "server_address", "sip:10.0.0.20:5061;transport=tls")
    Note: if this parameter is not set, the socket to send/receive messages
    is built from server_address parameter.
 
-   Default value is “NULL”.
+   Default value is "NULL".
 
    Example 1.3. Set server_socket parameter
 ...
@@ -334,7 +334,7 @@ modparam("dmq", "server_socket", "udp:10.0.0.20:5060")
    notification servers. If you configure multiple notification servers,
    the multi_notify parameter needs to be disabled.
 
-   Default value is “NULL”.
+   Default value is "NULL".
 
    Example 1.4. Set notification_address parameter
 ...
@@ -347,7 +347,7 @@ modparam("dmq", "notification_address", "sip:10.0.0.21:5061;transport=tls")
 
    The name of the channel for notifications about peers availability.
 
-   Default value is “notification_peer”.
+   Default value is "notification_peer".
 
    Example 1.5. Set notification_channel parameter
 ...
@@ -364,7 +364,7 @@ modparam("dmq", "notification_channel", "peers")
    value resolves to all IP addresses associated with the host. This
    includes addresses from DNS SRV records, A and AAAA records.
 
-   Default value is “0”.
+   Default value is "0".
 
    Example 1.6. Set multi_notify parameter
 ...
@@ -375,7 +375,7 @@ modparam("dmq", "multi_notify", 1)
 
    The number of worker threads for sending/receiving messages.
 
-   Default value is “2”.
+   Default value is "2".
 
    Example 1.7. Set num_workers parameter
 ...
@@ -407,7 +407,7 @@ modparam("dmq", "worker_usleep", 1000)
    The number of seconds between node pings (for checking status of other
    nodes).
 
-   Minimum value is “5”. Default is 60.
+   Minimum value is "5". Default is 60.
 
    Example 1.9. Set ping_interval parameter
 ...
@@ -422,7 +422,7 @@ modparam("dmq", "ping_interval", 90)
    to not_active. Otherwise it will be marked as disabled and then will be
    removed.
 
-   Default value is “1”.
+   Default value is "1".
 
    Example 1.10. Set remove_inactive parameter
 ...
@@ -433,7 +433,7 @@ modparam("dmq", "remove_inactive", 0)
 
    Enable per node counting of failed responses.
 
-   Default value is “0” (disabled).
+   Default value is "0" (disabled).
 
    Example 1.11. Set fail_count_enabled parameter
 ...
@@ -454,7 +454,7 @@ modparam("dmq", "fail_count_enabled", 1)
        408, on response callback of other modules that use dmq, only if
        node is in "active" state.
 
-   Default value is “0”. Move node to "not_active" state on first fail.
+   Default value is "0". Move node to "not_active" state on first fail.
 
    Example 1.12. Set fail_count_threshold_not_active parameter
 ...
@@ -471,7 +471,7 @@ modparam("dmq", "fail_count_threshold_not_active", 100)
      * Fail counts increase every time a node responds with response code
        408, on response callback of notification ping.
 
-   Default value is “1”. Move node to "disabled" state on second fail.
+   Default value is "1". Move node to "disabled" state on second fail.
 
    Example 1.13. Set fail_count_threshold_disabled parameter
 ...
@@ -483,7 +483,7 @@ modparam("dmq", "fail_count_threshold_disabled", 105)
    A non-zero value enables init and sync with single DMQ node (first
    pinged or answered) instead of all nodes in a node list.
 
-   Default value is “0” (init and sync with all nodes in a node list).
+   Default value is "0" (init and sync with all nodes in a node list).
 
    Example 1.14. Set init_with_single parameter
 ...
@@ -493,7 +493,7 @@ modparam("dmq", "init_with_single", 1)
 3.14. event_callback (str)
 
    The name of the function in the kemi configuration file (embedded
-   scripting language such as Lua, Python, …) to be executed instead of
+   scripting language such as Lua, Python, ...) to be executed instead of
    event_route[...] blocks.
 
    The function receives a string parameter with the name of the event,
@@ -519,7 +519,7 @@ end
    messages with a custom reply callback (such as "notification_peer"
    messages) will be sent statefully.
 
-   Default value is “0” (disabled).
+   Default value is "0" (disabled).
 
    Example 1.16. Set sl_send parameter
 ...

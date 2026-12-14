@@ -5,7 +5,7 @@ Jiri Kuthan
    FhG FOKUS
    <jiri@iptel.org>
 
-   Copyright © 2004, 2005 FhG FOKUS
+   Copyright � 2004, 2005 FhG FOKUS
      __________________________________________________________________
 
    Table of Contents
@@ -206,23 +206,23 @@ Chapter 1. Admin Guide
           be set.
 
    key_column
-          Column name holding key. Default value is “id”.
+          Column name holding key. Default value is "id".
 
    name_column
           Column name used for storing attribute name. Default value is
-          “name”.
+          "name".
 
    value_column
           Column name used for storing attribute value. Default value is
-          “value”.
+          "value".
 
    type_column
           Column name used for storing attribute type. Default value is
-          “type”.
+          "type".
 
    flags_column
           Column name used for storing attribute flags. Default value is
-          “flags”.
+          "flags".
 
    None defined by default.
 
@@ -243,7 +243,7 @@ mysql> describe dlg_attrs;
 +--------+------------------+------+-----+---------+-------+
 5 rows in set (0.00 sec)
 
-   Setting flags from code (all attrs beginning with “dlg_”):
+   Setting flags from code (all attrs beginning with "dlg_"):
 avpflags dialog_flag;
 ...
 route {
@@ -304,8 +304,8 @@ route {
    Loads 'extra attributes' stored by previous call to save_extra_attrs.
 
    group_id
-          Identifies attribute group, see Section 3.12, “attr_group
-          (string)”.
+          Identifies attribute group, see Section 3.12, "attr_group
+          (string)".
 
    id
           Identifies attributes which should be loaded.
@@ -315,8 +315,8 @@ route {
    Saves 'extra attributes' flagged by group flag under given id.
 
    group_id
-          Identifies attribute group, see Section 3.12, “attr_group
-          (string)”.
+          Identifies attribute group, see Section 3.12, "attr_group
+          (string)".
 
    id
           Identifier stored with flagged attributes.
@@ -326,8 +326,8 @@ route {
    Removes all extra attributes with given id.
 
    group_id
-          Identifies attribute group, see Section 3.12, “attr_group
-          (string)”.
+          Identifies attribute group, see Section 3.12, "attr_group
+          (string)".
 
    id
           Identifies attributes which should be removed.
@@ -338,8 +338,8 @@ route {
    id).
 
    group_id
-          Identifies attribute group, see Section 3.12, “attr_group
-          (string)”.
+          Identifies attribute group, see Section 3.12, "attr_group
+          (string)".
 
    id
           Identifies attributes which should be locked.
@@ -350,8 +350,8 @@ route {
    only id).
 
    group_id
-          Identifies attribute group, see Section 3.12, “attr_group
-          (string)”.
+          Identifies attribute group, see Section 3.12, "attr_group
+          (string)".
 
    id
           Identifies attributes which should be unlocked.

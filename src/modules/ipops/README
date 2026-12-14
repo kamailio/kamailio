@@ -1,16 +1,16 @@
 ipops Module
 
-Iñaki Baz Castillo
+I�aki Baz Castillo
 
    <ibc@aliax.net>
 
 Edited by
 
-Iñaki Baz Castillo
+I�aki Baz Castillo
 
    <ibc@aliax.net>
 
-   Copyright © 2011 Iñaki Baz Castillo
+   Copyright � 2011 I�aki Baz Castillo
      __________________________________________________________________
 
    Table of Contents
@@ -122,9 +122,9 @@ Chapter 1. Admin Guide
    When using IPv6 in an URI (i.e. a SIP URI) the IP address must be
    written in "IPv6 reference" format (which is the textual representation
    of the IPv6 enclosed between [ ] symbols). An example is
-   “sip:alice@[2001:DB8:0:0:8:800:200C:417A]”. This allows separation of
+   "sip:alice@[2001:DB8:0:0:8:800:200C:417A]". This allows separation of
    address and port number with a :, like
-   “[2001:DB8:0:0:8:800:200C:417A]:5060”. This module also allows
+   "[2001:DB8:0:0:8:800:200C:417A]:5060". This module also allows
    comparing an IPv6 address with its IPv6 reference representation.
 
 2. Dependencies

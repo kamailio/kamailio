@@ -14,9 +14,9 @@ Bogdan Vasile Harjoc
 
 Hendrik Scholz
 
-   Copyright © 2006 Freenet Cityline GmbH
+   Copyright � 2006 Freenet Cityline GmbH
 
-   Copyright © 2008-2010 VoIP Embedded Inc.
+   Copyright � 2008-2010 VoIP Embedded Inc.
      __________________________________________________________________
 
    Table of Contents
@@ -127,7 +127,7 @@ Chapter 1. Admin Guide
    associated with its own queue and a number of queues are connected to a
    certain pipe (see the queue and pipe params).
 
-   Please also take a look at the “pipelimit” module, that implements the
+   Please also take a look at the "pipelimit" module, that implements the
    pipe policy with database support. Note that it doesn't implement the
    queues that exist in this module.
 
@@ -276,7 +276,7 @@ modparam("ratelimit", "timer_interval", 5)
    The format of the queue parameter is "pipe_no:method". For each defined
    method, the algorithm defined by pipe number "pipe_no" will be used.
 
-   To specify a queue that accepts all methods, use “*” instead of METHOD.
+   To specify a queue that accepts all methods, use "*" instead of METHOD.
    As queues are matched against request methods, you will usually want to
    have this as the last queue added or other queues with specific methods
    will never match. At this time, glob or regexp patterns are not

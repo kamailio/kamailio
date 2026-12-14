@@ -4,7 +4,7 @@ Bogdan Iancu
 
    FhG FOKUS
 
-   Copyright © 2003 FhG FOKUS
+   Copyright � 2003 FhG FOKUS
      __________________________________________________________________
 
    Table of Contents
@@ -236,7 +236,7 @@ modparam("sms", "links", "NOKIA[D1;d2]")
 
    The default network to use. If no one specified, the first defined
    network is used. This parameter is useful only if the "sms_send_msg"
-   exported function is used (see Section 4, “Functions”).
+   exported function is used (see Section 4, "Functions").
 
    Example 1.4. Set default_net parameter
 ...

@@ -10,7 +10,7 @@ Daniel-Constantin Mierla
 
    <miconda@gmail.com>
 
-   Copyright © 2014 asipto.com
+   Copyright � 2014 asipto.com
      __________________________________________________________________
 
    Table of Contents
@@ -261,7 +261,7 @@ modparam("jsonrpcs", "fifo_user", "root")
 
    Directory to be used for creating the reply FIFO files.
 
-   Default value is “/tmp/”
+   Default value is "/tmp/"
 
    Example 1.7. Set fifo_reply_dir parameter
 ...
