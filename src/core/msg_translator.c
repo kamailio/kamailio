@@ -1574,6 +1574,10 @@ int get_boundary(struct sip_msg *msg, str *boundary)
 	param_t *p, *list;
 	param_hooks_t hooks;
 
+	if(msg->content_type == NULL) {
+		LM_ERR("no Content-Type header found\n");
+		return -1;
+	}
 	params.s =
 			memchr(msg->content_type->body.s, ';', msg->content_type->body.len);
 	if(params.s == NULL) {
