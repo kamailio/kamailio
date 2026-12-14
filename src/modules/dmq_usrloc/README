@@ -26,11 +26,11 @@ Emmanuel Schmidbauer
    TextNow Inc.
    <emmanuel.schmidbauer@textnow.com>
 
-   Copyright � 2014
+   Copyright © 2014
 
-   Copyright � 2017
+   Copyright © 2017
 
-   Copyright � 2020
+   Copyright © 2020
      __________________________________________________________________
 
    Table of Contents
@@ -224,7 +224,7 @@ modparam("dmq_usrloc", "batch_usleep", 500000)    # one batch every 500ms
 
    The usrloc domain to synchronize.
 
-   Default value is "location".
+   Default value is “location”.
 
    Example 1.7. Set usrloc_domain parameter
 ...
@@ -296,7 +296,7 @@ modparam("dmq_usrloc", "usrloc_delete_expired", 1)
    the peer name used in DMQ communication, which can be useful to avoid
    compatibility conflicts, and for a better partitioning.
 
-   Default value is "usrloc".
+   Default value is “usrloc”.
 
    Example 1.12. Set dmq_peer_id parameter
 ...

@@ -6,9 +6,9 @@ Stefan Mititelu
 
    <stefan.mititelu@net2phone.com>
 
-   Copyright � 2024 kamailio.org
+   Copyright © 2024 kamailio.org
 
-   Copyright � 2024 net2phone.com
+   Copyright © 2024 net2phone.com
      __________________________________________________________________
 
    Table of Contents
@@ -77,9 +77,9 @@ Chapter 1. Admin Guide
    Definition of dialog htable, with all parameters.
 
    Default value is
-   "topos_dialog=>size=4;autoexpire=7200;updateexpire=0;dmqreplicate=1".
+   “topos_dialog=>size=4;autoexpire=7200;updateexpire=0;dmqreplicate=1”.
 
-   The "updateexpire=0" setting preserves the explicit dialog lifetime
+   The “updateexpire=0” setting preserves the explicit dialog lifetime
    assigned by the topos module when the stored dialog data is updated.
    Custom table definitions should keep this setting unless resetting the
    expiry on every update is intended.
@@ -94,7 +94,7 @@ modparam("topos_htable", "topos_htable_dialog", "my_dialogs=>size=4;autoexpire=7
 
    Definition of transaction htable, with all parameters.
 
-   Default value is "topos_transaction=>size=4;autoexpire=7200".
+   Default value is “topos_transaction=>size=4;autoexpire=7200”.
 
    Example 1.2. Set topos_htable_transaction parameter
 ...

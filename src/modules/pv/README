@@ -11,11 +11,11 @@ Daniel-Constantin Mierla
 
    <daniel@asipto.com>
 
-   Copyright � 2008-2011 Daniel-Constantin Mierla (asipto.com)
+   Copyright © 2008-2011 Daniel-Constantin Mierla (asipto.com)
 
-   Copyright � 2011 Juha Heinanen
+   Copyright © 2011 Juha Heinanen
 
-   Copyright � 2013 Olle E. Johansson, Edvina AB
+   Copyright © 2013 Olle E. Johansson, Edvina AB
      __________________________________________________________________
 
    Table of Contents
@@ -220,15 +220,15 @@ Chapter 1. Admin Guide
    _value_
      * _name_: shared variable name
      * _type_: type of the value
-          + "i": integer value
-          + "s": string value
+          + “i”: integer value
+          + “s”: string value
      * _value_: value to be set
 
    Note: this is special useful for usage with KEMI scripts, the $shv(...)
    variables must be defined during Kamailio initialization in order to
    become available in all worker processes.
 
-   Default value is "NULL".
+   Default value is “NULL”.
 
    Example 1.1. shvset parameter usage
 ...
@@ -245,11 +245,11 @@ modparam("pv", "shvset", "pstngw=s:sip:10.10.10.10")
    _value_
      * _name_: shared variable name
      * _type_: type of the value
-          + "i": integer value
-          + "s": string value
+          + “i”: integer value
+          + “s”: string value
      * _value_: value to be set
 
-   Default value is "NULL".
+   Default value is “NULL”.
 
    Example 1.2. varset parameter usage
 ...
@@ -987,8 +987,8 @@ pv_evalx("$var(z)", "$var(y) one");
    Parameters:
      * _name_: shared variable name
      * _type_: type of the value
-          + "int": integer value
-          + "str": string value
+          + “int”: integer value
+          + “str”: string value
      * _value_: value to be set
 
    Example 1.39. pv.shvSet usage

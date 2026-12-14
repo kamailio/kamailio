@@ -32,7 +32,7 @@ Daniel-Constantin Mierla
 
    <miconda@gmail.com>
 
-   Copyright � 2014, 2013, 2007, 2008, 2004 Edvina AB, 1und1 Internet AG,
+   Copyright © 2014, 2013, 2007, 2008, 2004 Edvina AB, 1und1 Internet AG,
    BASIS AudioNet GmbH, Elena-Ramona Modroiu, Juha Heinanen, FhG FOKUS
      __________________________________________________________________
 
@@ -183,10 +183,10 @@ Chapter 1. Admin Guide
 
    The cfgutils module can be used to introduce randomness to the
    behaviour of the server. It provides setup functions and the
-   "rand_event" function. This function return either true or false,
+   “rand_event” function. This function return either true or false,
    depending on a random value and a specified probability. E.g. if you
    set via fifo or script a probability value of 5%, then 5% of all calls
-   to rand_event will return true. The pseudovariable "$RANDOM" could be
+   to rand_event will return true. The pseudovariable “$RANDOM” could be
    used to introduce random values e.g. into a SIP reply.
 
    The benefit of this module is the probability of the decision can be
@@ -196,20 +196,20 @@ Chapter 1. Admin Guide
 
    The module exports commands to FIFO server that can be used to change
    the global settings via FIFO interface. The FIFO commands are:
-   "set_prob", "reset_prob" and "get_prob".
+   “set_prob”, “reset_prob” and “get_prob”.
 
    This module can be used for simple load-shedding, e.g. reply 5% of the
    Invites with a 503 error and an adequate random Retry-After value.
 
    The module provides as well functions to delay the execution of the
-   server. The functions "sleep" and "usleep" could be used to let the
+   server. The functions “sleep” and “usleep” could be used to let the
    server wait a specific time interval.
 
    It can also hash the config file used from the server with a (weak)
    cryptographic hash function on startup. This value is saved and can be
    later compared to the actual hash, to detect modifications of this file
    after the server start. This functions are available as the FIFO
-   commands "check_config_hash" and "get_config_hash".
+   commands “check_config_hash” and “get_config_hash”.
 
    The gflags functionality (global flags) keeps a bitmap of flags in
    shared memory and may be used to change behaviour of server based on
@@ -245,7 +245,7 @@ Chapter 1. Admin Guide
 
    The initial value of the probability.
 
-   Default value is "10".
+   Default value is “10”.
 
    Example 1.1. initial_probability parameter usage
 ...
@@ -269,7 +269,7 @@ modparam("cfgutils", "hash_file", "/etc/kamailio/kamailio.cfg")
 
    The initial value of global flags bitmap.
 
-   Default value is "0".
+   Default value is “0”.
 
    Example 1.3. initial parameter usage
 ...
@@ -281,7 +281,7 @@ modparam("cfgutils", "initial_gflags", 15)
    Size of lock set - the value is used as power of two to compute the
    size of lock array.
 
-   Default value is "0" - no lock set created.
+   Default value is “0” - no lock set created.
 
    Example 1.4. lock_set_size parameter usage
 ...
@@ -328,9 +328,9 @@ if (rand_event()) {
 
 4.2. rand_set_prob(probability)
 
-   Set the "probability" of the decision.
+   Set the “probability” of the decision.
 
-   "probability" can have a value from the range 0..100.
+   “probability” can have a value from the range 0..100.
 
    Example 1.6. rand_set_prob() usage
 ...
@@ -461,9 +461,9 @@ shm_summary();
 
 4.12. set_gflag(flag)
 
-   Set the bit at the position "flag" in global flags.
+   Set the bit at the position “flag” in global flags.
 
-   "flag" can have a value in the range of 0..31.
+   “flag” can have a value in the range of 0..31.
 
    This function can be used from REQUEST_ROUTE, FAILURE_ROUTE,
    ONREPLY_ROUTE, BRANCH_ROUTE and LOCAL_ROUTE.
@@ -475,9 +475,9 @@ set_gflag("4");
 
 4.13. reset_gflag(flag)
 
-   Reset the bit at the position "flag" in global flags.
+   Reset the bit at the position “flag” in global flags.
 
-   "flag" can have a value in the range of 0..31.
+   “flag” can have a value in the range of 0..31.
 
    This function can be used from REQUEST_ROUTE, FAILURE_ROUTE,
    ONREPLY_ROUTE, BRANCH_ROUTE and LOCAL_ROUTE.
@@ -489,9 +489,9 @@ reset_gflag("4");
 
 4.14. is_gflag(flag)
 
-   Check if bit at the position "flag" in global flags is set.
+   Check if bit at the position “flag” in global flags is set.
 
-   "flag" can have a value in the range of 0..31.
+   “flag” can have a value in the range of 0..31.
 
    This function can be used from REQUEST_ROUTE, FAILURE_ROUTE,
    ONREPLY_ROUTE, BRANCH_ROUTE and LOCAL_ROUTE.
@@ -514,9 +514,9 @@ if(is_gflag("4"))
    after another lock() unless you are sure the keys hit different array
    entries.
 
-   "key" can be static string or string with PVs.
+   “key” can be static string or string with PVs.
 
-   "key2" is optional and can be static string or string with PVs.
+   “key2” is optional and can be static string or string with PVs.
 
    This function can be used from REQUEST_ROUTE, FAILURE_ROUTE,
    ONREPLY_ROUTE, BRANCH_ROUTE and LOCAL_ROUTE.
@@ -531,9 +531,9 @@ lock("$rU");
    Try to lock the key. If the lock can not be obtained (possibly already
    locked), the function returns an error and script execution continues.
 
-   "key" can be static string or string with PVs.
+   “key” can be static string or string with PVs.
 
-   "key2" is optional and can be static string or string with PVs.
+   “key2” is optional and can be static string or string with PVs.
 
    This function can be used from REQUEST_ROUTE, FAILURE_ROUTE,
    ONREPLY_ROUTE, BRANCH_ROUTE and LOCAL_ROUTE.
@@ -550,9 +550,9 @@ if (trylock("$rU")) {
 
    Unlock the key.
 
-   "key" can be static string or string with PVs.
+   “key” can be static string or string with PVs.
 
-   "key2" is optional and can be static string or string with PVs.
+   “key2” is optional and can be static string or string with PVs.
 
    This function can be used from REQUEST_ROUTE, FAILURE_ROUTE,
    ONREPLY_ROUTE, BRANCH_ROUTE and LOCAL_ROUTE.
@@ -569,7 +569,7 @@ unlock("$rU");
 
    Parameters:
 
-   "name" of a route block in the config file, like "route[FROGJUMP]"
+   “name” of a route block in the config file, like “route[FROGJUMP]”
 
    This function can be used from any route. You can only check for
    route[] blocks, not reply, event or other routes.
@@ -591,7 +591,7 @@ if(check_route_exists("JUMP") {
 
    Parameters:
 
-   "name" of a route block in the config file, like "route[FROGJUMP]"
+   “name” of a route block in the config file, like “route[FROGJUMP]”
 
    This function can be used from any route. You can only execute it for
    route[] blocks, not reply, event or other routes.
@@ -613,10 +613,10 @@ if(route_if_exists("JUMP")) {
    security related purposes.
 
    Parameters:
-     * "string1" first string to hash
-     * "string2" (optional) second string to hash (set to "" if not
+     * “string1” first string to hash
+     * “string2” (optional) second string to hash (set to "" if not
        needed)
-     * "size" size of the hash space (used as a power of 2)
+     * “size” size of the hash space (used as a power of 2)
 
    This function can be used from ANY_ROUTE.
 

@@ -10,7 +10,7 @@ Daniel-Constantin Mierla
 
    <miconda@gmail.com>
 
-   Copyright � 2020 asipto.com
+   Copyright © 2020 asipto.com
      __________________________________________________________________
 
    Table of Contents
@@ -207,7 +207,7 @@ modparam("dlgs", "timer_interval", 60)
    larger table is much faster but consumes more memory. The hash size
    must be a power of two.
 
-   Default value is "9".
+   Default value is “9”.
 
    Example 1.5. Set hash_size parameter
 ...
@@ -429,7 +429,7 @@ kamctl rpc dlgs.stats
    Prototype: dlgs.count field op data
 
    Return the number of ongoing dialogs. The parameters have the same
-   meaning like those for Section 4.4, " dlgs_count(field, op, data) "
+   meaning like those for Section 4.4, “ dlgs_count(field, op, data) ”
    function.
 
    Example 1.18.  dlgs.count usage

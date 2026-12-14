@@ -16,7 +16,7 @@ Anca-Maria Vamanu
 
 Joey Golan
 
-   Copyright � 2006 Voice Sistem SRL
+   Copyright © 2006 Voice Sistem SRL
      __________________________________________________________________
 
    Table of Contents
@@ -170,7 +170,7 @@ Chapter 1. Admin Guide
 
    The database url.
 
-   The default value is "mysql://kamailio:kamailiorw@localhost/kamailio".
+   The default value is “mysql://kamailio:kamailiorw@localhost/kamailio”.
 
    Example 1.1. Set db_url parameter
 ...
@@ -184,7 +184,7 @@ modparam("imc", "db_url", "dbdriver://username:password@dbhost/dbname")
    in a database, allowing scalability at the expense of speed. Mode 1 is
    reserved.
 
-   Default value is "0"
+   Default value is “0”
 
    Example 1.2. Set db_mode parameter
 ...

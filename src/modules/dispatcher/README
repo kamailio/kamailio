@@ -36,21 +36,21 @@ Tyler Moore
 
    <tmoore@dopensource.com>
 
-   Copyright � 2004 FhG FOKUS
+   Copyright © 2004 FhG FOKUS
 
-   Copyright � 2005 Voice Sistem
+   Copyright © 2005 Voice Sistem
 
-   Copyright � 2010 Daniel-Constantin Mierla (asipto.com)
+   Copyright © 2010 Daniel-Constantin Mierla (asipto.com)
 
-   Copyright � 2014 Olle E. Johansson, Edvina AB
+   Copyright © 2014 Olle E. Johansson, Edvina AB
 
-   Copyright � 2015 Alessandro Arrichiello, Hewlett Packard
+   Copyright © 2015 Alessandro Arrichiello, Hewlett Packard
 
-   Copyright � 2017, 2018 Julien chavanton, Flowroute
+   Copyright © 2017, 2018 Julien chavanton, Flowroute
 
-   Copyright � 2020 Federico Cabiddu, Libon
+   Copyright © 2020 Federico Cabiddu, Libon
 
-   Copyright � 2025 Tyler Moore, dOpenSource
+   Copyright © 2025 Tyler Moore, dOpenSource
      __________________________________________________________________
 
    Table of Contents
@@ -178,56 +178,56 @@ Tyler Moore
 
    List of Examples
 
-   1.1. Set the "list_file" parameter
-   1.2. Set "db_url" parameter
-   1.3. Set "table_name" parameter
-   1.4. Set "setid_col" parameter
-   1.5. Set "destination_col" parameter
-   1.6. Set "flags_col" parameter
-   1.7. Set "priority_col" parameter
-   1.8. Set "attrs_col" parameter
-   1.9. Set the "force_dst" parameter
-   1.10. Set the "flags" parameter
-   1.11. Set the "use_default" parameter
-   1.12. Set the "xavp_dst" parameter
-   1.13. Set the "xavp_dst_mode" parameter
-   1.14. Set the "xavp_ctx" parameter
-   1.15. Set the "xavp_ctx_mode" parameter
+   1.1. Set the “list_file” parameter
+   1.2. Set “db_url” parameter
+   1.3. Set “table_name” parameter
+   1.4. Set “setid_col” parameter
+   1.5. Set “destination_col” parameter
+   1.6. Set “flags_col” parameter
+   1.7. Set “priority_col” parameter
+   1.8. Set “attrs_col” parameter
+   1.9. Set the “force_dst” parameter
+   1.10. Set the “flags” parameter
+   1.11. Set the “use_default” parameter
+   1.12. Set the “xavp_dst” parameter
+   1.13. Set the “xavp_dst_mode” parameter
+   1.14. Set the “xavp_ctx” parameter
+   1.15. Set the “xavp_ctx_mode” parameter
    1.16. Use $avp(hash) for hashing:
    1.17. Use combination of PVs for hashing:
-   1.18. Set the "setid_pvname" parameter
-   1.19. Set the "attrs_pvname" parameter
-   1.20. Set the "ds_ping_method" parameter
-   1.21. Set the "ds_ping_from" parameter
-   1.22. Set the "ds_ping_interval" parameter
-   1.23. Set the "ds_ping_fr_timer" parameter
-   1.24. Set the "ds_probing_threshold" parameter
-   1.25. Set the "ds_inactive_threshold" parameter
-   1.26. Set the "ds_ping_reply_codes" parameter
-   1.27. Set the "ds_probing_mode" parameter
+   1.18. Set the “setid_pvname” parameter
+   1.19. Set the “attrs_pvname” parameter
+   1.20. Set the “ds_ping_method” parameter
+   1.21. Set the “ds_ping_from” parameter
+   1.22. Set the “ds_ping_interval” parameter
+   1.23. Set the “ds_ping_fr_timer” parameter
+   1.24. Set the “ds_probing_threshold” parameter
+   1.25. Set the “ds_inactive_threshold” parameter
+   1.26. Set the “ds_ping_reply_codes” parameter
+   1.27. Set the “ds_probing_mode” parameter
    1.28. accessing the metrics
-   1.29. Set the "ds_ping_latency_stats" parameter
-   1.30. Set the "ds_retain_latency_stats" parameter
-   1.31. Set the "ds_latency_estimator_alpha" parameter
-   1.32. Set the "ds_hash_size" parameter
-   1.33. Set the "ds_hash_expire" parameter
-   1.34. Set the "ds_hash_initexpire" parameter
-   1.35. Set the "ds_hash_check_interval" parameter
-   1.36. Set the "outbound_proxy" parameter
-   1.37. Set the "ds_default_socket" parameter
-   1.38. Set the "ds_default_sockname" parameter
-   1.39. Set the "ds_ping_socket" parameter
-   1.40. Set the "ds_timer_mode" parameter
+   1.29. Set the “ds_ping_latency_stats” parameter
+   1.30. Set the “ds_retain_latency_stats” parameter
+   1.31. Set the “ds_latency_estimator_alpha” parameter
+   1.32. Set the “ds_hash_size” parameter
+   1.33. Set the “ds_hash_expire” parameter
+   1.34. Set the “ds_hash_initexpire” parameter
+   1.35. Set the “ds_hash_check_interval” parameter
+   1.36. Set the “outbound_proxy” parameter
+   1.37. Set the “ds_default_socket” parameter
+   1.38. Set the “ds_default_sockname” parameter
+   1.39. Set the “ds_ping_socket” parameter
+   1.40. Set the “ds_timer_mode” parameter
    1.41. Set event_callback parameter
    1.42. Set event_callback_mode parameter
-   1.43. Set the "ds_attrs_none" parameter
-   1.44. Set the "ds_db_extra_attrs" parameter
-   1.45. Set the "ds_load_mode" parameter
+   1.43. Set the “ds_attrs_none” parameter
+   1.44. Set the “ds_db_extra_attrs” parameter
+   1.45. Set the “ds_load_mode” parameter
    1.46. Set reload_delta parameter
-   1.47. Set the "ds_dns_mode" parameter
-   1.48. Set the "ds_dns_interval" parameter
-   1.49. Set the "ds_dns_match_all" parameter
-   1.50. Set the "ds_dns_ttl" parameter
+   1.47. Set the “ds_dns_mode” parameter
+   1.48. Set the “ds_dns_interval” parameter
+   1.49. Set the “ds_dns_match_all” parameter
+   1.50. Set the “ds_dns_ttl” parameter
    1.51. latency_optimized_dispatching usage
    1.52. priority_weight_dispatching usage
    1.53. ds_select_dst usage
@@ -460,10 +460,10 @@ Chapter 1. Admin Guide
 
    Path to the file with destination sets (destination groups).
 
-   Default value is "/etc/kamailio/dispatcher.list" or
-   "/usr/local/etc/kamailio/dispatcher.list".
+   Default value is “/etc/kamailio/dispatcher.list” or
+   “/usr/local/etc/kamailio/dispatcher.list”.
 
-   Example 1.1. Set the "list_file" parameter
+   Example 1.1. Set the “list_file” parameter
 ...
 modparam("dispatcher", "list_file", "/run/kamailio/dispatcher.list")
 ...
@@ -473,9 +473,9 @@ modparam("dispatcher", "list_file", "/run/kamailio/dispatcher.list")
    If you want to load the list of gateways from the database you must set
    this parameter.
 
-   Default value is "NULL" (disable DB support).
+   Default value is “NULL” (disable DB support).
 
-   Example 1.2. Set "db_url" parameter
+   Example 1.2. Set “db_url” parameter
 ...
 modparam("dispatcher", "db_url", "mysql://user:passwd@localhost/database")
 ...
@@ -485,9 +485,9 @@ modparam("dispatcher", "db_url", "mysql://user:passwd@localhost/database")
    If you want to load the list of gateways from the database you must set
    this parameter as the database name.
 
-   Default value is "dispatcher".
+   Default value is “dispatcher”.
 
-   Example 1.3. Set "table_name" parameter
+   Example 1.3. Set “table_name” parameter
 ...
 modparam("dispatcher", "table_name", "my_dispatcher")
 ...
@@ -496,9 +496,9 @@ modparam("dispatcher", "table_name", "my_dispatcher")
 
    The column's name in the database storing the gateway's set (group) id.
 
-   Default value is "setid".
+   Default value is “setid”.
 
-   Example 1.4. Set "setid_col" parameter
+   Example 1.4. Set “setid_col” parameter
 ...
 modparam("dispatcher", "setid_col", "groupid")
 ...
@@ -507,9 +507,9 @@ modparam("dispatcher", "setid_col", "groupid")
 
    The column's name in the database storing the destination sip URI.
 
-   Default value is "destination".
+   Default value is “destination”.
 
-   Example 1.5. Set "destination_col" parameter
+   Example 1.5. Set “destination_col” parameter
 ...
 modparam("dispatcher", "destination_col", "uri")
 ...
@@ -519,9 +519,9 @@ modparam("dispatcher", "destination_col", "uri")
    The column's name in the database storing the flags for the destination
    URI.
 
-   Default value is "flags".
+   Default value is “flags”.
 
-   Example 1.6. Set "flags_col" parameter
+   Example 1.6. Set “flags_col” parameter
 ...
 modparam("dispatcher", "flags_col", "dstflags")
 ...
@@ -531,9 +531,9 @@ modparam("dispatcher", "flags_col", "dstflags")
    The column's name in the database storing the priority for destination
    URI.
 
-   Default value is "priority".
+   Default value is “priority”.
 
-   Example 1.7. Set "priority_col" parameter
+   Example 1.7. Set “priority_col” parameter
 ...
 modparam("dispatcher", "priority_col", "dstpriority")
 ...
@@ -543,9 +543,9 @@ modparam("dispatcher", "priority_col", "dstpriority")
    The column's name in the database storing the attributes for
    destination URI.
 
-   Default value is "attrs".
+   Default value is “attrs”.
 
-   Example 1.8. Set "attrs_col" parameter
+   Example 1.8. Set “attrs_col” parameter
 ...
 modparam("dispatcher", "attrs_col", "dstattrs")
 ...
@@ -556,9 +556,9 @@ modparam("dispatcher", "attrs_col", "dstattrs")
    when that is already set. If set to 0, will return error when the
    destination address is already set.
 
-   Default value is "1".
+   Default value is “1”.
 
-   Example 1.9. Set the "force_dst" parameter
+   Example 1.9. Set the “force_dst” parameter
 ...
 modparam("dispatcher", "force_dst", 1)
 ...
@@ -577,9 +577,9 @@ modparam("dispatcher", "force_dst", 1)
    destination set in XAPVs, and use these XAVPs to try next address if
    the current-tried destination fails.
 
-   Default value is "0".
+   Default value is “0”.
 
-   Example 1.10. Set the "flags" parameter
+   Example 1.10. Set the “flags” parameter
 ...
 modparam("dispatcher", "flags", 3)
 ...
@@ -591,9 +591,9 @@ modparam("dispatcher", "flags", 3)
    useful when wanting to send the call to an announcement server saying:
    "the gateways are full, try later".
 
-   Default value is "0".
+   Default value is “0”.
 
-   Example 1.11. Set the "use_default" parameter
+   Example 1.11. Set the “use_default” parameter
 ...
 modparam("dispatcher", "use_default", 1)
 ...
@@ -614,9 +614,9 @@ Note
 
    You must set this parameter if you want to do load balancing fail over.
 
-   Default value is "_dsdst_".
+   Default value is “_dsdst_”.
 
-   Example 1.12. Set the "xavp_dst" parameter
+   Example 1.12. Set the “xavp_dst” parameter
 ...
 modparam("dispatcher", "xavp_dst", "_dsdst_")
 ...
@@ -642,10 +642,10 @@ modparam("dispatcher", "xavp_dst", "_dsdst_")
      * attrs - the attributes - they are added if xavp_dst_mode does not
        have the bit 1 set (value 1).
 
-   Default value is "0" (add grp, uri, sock, attr and optionally dstid
+   Default value is “0” (add grp, uri, sock, attr and optionally dstid
    fields).
 
-   Example 1.13. Set the "xavp_dst_mode" parameter
+   Example 1.13. Set the “xavp_dst_mode” parameter
 ...
     modparam("dispatcher", "xavp_dst_mode", 1)
 ...
@@ -658,9 +658,9 @@ modparam("dispatcher", "xavp_dst", "_dsdst_")
    dispatcher routing context. The XAVP can hold the next fields: cnt -
    the number of addresses selected for routing.
 
-   Default value is "_dsctx_".
+   Default value is “_dsctx_”.
 
-   Example 1.14. Set the "xavp_ctx" parameter
+   Example 1.14. Set the “xavp_ctx” parameter
 ...
 modparam("dispatcher", "xavp_ctx", "_dsctx_")
 ...
@@ -671,9 +671,9 @@ modparam("dispatcher", "xavp_ctx", "_dsctx_")
    parameter. The cnt field is added if xavp_cnt_mode does not have the
    bit 1 set.
 
-   Default value is "0" (add all fields).
+   Default value is “0” (add all fields).
 
-   Example 1.15. Set the "xavp_ctx_mode" parameter
+   Example 1.15. Set the “xavp_ctx_mode” parameter
 ...
 modparam("dispatcher", "xavp_ctx_mode", 1)
 ...
@@ -687,7 +687,7 @@ Note
    You must set this parameter if you want do hashing over custom message
    parts.
 
-   Default value is "null" - disabled.
+   Default value is “null” - disabled.
 
    Example 1.16. Use $avp(hash) for hashing:
 ...
@@ -704,9 +704,9 @@ modparam("dispatcher", "hash_pvar", "hash the $fU@$ci")
    The name of the PV where to store the set ID (group ID) when calling
    ds_is_from_list() with no parameter.
 
-   Default value is "null" - don't set PV.
+   Default value is “null” - don't set PV.
 
-   Example 1.18. Set the "setid_pvname" parameter
+   Example 1.18. Set the “setid_pvname” parameter
 ...
 modparam("dispatcher", "setid_pvname", "$var(setid)")
 ...
@@ -716,9 +716,9 @@ modparam("dispatcher", "setid_pvname", "$var(setid)")
    The name of the PV where to store the attributes of matching address
    when calling ds_is_from_list().
 
-   Default value is "null" - don't set PV.
+   Default value is “null” - don't set PV.
 
-   Example 1.19. Set the "attrs_pvname" parameter
+   Example 1.19. Set the “attrs_pvname” parameter
 ...
 modparam("dispatcher", "attrs_pvname", "$var(attrs)")
 ...
@@ -729,9 +729,9 @@ modparam("dispatcher", "attrs_pvname", "$var(attrs)")
    the gateways. Pinging gateways feature depends on ds_ping_interval
    parameter.
 
-   Default value is "OPTIONS".
+   Default value is “OPTIONS”.
 
-   Example 1.20. Set the "ds_ping_method" parameter
+   Example 1.20. Set the “ds_ping_method” parameter
 ...
 modparam("dispatcher", "ds_ping_method", "INFO")
 ...
@@ -742,9 +742,9 @@ modparam("dispatcher", "ds_ping_method", "INFO")
    to the failed gateways. This method is only available, if compiled with
    the probing of failed gateways enabled.
 
-   Default value is "sip:dispatcher@localhost".
+   Default value is “sip:dispatcher@localhost”.
 
-   Example 1.21. Set the "ds_ping_from" parameter
+   Example 1.21. Set the “ds_ping_from” parameter
 ...
 modparam("dispatcher", "ds_ping_from", "sip:proxy@sip.somehost.com")
 ...
@@ -754,11 +754,11 @@ modparam("dispatcher", "ds_ping_from", "sip:proxy@sip.somehost.com")
    With this parameter you can define the interval for sending a request
    to a gateway marked as inactive upon a failed request routing to it.
    This parameter is only used, when the TM-Module is loaded. If set to
-   "0", the pinging of inactive gateway is disabled.
+   “0”, the pinging of inactive gateway is disabled.
 
-   Default value is "0".
+   Default value is “0”.
 
-   Example 1.22. Set the "ds_ping_interval" parameter
+   Example 1.22. Set the “ds_ping_interval” parameter
 ...
 modparam("dispatcher", "ds_ping_interval", 30)
 ...
@@ -768,9 +768,9 @@ modparam("dispatcher", "ds_ping_interval", 30)
    If greater than 0, its value is used to set the "fr_timer" value for
    the local transactions created to send out the OPTIONS pings.
 
-   Default value is "0" (not set).
+   Default value is “0” (not set).
 
-   Example 1.23. Set the "ds_ping_fr_timer" parameter
+   Example 1.23. Set the “ds_ping_fr_timer” parameter
 ...
 modparam("dispatcher", "ds_ping_fr_timer", 10)
 ...
@@ -784,9 +784,9 @@ modparam("dispatcher", "ds_ping_fr_timer", 10)
    The number of attempts can be set with this parameter. This parameter
    can be modified via ser config framework.
 
-   Default value is "1" (set inactive with first failure).
+   Default value is “1” (set inactive with first failure).
 
-   Example 1.24. Set the "ds_probing_threshold" parameter
+   Example 1.24. Set the “ds_probing_threshold” parameter
 ...
 modparam("dispatcher", "ds_probing_threshold", 10)
 ...
@@ -799,9 +799,9 @@ modparam("dispatcher", "ds_probing_threshold", 10)
    with this parameter. This parameter can be modified via ser config
    framework.
 
-   Default value is "1" (set active with first success).
+   Default value is “1” (set active with first success).
 
-   Example 1.25. Set the "ds_inactive_threshold" parameter
+   Example 1.25. Set the “ds_inactive_threshold” parameter
 ...
 modparam("dispatcher", "ds_inactive_threshold", 10)
 ...
@@ -823,9 +823,9 @@ modparam("dispatcher", "ds_inactive_threshold", 10)
    the case of no response from the remote server, and this internal code
    408 is accepted as valid value.
 
-   Default value is "" (only 200 OK is accepted).
+   Default value is “” (only 200 OK is accepted).
 
-   Example 1.26. Set the "ds_ping_reply_codes" parameter
+   Example 1.26. Set the “ds_ping_reply_codes” parameter
 ...
 modparam("dispatcher", "ds_ping_reply_codes", "class=2;code=403;code=488;class=3
 ")
@@ -852,9 +852,9 @@ modparam("dispatcher", "ds_ping_reply_codes", "class=2;code=403;code=488;class=3
        selected gateways to be probed continually, regardless of state
        changes.
 
-   Default value is "0".
+   Default value is “0”.
 
-   Example 1.27. Set the "ds_probing_mode" parameter
+   Example 1.27. Set the “ds_probing_mode” parameter
 ...
 modparam("dispatcher", "ds_probing_mode", 1)
 ...
@@ -866,7 +866,7 @@ modparam("dispatcher", "ds_probing_mode", 1)
      * If set to 0, disable latency measurement.
      * If set to 1, enable latency measurement.
 
-   Default value is "0".
+   Default value is “0”.
 
    Example 1.28. accessing the metrics
 # using the command :
@@ -890,7 +890,7 @@ estimator_alpha
 }
 ...
 
-   Example 1.29. Set the "ds_ping_latency_stats" parameter
+   Example 1.29. Set the “ds_ping_latency_stats” parameter
 ...
 modparam("dispatcher", "ds_ping_latency_stats", 1)
 ...
@@ -903,9 +903,9 @@ modparam("dispatcher", "ds_ping_latency_stats", 1)
      * If set to 1, stats for existing destinations will persist across
        reloads.
 
-   Default value is "0".
+   Default value is “0”.
 
-   Example 1.30. Set the "ds_retain_latency_stats" parameter
+   Example 1.30. Set the “ds_retain_latency_stats” parameter
 ...
 modparam("dispatcher", "ds_retain_latency_stats", 1)
 ...
@@ -919,9 +919,9 @@ modparam("dispatcher", "ds_retain_latency_stats", 1)
    divided by 1000 and stored as float. For example, if you want to set
    the alpha to be 0.25, use value 250 here.
 
-   Default value is "100 => 0.1".
+   Default value is “100 => 0.1”.
 
-   Example 1.31. Set the "ds_latency_estimator_alpha" parameter
+   Example 1.31. Set the “ds_latency_estimator_alpha” parameter
 ...
 modparam("dispatcher", "ds_latency_estimator_alpha", 900)
 ...
@@ -933,9 +933,9 @@ modparam("dispatcher", "ds_latency_estimator_alpha", 900)
    a hash table with 256 slots). It must be greater than 0 to enable call
    load dispatching feature (alg 10).
 
-   Default value is "0".
+   Default value is “0”.
 
-   Example 1.32. Set the "ds_hash_size" parameter
+   Example 1.32. Set the “ds_hash_size” parameter
 ...
 modparam("dispatcher", "ds_hash_size", 9)
 ...
@@ -945,9 +945,9 @@ modparam("dispatcher", "ds_hash_size", 9)
    Expiration time in seconds to remove the load on a destination if no
    BYE was received meanwhile.
 
-   Default value is "7200".
+   Default value is “7200”.
 
-   Example 1.33. Set the "ds_hash_expire" parameter
+   Example 1.33. Set the “ds_hash_expire” parameter
 ...
 modparam("dispatcher", "ds_hash_expire", 3600)
 ...
@@ -958,9 +958,9 @@ modparam("dispatcher", "ds_hash_expire", 3600)
    200 for INVITE was received meanwhile and state updated with
    ds_load_update().
 
-   Default value is "7200".
+   Default value is “7200”.
 
-   Example 1.34. Set the "ds_hash_initexpire" parameter
+   Example 1.34. Set the “ds_hash_initexpire” parameter
 ...
 modparam("dispatcher", "ds_hash_initexpire", 60)
 ...
@@ -970,9 +970,9 @@ modparam("dispatcher", "ds_hash_initexpire", 60)
    Time interval in seconds to scan internal hash table with call load
    dispatching data for expired items.
 
-   Default value is "30".
+   Default value is “30”.
 
-   Example 1.35. Set the "ds_hash_check_interval" parameter
+   Example 1.35. Set the “ds_hash_check_interval” parameter
 ...
 modparam("dispatcher", "ds_hash_check_interval", 60)
 ...
@@ -983,7 +983,7 @@ modparam("dispatcher", "ds_hash_check_interval", 60)
 
    By default no outbound proxy is defined.
 
-   Example 1.36. Set the "outbound_proxy" parameter
+   Example 1.36. Set the “outbound_proxy” parameter
 ...
 modparam("dispatcher", "outbound_proxy", "sip:outbound.example.com")
 ...
@@ -999,7 +999,7 @@ modparam("dispatcher", "outbound_proxy", "sip:outbound.example.com")
    If parameter "ds_default_sockname" is set, then this parameter is
    ignored.
 
-   Example 1.37. Set the "ds_default_socket" parameter
+   Example 1.37. Set the “ds_default_socket” parameter
 ...
 modparam("dispatcher", "ds_default_socket", "udp:192.168.0.125:5060")
 ...
@@ -1015,7 +1015,7 @@ modparam("dispatcher", "ds_default_socket", "udp:192.168.0.125:5060")
    This parameter is used even if "ds_default_socket" parameter is set
    (this parameter has higher priority).
 
-   Example 1.38. Set the "ds_default_sockname" parameter
+   Example 1.38. Set the “ds_default_sockname” parameter
 ...
  listen=udp:1.2.3.4:5060 name "sock1"
 ...
@@ -1027,7 +1027,7 @@ modparam("dispatcher", "ds_default_sockname", "sock1")
    Default socket to be used for sending ping requests when a gateway has
    no "ping_socket" configured.
 
-   Example 1.39. Set the "ds_ping_socket" parameter
+   Example 1.39. Set the “ds_ping_socket” parameter
 ...
 modparam("dispatcher", "ds_ping_socket", "udp:192.168.0.125:5060")
 ...
@@ -1045,9 +1045,9 @@ modparam("dispatcher", "ds_ping_socket", "udp:192.168.0.125:5060")
    performances, because the main timer can be overloaded by taking care
    of transactions retransmissions and expirations of items in memory.
 
-   Default value is "0".
+   Default value is “0”.
 
-   Example 1.40. Set the "ds_timer_mode" parameter
+   Example 1.40. Set the “ds_timer_mode” parameter
 ...
 modparam("dispatcher", "ds_timer_mode", 1)
 ...
@@ -1124,9 +1124,9 @@ end
    no attrs value, to ensure that corresponding XAVP fields for records do
    not get mixed up.
 
-   Default value is "0".
+   Default value is “0”.
 
-   Example 1.43. Set the "ds_attrs_none" parameter
+   Example 1.43. Set the “ds_attrs_none” parameter
 ...
 modparam("dispatcher", "ds_attrs_none", 1)
 ...
@@ -1144,9 +1144,9 @@ modparam("dispatcher", "ds_attrs_none", 1)
    IDs, or additional related info into the 'attrs' XAVP when matching a
    dispatcher set.
 
-   Default value is "empty".
+   Default value is “empty”.
 
-   Example 1.44. Set the "ds_db_extra_attrs" parameter
+   Example 1.44. Set the “ds_db_extra_attrs” parameter
 ...
 modparam("dispatcher", "ds_db_extra_attrs", "socket=socket;pref=prefix")
 ...
@@ -1157,9 +1157,9 @@ modparam("dispatcher", "ds_db_extra_attrs", "socket=socket;pref=prefix")
    address (e.g., invalid URI). If set to 0, it skips the failing address
    and continues with the next ones.
 
-   Default value is "0".
+   Default value is “0”.
 
-   Example 1.45. Set the "ds_load_mode" parameter
+   Example 1.45. Set the “ds_load_mode” parameter
 ...
 modparam("dispatcher", "ds_load_mode", 1)
 ...
@@ -1173,7 +1173,7 @@ modparam("dispatcher", "ds_load_mode", 1)
 
    If set to 0, no rate limit is configured.
 
-   Default value is "0".
+   Default value is “0”.
 
    Example 1.46. Set reload_delta parameter
 ...
@@ -1194,9 +1194,9 @@ modparam("dispatcher", "reload_delta", 5)
        lookup. NAPTR is done if protocol and port are not set. SRV is done
        if port is not set.
 
-   Default value is "1".
+   Default value is “1”.
 
-   Example 1.47. Set the "ds_dns_mode" parameter
+   Example 1.47. Set the “ds_dns_mode” parameter
 ...
 modparam("dispatcher", "ds_dns_mode", 2)
 ...
@@ -1206,9 +1206,9 @@ modparam("dispatcher", "ds_dns_mode", 2)
    The interval in seconds to periodically refresh the DNS queries for
    destination addresses if ds_dns_mode has value 4 set.
 
-   Default value is "600".
+   Default value is “600”.
 
-   Example 1.48. Set the "ds_dns_interval" parameter
+   Example 1.48. Set the “ds_dns_interval” parameter
 ...
 modparam("dispatcher", "ds_interval_mode", 1800)
 ...
@@ -1227,9 +1227,9 @@ modparam("dispatcher", "ds_interval_mode", 1800)
    When enabled, up to 32 resolved addresses per destination are stored
    and checked during matching.
 
-   Default value is "0" (disabled).
+   Default value is “0” (disabled).
 
-   Example 1.49. Set the "ds_dns_match_all" parameter
+   Example 1.49. Set the “ds_dns_match_all” parameter
 ...
 modparam("dispatcher", "ds_dns_match_all", 1)
 ...
@@ -1240,9 +1240,9 @@ modparam("dispatcher", "ds_dns_match_all", 1)
    dones inside this module. If 0, this TTL is not set, result and core
    values are used.
 
-   Default value is "0".
+   Default value is “0”.
 
-   Example 1.50. Set the "ds_dns_ttl" parameter
+   Example 1.50. Set the “ds_dns_ttl” parameter
 ...
 modparam("dispatcher", "ds_interval_mode", 7200)
 ...
@@ -1289,24 +1289,24 @@ modparam("dispatcher", "ds_interval_mode", 7200)
        be an integer or a variable holding an integer.
      * alg - the algorithm used to select the destination address. The
        parameter can be an integer or a variable holding an integer.
-          + "0" - hash over Call-ID
-          + "1" - hash over From-URI.
-          + "2" - hash over To-URI.
-          + "3" - hash over Request-URI user.
-          + "4" - round-robin (next destination).
-          + "5" - hash over authorization-username (from
+          + “0” - hash over Call-ID
+          + “1” - hash over From-URI.
+          + “2” - hash over To-URI.
+          + “3” - hash over Request-URI user.
+          + “4” - round-robin (next destination).
+          + “5” - hash over authorization-username (from
             Proxy-Authorization or Authorization headers). If no username
             is found, round robin is used.
-          + "6" - random destination (using rand()).
-          + "7" - hash over the content of PVs string. Note: This works
+          + “6” - random destination (using rand()).
+          + “7” - hash over the content of PVs string. Note: This works
             only when the parameter hash_pvar is set.
-          + "8" - select destination sorted by priority attribute value
+          + “8” - select destination sorted by priority attribute value
             (serial forking ordered by priority).
-          + "9" - use weight based load distribution. You have to set the
+          + “9” - use weight based load distribution. You have to set the
             attribute 'weight' for each address (gateway) in destination
             set. See also the description of the 'weight' attribute in the
             'Special Attributes' section.
-          + "10" - use call load distribution. You have to set the
+          + “10” - use call load distribution. You have to set the
             attribute 'duid' (as an unique string id) per each address in
             destination set. Also, you must set the parameter
             'ds_hash_size'.
@@ -1321,7 +1321,7 @@ modparam("dispatcher", "ds_interval_mode", 7200)
             on each address can change.
             This algorithm can be used only for dispatching INVITE
             requests as it is the only SIP method creating a SIP call.
-          + "11" - use relative weight based load distribution. You have
+          + “11” - use relative weight based load distribution. You have
             to set the attribute 'rweight' per each address in destination
             set. Active host usage probability is rweight/(SUM of all
             active host rweights in destination group).
@@ -1351,14 +1351,14 @@ modparam("dispatcher", "ds_interval_mode", 7200)
             the ratio of estimated congestion ms.
             See also the description of the 'rweight' attribute in the
             'Special Attributes' section.
-          + "12" - dispatch to all destinations in setid at once (parallel
+          + “12” - dispatch to all destinations in setid at once (parallel
             forking). Note that the XAVPs are no longer set with the
             values of the destination records, no re-routing making sense
             in this case. A side effect is that marking the one
             destination as inactive is not possible if the transaction
             fails (which means that all branches failed, or in other
             words, all the destinations were not answering the call).
-          + "13" - latency optimized dispatching
+          + “13” - latency optimized dispatching
             - The algorithm will load balance using round-robin
             prioritizing the gateways with the highest priority.
             - If ds_ping_latency_stats is active the algorithm will adjust
@@ -1386,21 +1386,21 @@ GATEWAY | PRIORITY | ESTIMATED | ADJUSTED | LOAD
 With congestion control the formula becomes :
     CONGESTION_MS = CURRENT_LATENCY_MS - NORMAL_CONDITION_LATENCY_MS
     ADJUSTED_PRIORITY = PRIORITY - (CONGESTION_MS/PRIORITY)
-          + "64" - round-robin (next destination) with over load control
+          + “64” - round-robin (next destination) with over load control
             (destination record is skipped based on over load control
             rate).
-          + "14" - round-robin (4) if all the destinations in the group
+          + “14” - round-robin (4) if all the destinations in the group
             have the same priority and the priority is greater than 0,
             otherwise serial dispatching (8).
-          + "15" - priority and weight based distribution (SRV-style).
+          + “15” - priority and weight based distribution (SRV-style).
             This algorithm was implemented to help replicate DNS SRV
             record selection logic within the dispatcher.
             It first selects all active destinations that share the best
-            (lowest) priority value � following the SRV convention where a
-            lower priority number means higher preference. Calls are then
-            distributed among those destinations according to their weight
-            attribute. If the weights are not set, traffic is distributed
-            equally among the selected destinations.
+            (lowest) priority value â following the SRV convention where
+            a lower priority number means higher preference. Calls are
+            then distributed among those destinations according to their
+            weight attribute. If the weights are not set, traffic is
+            distributed equally among the selected destinations.
             When all destinations at the current best priority become
             inactive, the algorithm automatically recalculates the
             distribution and falls back to destinations at the next
@@ -1417,8 +1417,8 @@ If gateways 1 and 2 become inactive:
 GATEWAY | PRIORITY | WEIGHT | LOAD DISTRIBUTION
    3    |    20    |   50   |   50%
    4    |    20    |   50   |   50%
-          + "16" - pressure based dispatching. Each destination's pressure
-            is initialized from its unsigned "pressure" attribute when the
+          + “16” - pressure based dispatching. Each destination's pressure
+            is initialized from its unsigned “pressure” attribute when the
             dispatcher list is loaded or reloaded. When the attribute is
             missing, pressure is initialized to 0. The active destination
             with the lowest pressure is selected. If several destinations
@@ -1429,7 +1429,7 @@ GATEWAY | PRIORITY | WEIGHT | LOAD DISTRIBUTION
             Runtime updates preserve the current pressure; reload the
             dispatcher list to initialize pressure again from the
             configured attribute.
-          + "X" - if the algorithm is not implemented, the first entry in
+          + “X” - if the algorithm is not implemented, the first entry in
             set is chosen.
      * limit - the maximum number of items to be stored in XAVP list for
        further fail-overs (the first selected destination and default
@@ -1605,7 +1605,7 @@ failure_route[REROUTE] {
    has been stored. A missing or zero value means no limit.
 
    The function returns true if at least one target was resolved and
-   stored. The generated XAVP records contain the "uri" field and can be
+   stored. The generated XAVP records contain the “uri” field and can be
    used by ds_next_dst() for serial failover when bit 2 of the flags
    parameter is set.
 
@@ -1978,11 +1978,11 @@ event_route[dialog:failed] {
 
    Parameters:
      * _state_ : state of the destination address
-          + "a": active
-          + "i": inactive
-          + "t": trying
-          + "d": disabled
-       The states "a", "i" or "t" can be followed by "p" to set probing
+          + “a”: active
+          + “i”: inactive
+          + “t”: trying
+          + “d”: disabled
+       The states “a”, “i” or “t” can be followed by “p” to set probing
        mode (e.g. 'ap', 'ip' or 'tp').
      * _group_: destination group id
      * _address_: address of the destination in the _group_ or 'all' to
@@ -2032,12 +2032,12 @@ DEST: {
 ...
 
    FLAGS consist out of 2 letters. First letter describe status of
-   destination: A-active, I � inactive, T � trying, D � disabled. Second
-   letter might be P or X. P is for probing, so AP means destination is
-   active and it is tested by SIP options continuously. X means that there
-   are no probing or sip pinging. So AX means that destination is assumed
-   as active and it is not tested by SIP options. DX respectively is
-   disabled destination that is not tested, etc.
+   destination: A-active, I â inactive, T â trying, D â disabled.
+   Second letter might be P or X. P is for probing, so AP means
+   destination is active and it is tested by SIP options continuously. X
+   means that there are no probing or sip pinging. So AX means that
+   destination is assumed as active and it is not tested by SIP options.
+   DX respectively is disabled destination that is not tested, etc.
 
 5.4.  dispatcher.show
 
@@ -2183,8 +2183,8 @@ kamcmd dispatcher.load_rm 2 gateway-a 7f3d2@example.net
 
    Parameters:
      * _state_ : state of sending keepalives
-          + "0": inactive (don't send)
-          + "1": active (send)
+          + “0”: inactive (don't send)
+          + “1”: active (send)
 
    If the state parameter is missing, the current state is returned. When
    state is changed, new and old values of the state are returned. Default
@@ -2501,8 +2501,8 @@ kamcmd dispatcher.rweight_gset 2 50 30 20
      * 'sockmap' - sets local sending sockets by transport for dispatched
        requests and OPTIONS keepalives. Its value is a slash-separated
        list in the form
-       "udp:sockname-udp/tcp:sockname-tcp/tls:sockname-tls/sctp:sockname-s
-       ctp", where each value is a configured socket name. TCP is used for
+       “udp:sockname-udp/tcp:sockname-tcp/tls:sockname-tls/sctp:sockname-s
+       ctp”, where each value is a configured socket name. TCP is used for
        WS and TLS is used for WSS. The appropriate socket is selected
        after DNS resolves the transport, including during DNS failover.
        For a mapped transport, this attribute takes precedence over

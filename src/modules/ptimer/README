@@ -12,7 +12,7 @@ Tyler Moore
    dOpenSource
    <tmoore@dopensource.com>
 
-   Copyright � 2025 Tyler Moore, dOpenSource
+   Copyright © 2025 Tyler Moore, dOpenSource
      __________________________________________________________________
 
    Table of Contents
@@ -166,7 +166,7 @@ Chapter 1. Admin Guide
        for each loop iteration. The current slice and number of tasks are
        available via the pseudo variables. Tasks are split using an
        interval splitting algorithm:
-tasks(i) = 7<((i + 1) * n) / k7> - 7<(i * n) / k7>
+tasks(i) = ⌊((i + 1) * n) / k⌋ − ⌊(i * n) / k⌋
        Where, n = total tasks, k = number of slices, and i = current slice
        index. For simplicity, the number of tasks assigned to each worker
        is roughly:

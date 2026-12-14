@@ -10,7 +10,7 @@ Daniel-Constantin Mierla
 
    <miconda@gmail.com>
 
-   Copyright � 2010 Daniel-Constantin Mierla (asipto.com)
+   Copyright © 2010 Daniel-Constantin Mierla (asipto.com)
      __________________________________________________________________
 
    Table of Contents
@@ -211,7 +211,7 @@ Chapter 1. Admin Guide
    startup. You can change the value at runtime without restart, globally
    or per process.
 
-   Default value is "0" (disabled).
+   Default value is “0” (disabled).
 
    Example 1.1. Set cfgtrace parameter
 ...
@@ -225,7 +225,7 @@ modparam("debugger", "cfgtrace", 1)
    messages shorter when not including other configuration files in the
    main one.
 
-   Default value is "0".
+   Default value is “0”.
 
    Example 1.2. Set cfgtrace_format parameter
 ...
@@ -237,7 +237,7 @@ modparam("debugger", "cfgtrace_format", 1)
    Control whether every line (global) breakpoint is enabled or disabled
    at startup.
 
-   Default value is "0" (disabled).
+   Default value is “0” (disabled).
 
    Example 1.3. Set breakpoint parameter
 ...
@@ -248,7 +248,7 @@ modparam("debugger", "breakpoint", 1)
 
    What log level is to be used to print module-specific messages.
 
-   Default value is "-1" (L_ERR).
+   Default value is “-1” (L_ERR).
 
    Example 1.4. Set log_level parameter
 ...
@@ -259,7 +259,7 @@ modparam("debugger", "log_level", 1)
 
    What log level name is to be used to print cfg trace messages.
 
-   Default value is "NULL" (use default log names).
+   Default value is “NULL” (use default log names).
 
    Example 1.5. Set log_level_name parameter
 ...
@@ -272,7 +272,7 @@ modparam("debugger", "log_level_name", "exec")
    using this setting, you can configure syslog to send debug messages to
    a separate log channel, like a specific kamailio-debug log file.
 
-   Default value is "NULL" (default from core).
+   Default value is “NULL” (default from core).
 
    Example 1.6. Set log_facility parameter
 ...
@@ -283,7 +283,7 @@ modparam("debugger", "log_facility", "LOG_DAEMON")
 
    String to print before any module-specific messages.
 
-   Default value is "*** cfgtrace:".
+   Default value is “*** cfgtrace:”.
 
    Example 1.7. Set log_prefix parameter
 ...
@@ -295,7 +295,7 @@ modparam("debugger", "log_prefix", "from-debugger-with-love:")
    Microseconds to sleep before checking for new commands when waiting at
    a breakpoint.
 
-   Default value is "100000" (that is 0.1 sec).
+   Default value is “100000” (that is 0.1 sec).
 
    Example 1.8. Set step_usleep parameter
 ...
@@ -309,7 +309,7 @@ modparam("debugger", "step_usleep", 500000)
    blocking RPC process forever in case the worker process 'forgets' to
    write back a reply.
 
-   Default value is "200".
+   Default value is “200”.
 
    Example 1.9. Set step_loops parameter
 ...
@@ -325,7 +325,7 @@ modparam("debugger", "step_loops", 100)
    configured by mod_level or mod_facility. This parameter is accessible
    readonly via the Kamailio config framework.
 
-   Default value is "0" - feature disabled.
+   Default value is “0” - feature disabled.
 
    Example 1.10. Set mod_hash_size parameter
 ...
@@ -338,7 +338,7 @@ modparam("debugger", "mod_hash_size", 5)
    This parameter is tunable via the Kamailio config framework. To use per
    module log level you also have to set mod_hash_size.
 
-   Default value is "0".
+   Default value is “0”.
 
    Example 1.11. Set mod_level_mode parameter
 ...
@@ -364,7 +364,7 @@ modparam("debugger", "mod_level", "tm=3")
    This parameter is tunable via the Kamailio config framework. To use per
    module log facility you also have to set mod_hash_size.
 
-   Default value is "0".
+   Default value is “0”.
 
    Example 1.13. Set mod_facility_mode parameter
 ...
@@ -393,7 +393,7 @@ modparam("debugger", "mod_facility", "debugger=LOG_LOCAL1")
    Enable or disable log assign actions on config (0 - disabled, 1 -
    enabled).
 
-   Default value is "0".
+   Default value is “0”.
 
    Example 1.15. Set log_assign parameter
 ...
@@ -405,7 +405,7 @@ modparam("debugger", "log_assign", 1)
    If set, before each config action is done pkg memory check, useful to
    detect buffer overflows.
 
-   Default value is "0" (disabled).
+   Default value is “0” (disabled).
 
    Example 1.16. Set cfgpkgcheck parameter
 ...
@@ -417,7 +417,7 @@ modparam("debugger", "cfgpkgcheck", 1)
    Used to enable or disable the ability to reset the msgid ($mi) through
    the dbg.reset_msgid RPC command. (0 - disabled, 1 - enabled).
 
-   Default value is "0" - feature disabled.
+   Default value is “0” - feature disabled.
 
    Example 1.17. Set reset_msgid parameter
 ...
@@ -429,7 +429,7 @@ modparam("debugger", "reset_msgid", 1)
    Control whether the cfgt module is enabled or disabled at startup.
    Module cfgt needs to be loaded before.
 
-   Default value is "0" (disabled).
+   Default value is “0” (disabled).
 
    Example 1.18. Set cfgtest parameter
 ...

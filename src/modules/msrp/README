@@ -14,7 +14,7 @@ Alex Balashov
 
    <abalashov@evaristesys.com>
 
-   Copyright � 2012 asipto.com
+   Copyright © 2012 asipto.com
      __________________________________________________________________
 
    Table of Contents
@@ -184,7 +184,7 @@ Chapter 1. Admin Guide
 3.1. sipmsg (int)
 
    If set to 1, the module will build a SIP message from MSRP frame
-   headers, providing it to "event_route[msrp:frame-in]". All the config
+   headers, providing it to “event_route[msrp:frame-in]”. All the config
    file functions (apart from SIP request relay) that can be used in a
    request route block can be used in the MSRP event_route.
 
@@ -221,7 +221,7 @@ modparam("msrp", "timer_interval", 90)
 
 3.4. auth_min_expires (int)
 
-   The minimum value accepted for the "Expires" header in AUTH requests.
+   The minimum value accepted for the “Expires” header in AUTH requests.
 
    Default value is '60'.
 
@@ -232,7 +232,7 @@ modparam("msrp", "auth_min_expires", 90)
 
 3.5. auth_max_expires (int)
 
-   The maximum value accepted for "Expires" header in AUTH requests.
+   The maximum value accepted for “Expires” header in AUTH requests.
 
    Default value is '3600'.
 
