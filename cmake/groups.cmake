@@ -382,6 +382,9 @@ set(MOD_LIST_RTP_MEDIA_SERVER rtp_media_server)
 # modules depending on curl and secp256k1 library
 set(MOD_LIST_AUTH_BLOCKCHAIN auth_web3 auth_arnacon)
 
+# * modules depending on msgpack library
+set(MOD_LIST_MSGPACK ndb_tarantool)
+
 # * all modules
 set(MOD_LIST_ALL
     ${MOD_LIST_BASIC}
@@ -452,6 +455,7 @@ set(MOD_LIST_ALL
     ${MOD_LIST_GCRYPT}
     ${MOD_LIST_RTP_MEDIA_SERVER}
     ${MOD_LIST_AUTH_BLOCKCHAIN}
+    ${MOD_LIST_MSGPACK}
 )
 
 # sort the list
@@ -692,6 +696,9 @@ set(MODULE_GROUP_KRTP_MEDIA_SERVER ${MOD_LIST_RTP_MEDIA_SERVER})
 # K auth_blockchain modules
 set(MODULE_GROUP_KAUTH_BLOCKCHAIN ${MOD_LIST_AUTH_BLOCKCHAIN})
 
+# K msgpack modules
+set(MODULE_GROUP_KMSGPACK ${MOD_LIST_MSGPACK})
+
 # list of static modules
 set(STATIC_MODULES "")
 
@@ -760,6 +767,7 @@ set(MODULE_GROUP_PACKAGE_GROUPS
     KSECSIPID
     KRTP_MEDIA_SERVER
     KAUTH_BLOCKCHAIN
+    KMSGPACK
 )
 
 # Add group names to available group and provide "ALL_PACKAGED" as well
