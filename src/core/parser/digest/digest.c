@@ -148,6 +148,15 @@ dig_err_t check_dig_cred(dig_cred_t *_c)
 			res |= E_DIG_NC;
 	}
 
+	/* Session algorithms need cnonce even when qop is not present */
+	if((_c->alg.alg_parsed == ALG_MD5SESS
+			   || _c->alg.alg_parsed == ALG_SHA256SESS
+			   || _c->alg.alg_parsed == ALG_SHA512SESS
+			   || _c->alg.alg_parsed == ALG_SHA512_256SESS)
+			&& _c->cnonce.s == 0) {
+		res |= E_DIG_CNONCE;
+	}
+
 	return res;
 }
 
