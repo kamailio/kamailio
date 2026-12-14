@@ -155,4 +155,46 @@ deb:
 			$(DPKG_BUILDPACKAGE) -rfakeroot -tc -uc -us; \
 		fi
 
+# Install a Debian systemd unit and default configuration for the CMake build.
+.PHONY: install_systemd_debian install-systemd-debian
+install_systemd_debian install-systemd-debian:
+	@test -f "$(BUILD_DIR)/CMakeCache.txt" || \
+		{ echo "configure $(BUILD_DIR) with CMake before installing systemd files" >&2; exit 1; }
+	@test -f pkg/kamailio/deb/debian/kamailio.service \
+		&& test -f pkg/kamailio/deb/debian/kamailio.default || \
+		{ echo "Debian systemd templates not found" >&2; exit 1; }
+	@test "$$(id -u)" -eq 0 || \
+		{ echo "run make install-systemd-debian as root" >&2; exit 1; }
+	@set -e; \
+		$(GET_CMAKE_VAR); \
+		name=$$(get_cmake_var MAIN_NAME); \
+		cfgname=$$(get_cmake_var CFG_NAME); \
+		sbindir=$$(get_cmake_var CMAKE_INSTALL_FULL_SBINDIR); \
+		sysconfdir=$$(get_cmake_var CMAKE_INSTALL_FULL_SYSCONFDIR); \
+		sed -e "s#Description=Kamailio#Description=$$name#g" \
+			-e "s#User=kamailio#User=$$name#g" \
+			-e "s#Group=kamailio#Group=$$name#g" \
+			-e "s#RuntimeDirectory=kamailio#RuntimeDirectory=$$name#g" \
+			-e "s#ExecStart=/usr/sbin/kamailio#ExecStart=$$sbindir/$$name#g" \
+			-e "s#/run/kamailio/kamailio.pid#/run/$$name/$$name.pid#g" \
+			-e "s#EnvironmentFile=-/etc/default/kamailio#EnvironmentFile=-/etc/default/$$name#g" \
+			-e "s#CFGFILE=/etc/kamailio/kamailio.cfg#CFGFILE=$$sysconfdir/$$name/$$cfgname.cfg#g" \
+			< pkg/kamailio/deb/debian/kamailio.service \
+			> "/etc/systemd/system/$$name.service"; \
+		sed -e 's/^#RUN_KAMAILIO=yes/RUN_KAMAILIO=yes/' \
+			-e 's/^RUN_KAMAILIO=no/RUN_KAMAILIO=yes/' \
+			< pkg/kamailio/deb/debian/kamailio.default \
+			> "/etc/default/$$name"; \
+		mkdir -p "/run/$$name" /etc/tmpfiles.d; \
+		if ! id -u "$$name" >/dev/null 2>&1; then \
+			adduser --quiet --system --group --disabled-password \
+				--shell /bin/false --gecos "$$name" \
+				--home "/run/$$name" "$$name"; \
+		fi; \
+		chown "$$name:$$name" "/run/$$name"; \
+		printf 'D /run/%s 0700 %s %s -\n' "$$name" "$$name" "$$name" \
+			> "/etc/tmpfiles.d/$$name.conf"; \
+		printf 'To enable %s:\n  systemctl daemon-reload\n  systemctl enable %s\n' \
+			"$$name" "$$name"
+
 #
