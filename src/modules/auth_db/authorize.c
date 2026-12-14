@@ -191,8 +191,8 @@ done:
 }
 
 static inline int get_ha1(struct username *_username, str *_domain,
-		const str *_table, ha_alg_t ha_alg, int hash_hex_len, char *_ha1,
-		db1_res_t **res)
+		const str *_table, ha_alg_t ha_alg, int hash_hex_len, str *_nonce,
+		str *_cnonce, char *_ha1, db1_res_t **res)
 {
 	pv_elem_t *cred;
 	db_val_t *dbv;
@@ -290,8 +290,8 @@ static inline int get_ha1(struct username *_username, str *_domain,
 	if(calc_ha1) {
 		/* Only plaintext passwords are stored in database,
 		 * we have to calculate HA1 */
-		auth_api.calc_HA1(
-				ha_alg, &_username->whole, _domain, &result, 0, 0, _ha1);
+		auth_api.calc_HA1(ha_alg, &_username->whole, _domain, &result, _nonce,
+				_cnonce, _ha1);
 		LM_DBG("HA1 string calculated: %s\n", _ha1);
 	} else {
 		if(hash_hex_len <= 0) {
@@ -409,7 +409,7 @@ static int digest_authenticate_hdr(sip_msg_t *msg, str *realm, str *table,
 	ha_alg = authdb_ha_alg(cred->digest.alg.alg_parsed);
 
 	rauth = get_ha1(&cred->digest.username, realm, table, ha_alg, hash_hex_len,
-			ha1, &result);
+			&cred->digest.nonce, &cred->digest.cnonce, ha1, &result);
 	if(rauth < 0) {
 		/* Error while accessing the database */
 		ret = AUTH_ERROR;
