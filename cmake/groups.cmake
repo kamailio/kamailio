@@ -302,6 +302,7 @@ set(MOD_LIST_IMS
     ims_usrloc_scscf
     ims_charging
     ims_ocs
+    ims_rdn
     ims_diameter_server
     ims_ipsec_pcscf
 )
