@@ -148,6 +148,10 @@ dig_err_t check_dig_cred(dig_cred_t *_c)
 			res |= E_DIG_NC;
 	}
 
+	/* MD5-sess needs cnonce even when qop is not present. */
+	if(_c->alg.alg_parsed == ALG_MD5SESS && _c->cnonce.s == 0)
+		res |= E_DIG_CNONCE;
+
 	return res;
 }
 
