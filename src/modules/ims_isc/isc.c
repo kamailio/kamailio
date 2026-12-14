@@ -95,7 +95,8 @@ int isc_mark_get_from_last_branch(struct cell *t, isc_mark *mark)
  * @param t - the transaction
  * @param dst_uri - the destination of the request before
  */
-static void isc_forward_undo(struct sip_msg *msg, struct cell *t, str *dst_uri)
+static void isc_forward_undo(
+		struct sip_msg *msg, struct cell *t, str *dst_uri, int ruri_new)
 {
 	/* the Route to the AS with the mark, and the P-Served-User */
 	isc_mark_drop_route(msg);
@@ -105,9 +106,13 @@ static void isc_forward_undo(struct sip_msg *msg, struct cell *t, str *dst_uri)
 		reset_dst_uri(msg);
 
 	/* in a failure route that is all: the request is the transaction's, and
-	 * the relay appends a branch for every AS */
-	if(!is_route_type(REQUEST_ROUTE))
+	 * the relay appends a branch for every AS; a request resumed after
+	 * t_suspend() gets its unused request URI back */
+	if(!is_route_type(REQUEST_ROUTE)) {
+		if(ruri_new)
+			ruri_mark_new();
 		return;
+	}
 	/* the first relay saved the changes in the transaction's request, which
 	 * builds the requests of failure routes */
 	isc_mark_drop_lumps(t->uas.request->add_rm);
@@ -136,6 +141,13 @@ int isc_forward(struct sip_msg *msg, isc_match *m, isc_mark *mark,
 	ticks_t fr_timeout, fr_inv_timeout;
 	str dst_uri = STR_NULL;
 	int ret;
+	/* 3GPP TS 23.218 6.4.2 and 6.5.2: after fetching an unregistered
+	 * served user's profile, the S-CSCF applies its iFC and forwards a
+	 * matching initial request to the selected AS. Kamailio resumes the
+	 * suspended request via t_continue() in a failure route, where its
+	 * Request-URI can still be unused. A genuine AS failure has already
+	 * used it and needs a new branch for the next AS. */
+	int ruri_new = ruri_get_forking_state();
 
 	// The request's transaction; if there is none yet, creates one. Not
 	// t_get_trans_ident() to find out: it logs an error for every request
@@ -176,8 +188,10 @@ int isc_forward(struct sip_msg *msg, isc_match *m, isc_mark *mark,
 	isc_mark_set(msg, m, mark);
 
 	/* in a failure route the request URI is used up: a branch is needed for
-	 * every AS, whether a mark was found or not */
-	if(status & ISCMARK_FAILURE)
+	 * every AS, whether a mark was found or not; with the request URI still
+	 * unused the relay forwards it, and a branch would send the request to
+	 * the AS a second time */
+	if((status & ISCMARK_FAILURE) && !ruri_new)
 		append_branch(msg, &(msg->first_line.u.request.uri), &(msg->dst_uri), 0,
 				Q_UNSPECIFIED, 0, 0, 0, 0, 0, 0);
 
@@ -225,7 +239,7 @@ int isc_forward(struct sip_msg *msg, isc_match *m, isc_mark *mark,
 		/* IFC_SESSION_CONTINUED: as if the AS let the request through */
 		LM_ERR("Error forwarding message to AS (%.*s): %d, skipped\n",
 				STR_FMT(&m->server_name), ret);
-		isc_forward_undo(msg, t, &dst_uri);
+		isc_forward_undo(msg, t, &dst_uri, ruri_new);
 		ret = ISC_RETURN_SKIPPED;
 	}
 
