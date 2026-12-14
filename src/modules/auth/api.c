@@ -24,11 +24,13 @@
  */
 
 #include <string.h>
+#include <strings.h>
 #include "api.h"
 #include "../../core/dprint.h"
 #include "../../core/parser/digest/digest.h"
 #include "../../core/sr_module.h"
 #include "../../core/ut.h"
+#include "../../core/trim.h"
 #include "../../core/data_lump_rpl.h"
 #include "auth_mod.h"
 #include "nonce.h"
@@ -201,7 +203,7 @@ auth_result_t post_auth(struct sip_msg *msg, struct hdr_field *hdr, char *ha1)
 	int res = AUTHENTICATED;
 	auth_body_t *c;
 	dig_cred_t *d;
-	HASHHEX_SHA256 rspauth;
+	char rspauth[HASHHEXLEN_SHA512 + 1];
 #ifdef USE_OT_NONCE
 	char next_nonce[MAX_NONCE_LEN];
 	int nonce_len;
@@ -270,7 +272,23 @@ auth_result_t post_auth(struct sip_msg *msg, struct hdr_field *hdr, char *ha1)
  */
 int auth_check_response(dig_cred_t *cred, str *method, char *ha1)
 {
-	HASHHEX_SHA256 resp, hent;
+	char resp[HASHHEXLEN_SHA512 + 1];
+	char hent[HASHHEXLEN_SHA512 + 1];
+	str algorithm = cred->alg.alg_str;
+
+	/* The 6.1 branch selects one digest algorithm with auth_algorithm().
+	 * Reject a different client algorithm before using the selected hash. */
+	if(algorithm.s == NULL || algorithm.len == 0) {
+		if(auth_algorithm.len != 3
+				|| strncasecmp(auth_algorithm.s, "MD5", 3) != 0)
+			return BAD_CREDENTIALS;
+	} else {
+		trim(&algorithm);
+		if(algorithm.len != auth_algorithm.len
+				|| strncasecmp(algorithm.s, auth_algorithm.s,
+						   algorithm.len) != 0)
+			return BAD_CREDENTIALS;
+	}
 
 	/*
 	 * First, we have to verify that the response received has
