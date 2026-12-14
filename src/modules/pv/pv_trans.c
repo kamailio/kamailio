@@ -1184,6 +1184,11 @@ int tr_eval_string(
 
 			if(tp->type == TR_PARAM_STRING) {
 				st = tp->v.s;
+				if(st.len <= 0) {
+					LM_ERR("replace p1 is empty (cfg line: %d)\n",
+							get_cfg_crt_line());
+					return -1;
+				}
 			} else {
 				if(pv_get_spec_value(msg, (pv_spec_p)tp->v.data, &v) != 0
 						|| (!(v.flags & PV_VAL_STR)) || v.rs.len <= 0) {
