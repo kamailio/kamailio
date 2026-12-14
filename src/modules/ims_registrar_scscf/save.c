@@ -161,7 +161,9 @@ end:
  */
 static inline int star(udomain_t *_d, str *_a)
 {
+	int ret = 0;
 	impurecord_t *r;
+	contact_for_header_t *contact_header;
 
 	ul.lock_udomain(_d, _a);
 
@@ -169,21 +171,19 @@ static inline int star(udomain_t *_d, str *_a)
 		LM_ERR("failed to remove record from usrloc\n");
 
 		/* Delete failed, try to get corresponding
-         * record structure and send back all existing
-         * contacts
-         */
+		* record structure and send back all existing
+		* contacts
+		*/
 		rerrno = R_UL_DEL_R;
 
 		if(ul.get_impurecord(_d, _a, &r) == 0) {
-			contact_for_header_t **contact_header = 0;
-			build_contact(r, contact_header, 0);
-			free_contact_buf(*contact_header);
-			ul.unlock_udomain(_d, _a);
+			build_contact(r, &contact_header, 0);
+			free_contact_buf(contact_header);
 		}
-		return -1;
+		ret = -1;
 	}
 	ul.unlock_udomain(_d, _a);
-	return 0;
+	return ret;
 }
 
 /*! \brief
