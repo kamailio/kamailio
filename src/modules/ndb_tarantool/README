@@ -17,51 +17,50 @@ Andrei Lashchinskii
 
    1. Admin Guide
 
-        1.1. Overview
-        1.2. Dependencies
+        1. Overview
+        2. Dependencies
 
-              1.2.1. Kamailio Modules
-              1.2.2. External Libraries or Applications
+              2.1. Kamailio Modules
+              2.2. External Libraries or Applications
 
-        1.3. Parameters
+        3. Parameters
 
-              1.3.1. server (string)
-              1.3.2. init_without_tarantool (integer)
-              1.3.3. connect_timeout (integer)
-              1.3.4. cmd_timeout (integer)
-              1.3.5. disable_time (integer)
-              1.3.6. allowed_timeouts (integer)
-              1.3.7. max_response_size (integer)
-              1.3.8. max_response_percent (integer)
-              1.3.9. probe_interval (integer)
-              1.3.10. tcp_keepalive_idle (integer)
-              1.3.11. tcp_keepalive_interval (integer)
-              1.3.12. tcp_keepalive_count (integer)
-              1.3.13. json_buffer_size (integer)
+              3.1. server (string)
+              3.2. init_without_tarantool (integer)
+              3.3. connect_timeout (integer)
+              3.4. cmd_timeout (integer)
+              3.5. disable_time (integer)
+              3.6. allowed_timeouts (integer)
+              3.7. max_response_size (integer)
+              3.8. max_response_percent (integer)
+              3.9. probe_interval (integer)
+              3.10. tcp_keepalive_idle (integer)
+              3.11. tcp_keepalive_interval (integer)
+              3.12. tcp_keepalive_count (integer)
+              3.13. json_buffer_size (integer)
 
-        1.4. Functions
+        4. Functions
 
-              1.4.1. tarantool_call(proc_name, params_json, result_pvar)
-              1.4.2. tarantool_call_srv(srv_name, proc_name, params_json,
+              4.1. tarantool_call(proc_name, params_json, result_pvar)
+              4.2. tarantool_call_srv(srv_name, proc_name, params_json,
                       result_pvar)
 
-              1.4.3. tarantool_eval(expr, params_json, result_pvar)
-              1.4.4. tarantool_eval_srv(srv_name, expr, params_json,
+              4.3. tarantool_eval(expr, params_json, result_pvar)
+              4.4. tarantool_eval_srv(srv_name, expr, params_json,
                       result_pvar)
 
-        1.5. KEMI Exports
+        5. KEMI Exports
 
-              1.5.1. KSR.tarantool.call(proc_name, params_json,
-                      result_pvar)
+              5.1. KSR.tarantool.call(proc_name, params_json, result_pvar)
 
-              1.5.2. KSR.tarantool.call_srv(srv_name, proc_name,
+              5.2. KSR.tarantool.call_srv(srv_name, proc_name,
                       params_json, result_pvar)
 
-              1.5.3. KSR.tarantool.eval(expr, params_json, result_pvar)
-              1.5.4. KSR.tarantool.eval_srv(srv_name, expr, params_json,
+              5.3. KSR.tarantool.eval(expr, params_json, result_pvar)
+              5.4. KSR.tarantool.eval_srv(srv_name, expr, params_json,
                       result_pvar)
 
-        1.6. End-to-End Routing Examples
+        6. End-to-End Routing Examples
 
    List of Examples
 
@@ -82,13 +81,58 @@ Andrei Lashchinskii
    1.15. tarantool_call_srv usage
    1.16. tarantool_eval usage
    1.17. tarantool_eval_srv usage
-   1.14. KEMI Lua Example
-   1.15. KEMI Python Example
-   1.16. Native Kamailio Script Routing Integration
+   1.18. KEMI Lua Example
+   1.19. KEMI Python Example
+   1.20. Native Kamailio Script Routing Integration
 
 Chapter 1. Admin Guide
 
-1.1. Overview
+   Table of Contents
+
+   1. Overview
+   2. Dependencies
+
+        2.1. Kamailio Modules
+        2.2. External Libraries or Applications
+
+   3. Parameters
+
+        3.1. server (string)
+        3.2. init_without_tarantool (integer)
+        3.3. connect_timeout (integer)
+        3.4. cmd_timeout (integer)
+        3.5. disable_time (integer)
+        3.6. allowed_timeouts (integer)
+        3.7. max_response_size (integer)
+        3.8. max_response_percent (integer)
+        3.9. probe_interval (integer)
+        3.10. tcp_keepalive_idle (integer)
+        3.11. tcp_keepalive_interval (integer)
+        3.12. tcp_keepalive_count (integer)
+        3.13. json_buffer_size (integer)
+
+   4. Functions
+
+        4.1. tarantool_call(proc_name, params_json, result_pvar)
+        4.2. tarantool_call_srv(srv_name, proc_name, params_json,
+                result_pvar)
+
+        4.3. tarantool_eval(expr, params_json, result_pvar)
+        4.4. tarantool_eval_srv(srv_name, expr, params_json, result_pvar)
+
+   5. KEMI Exports
+
+        5.1. KSR.tarantool.call(proc_name, params_json, result_pvar)
+        5.2. KSR.tarantool.call_srv(srv_name, proc_name, params_json,
+                result_pvar)
+
+        5.3. KSR.tarantool.eval(expr, params_json, result_pvar)
+        5.4. KSR.tarantool.eval_srv(srv_name, expr, params_json,
+                result_pvar)
+
+   6. End-to-End Routing Examples
+
+1. Overview
 
    The ndb_tarantool module provides a high-performance, non-blocking
    connector for the Tarantool In-Memory Computing Platform and Database.
@@ -114,23 +158,40 @@ Chapter 1. Admin Guide
      * Rich KEMI exports for Lua, Python, JavaScript, and native Kamailio
        routing scripts.
 
-1.2. Dependencies
+2. Dependencies
 
-1.2.1. Kamailio Modules
+   2.1. Kamailio Modules
+   2.2. External Libraries or Applications
+
+2.1. Kamailio Modules
 
    The following modules must be loaded before this module:
      * none (optional: jansson if parsing returned JSON in routing
        scripts, pv for pseudo-variable support).
 
-1.2.2. External Libraries or Applications
+2.2. External Libraries or Applications
 
    The following libraries must be installed on the system:
      * libmsgpack-c / libmsgpack-dev (version 3.x or 4.x/6.x C library) -
        MessagePack serialization library.
 
-1.3. Parameters
+3. Parameters
 
-1.3.1. server (string)
+   3.1. server (string)
+   3.2. init_without_tarantool (integer)
+   3.3. connect_timeout (integer)
+   3.4. cmd_timeout (integer)
+   3.5. disable_time (integer)
+   3.6. allowed_timeouts (integer)
+   3.7. max_response_size (integer)
+   3.8. max_response_percent (integer)
+   3.9. probe_interval (integer)
+   3.10. tcp_keepalive_idle (integer)
+   3.11. tcp_keepalive_interval (integer)
+   3.12. tcp_keepalive_count (integer)
+   3.13. json_buffer_size (integer)
+
+3.1. server (string)
 
    Defines a Tarantool server connection. This parameter can be specified
    multiple times to define multiple Tarantool instances for clustering,
@@ -155,11 +216,12 @@ Chapter 1. Admin Guide
      * allowed_timeouts - number of consecutive errors before node enters
        cooldown (overrides module default).
      * keepalive_idle (or tcp_keepalive_idle) - TCP keepalive idle time in
-       seconds for this node (0 disables keepalive, overrides module default).
-     * keepalive_interval (or tcp_keepalive_interval) - TCP keepalive probe
-       interval in seconds (overrides module default).
-     * keepalive_count (or tcp_keepalive_count) - TCP keepalive probe count
-       (overrides module default).
+       seconds for this node (0 disables keepalive, overrides module
+       default).
+     * keepalive_interval (or tcp_keepalive_interval) - TCP keepalive
+       probe interval in seconds (overrides module default).
+     * keepalive_count (or tcp_keepalive_count) - TCP keepalive probe
+       count (overrides module default).
 
    Example 1.1. Set server parameter
 ...
@@ -173,7 +235,7 @@ illing_usr;pass=topsecret;connect_timeout=500;cmd_timeout=800;disable_time=30;al
 lowed_timeouts=2")
 ...
 
-1.3.2. init_without_tarantool (integer)
+3.2. init_without_tarantool (integer)
 
    If set to 1, Kamailio will continue starting up even if configured
    Tarantool instances are temporarily offline or unreachable at boot
@@ -186,7 +248,7 @@ lowed_timeouts=2")
 modparam("ndb_tarantool", "init_without_tarantool", 1)
 ...
 
-1.3.3. connect_timeout (integer)
+3.3. connect_timeout (integer)
 
    Default TCP connect timeout in milliseconds for all Tarantool servers
    (unless overridden in the server specification).
@@ -198,7 +260,7 @@ modparam("ndb_tarantool", "init_without_tarantool", 1)
 modparam("ndb_tarantool", "connect_timeout", 500)
 ...
 
-1.3.4. cmd_timeout (integer)
+3.4. cmd_timeout (integer)
 
    Default read and write socket timeout in milliseconds for executing
    IProto commands.
@@ -210,7 +272,7 @@ modparam("ndb_tarantool", "connect_timeout", 500)
 modparam("ndb_tarantool", "cmd_timeout", 800)
 ...
 
-1.3.5. disable_time (integer)
+3.5. disable_time (integer)
 
    Duration in seconds to temporarily disable an unreachable or failing
    Tarantool node before attempting reconnection. During cooldown, calls
@@ -223,7 +285,7 @@ modparam("ndb_tarantool", "cmd_timeout", 800)
 modparam("ndb_tarantool", "disable_time", 15)
 ...
 
-1.3.6. allowed_timeouts (integer)
+3.6. allowed_timeouts (integer)
 
    Number of consecutive command timeouts or network errors required
    before triggering failover cooldown on the server.
@@ -235,15 +297,15 @@ modparam("ndb_tarantool", "disable_time", 15)
 modparam("ndb_tarantool", "allowed_timeouts", 2)
 ...
 
-1.3.7. max_response_size (integer)
+3.7. max_response_size (integer)
 
-   Maximum allowed IProto response body size in bytes. If set to 0 (default),
-   auto mode is enabled where the maximum response size is calculated
-   dynamically as a percentage of worker private memory (pkg pool) via
-   max_response_percent, with an upper safety cap of 32 MB. Set to a
-   positive integer to enforce a fixed maximum byte limit (e.g. 4194304
-   for 4 MB). Responses exceeding this limit are rejected safely and the
-   connection is reset.
+   Maximum allowed IProto response body size in bytes. If set to 0
+   (default), auto mode is enabled where the maximum response size is
+   calculated dynamically as a percentage of worker private memory (pkg
+   pool) via max_response_percent, with an upper safety cap of 32 MB. Set
+   to a positive integer to enforce a fixed maximum byte limit (e.g.
+   4194304 for 4 MB). Responses exceeding this limit are rejected safely
+   and the connection is reset.
 
    Default value is 0 (auto mode).
 
@@ -252,7 +314,7 @@ modparam("ndb_tarantool", "allowed_timeouts", 2)
 modparam("ndb_tarantool", "max_response_size", 4194304)
 ...
 
-1.3.8. max_response_percent (integer)
+3.8. max_response_percent (integer)
 
    Percentage of worker package memory pool (pkg) allocated for a single
    response when max_response_size is in auto mode (0). Values range from
@@ -265,10 +327,10 @@ modparam("ndb_tarantool", "max_response_size", 4194304)
 modparam("ndb_tarantool", "max_response_percent", 20)
 ...
 
-1.3.9. probe_interval (integer)
+3.9. probe_interval (integer)
 
-   Interval in seconds between active probe reconnection attempts while
-   a node is in failover cooldown (disable_time). This allows instantaneous
+   Interval in seconds between active probe reconnection attempts while a
+   node is in failover cooldown (disable_time). This allows instantaneous
    traffic restoration (typically ~1s) following sub-second server
    restarts without waiting for the full cooldown window.
 
@@ -279,7 +341,7 @@ modparam("ndb_tarantool", "max_response_percent", 20)
 modparam("ndb_tarantool", "probe_interval", 1)
 ...
 
-1.3.10. tcp_keepalive_idle (integer)
+3.10. tcp_keepalive_idle (integer)
 
    Idle time in seconds after which TCP keepalive probes will be sent over
    persistent Tarantool worker sockets. Set to 0 to disable SO_KEEPALIVE.
@@ -291,10 +353,10 @@ modparam("ndb_tarantool", "probe_interval", 1)
 modparam("ndb_tarantool", "tcp_keepalive_idle", 60)
 ...
 
-1.3.11. tcp_keepalive_interval (integer)
+3.11. tcp_keepalive_interval (integer)
 
-   Interval in seconds between individual TCP keepalive probes when waiting
-   for confirmation from a Tarantool instance.
+   Interval in seconds between individual TCP keepalive probes when
+   waiting for confirmation from a Tarantool instance.
 
    Default value is 10 seconds.
 
@@ -303,7 +365,7 @@ modparam("ndb_tarantool", "tcp_keepalive_idle", 60)
 modparam("ndb_tarantool", "tcp_keepalive_interval", 10)
 ...
 
-1.3.12. tcp_keepalive_count (integer)
+3.12. tcp_keepalive_count (integer)
 
    Maximum number of unacknowledged TCP keepalive probes sent before the
    kernel drops the connection.
@@ -315,7 +377,7 @@ modparam("ndb_tarantool", "tcp_keepalive_interval", 10)
 modparam("ndb_tarantool", "tcp_keepalive_count", 3)
 ...
 
-1.3.13. json_buffer_size (integer)
+3.13. json_buffer_size (integer)
 
    Initial pre-allocated buffer size in bytes for serializing MessagePack
    responses into JSON strings in worker package memory. When set to 0
@@ -331,7 +393,12 @@ modparam("ndb_tarantool", "tcp_keepalive_count", 3)
 modparam("ndb_tarantool", "json_buffer_size", 0)
 ...
 
-1.4. Functions
+4. Functions
+
+   4.1. tarantool_call(proc_name, params_json, result_pvar)
+   4.2. tarantool_call_srv(srv_name, proc_name, params_json, result_pvar)
+   4.3. tarantool_eval(expr, params_json, result_pvar)
+   4.4. tarantool_eval_srv(srv_name, expr, params_json, result_pvar)
 
    All routing functions accept params_json as a JSON array of parameters
    (e.g., “[1, "abc", true]”) or an empty array “[]” for parameterless
@@ -341,8 +408,8 @@ modparam("ndb_tarantool", "json_buffer_size", 0)
    strictly treated and packed as exactly one string argument, preventing
    Call-ID quote injection. When embedding dynamic variables containing
    arbitrary user characters inside a JSON array format, standard Kamailio
-   string escaping transformation $(var{s.escape.common}) should be used
-   (e.g., “[\"$(ci{s.escape.common})\"]”).
+   string escaping transformation “$(var{s.escape.common})” should be used
+   (e.g., “["$(ci{s.escape.common})"]”).
 
    The response data returned by Tarantool is serialized into a strict
    RFC-8259 compliant JSON string (with boolean true/false and null
@@ -353,16 +420,19 @@ modparam("ndb_tarantool", "json_buffer_size", 0)
 
    Functions return:
      * 1 - on successful execution and response parsing.
-     * -1 - on network failure, connection refused, or memory allocation error (request not executed).
-     * -2 - on Tarantool server error (TNT_IPROTO_ERROR, e.g. Lua runtime error).
-     * -3 - on command response timeout (cmd_timeout exceeded while waiting for reply; request dispatched, outcome unknown).
+     * -1 - on network failure, connection refused, or memory allocation
+       error (request not executed).
+     * -2 - on Tarantool server error (TNT_IPROTO_ERROR, e.g. Lua runtime
+       error).
+     * -3 - on command response timeout (cmd_timeout exceeded while
+       waiting for reply; request dispatched, outcome unknown).
 
-1.4.1.  tarantool_call(proc_name, params_json, result_pvar)
+4.1.  tarantool_call(proc_name, params_json, result_pvar)
 
    Executes a stored procedure (IPROTO_CALL) on the default Tarantool
    server instance.
 
-   Example 1.7. tarantool_call usage
+   Example 1.14. tarantool_call usage
 ...
 # Select optimal RTPEngine node with dynamic Call-ID parameter
 if (!tarantool_call("rtpe_select_node", "[\"$ci\"]", "$var(node_info)")) {
@@ -373,12 +443,12 @@ if (!tarantool_call("rtpe_select_node", "[\"$ci\"]", "$var(node_info)")) {
 xlog("L_INFO", "Tarantool returned: $var(node_info)\n");
 ...
 
-1.4.2.  tarantool_call_srv(srv_name, proc_name, params_json, result_pvar)
+4.2.  tarantool_call_srv(srv_name, proc_name, params_json, result_pvar)
 
    Executes a stored procedure (IPROTO_CALL) on a specific named Tarantool
    server instance.
 
-   Example 1.8. tarantool_call_srv usage
+   Example 1.15. tarantool_call_srv usage
 ...
 # Query dedicated billing instance for prepaid balance authorization
 if (!tarantool_call_srv("billing", "authorize_subscriber", "[\"$fU\", \"$rU\", 6
@@ -388,12 +458,12 @@ if (!tarantool_call_srv("billing", "authorize_subscriber", "[\"$fU\", \"$rU\", 6
 }
 ...
 
-1.4.3.  tarantool_eval(expr, params_json, result_pvar)
+4.3.  tarantool_eval(expr, params_json, result_pvar)
 
    Evaluates an arbitrary Lua expression (IPROTO_EVAL) on the default
    Tarantool server.
 
-   Example 1.9. tarantool_eval usage
+   Example 1.16. tarantool_eval usage
 ...
 # Count active media sessions in Tarantool space
 tarantool_eval("return box.space.rtpe_calls:count()", "[]", "$var(active_calls)"
@@ -401,41 +471,48 @@ tarantool_eval("return box.space.rtpe_calls:count()", "[]", "$var(active_calls)"
 xlog("L_INFO", "Current active calls in cluster: $var(active_calls)\n");
 ...
 
-1.4.4.  tarantool_eval_srv(srv_name, expr, params_json, result_pvar)
+4.4.  tarantool_eval_srv(srv_name, expr, params_json, result_pvar)
 
    Evaluates an arbitrary Lua expression (IPROTO_EVAL) on a specific named
    Tarantool server instance.
 
-   Example 1.10. tarantool_eval_srv usage
+   Example 1.17. tarantool_eval_srv usage
 ...
 tarantool_eval_srv("srv1", "return box.info.version", "[]", "$var(version)");
 xlog("L_INFO", "Tarantool server version: $var(version)\n");
 ...
 
-1.5. KEMI Exports
+5. KEMI Exports
+
+   5.1. KSR.tarantool.call(proc_name, params_json, result_pvar)
+   5.2. KSR.tarantool.call_srv(srv_name, proc_name, params_json,
+          result_pvar)
+
+   5.3. KSR.tarantool.eval(expr, params_json, result_pvar)
+   5.4. KSR.tarantool.eval_srv(srv_name, expr, params_json, result_pvar)
 
    The module exports native Tarantool functions to the KEMI framework
    under the “tarantool” sub-module. All functions return an integer (1 on
    success, -1 on network failure, -2 on Lua error, -3 on timeout) and
    write the JSON-formatted result into the specified pseudo-variable.
 
-1.5.1.  KSR.tarantool.call(proc_name, params_json, result_pvar)
+5.1.  KSR.tarantool.call(proc_name, params_json, result_pvar)
 
    Executes a stored procedure on the default Tarantool server.
 
-1.5.2.  KSR.tarantool.call_srv(srv_name, proc_name, params_json, result_pvar)
+5.2.  KSR.tarantool.call_srv(srv_name, proc_name, params_json, result_pvar)
 
    Executes a stored procedure on a specific named Tarantool server.
 
-1.5.3.  KSR.tarantool.eval(expr, params_json, result_pvar)
+5.3.  KSR.tarantool.eval(expr, params_json, result_pvar)
 
    Executes an expression on the default Tarantool server.
 
-1.5.4.  KSR.tarantool.eval_srv(srv_name, expr, params_json, result_pvar)
+5.4.  KSR.tarantool.eval_srv(srv_name, expr, params_json, result_pvar)
 
    Executes an expression on a specific named Tarantool server.
 
-   Example 1.11. KEMI Lua Example
+   Example 1.18. KEMI Lua Example
 -- Lua KEMI routing script
 function ksr_tarantool_dispatch()
     local call_id = KSR.pv.get("$ci")
@@ -454,7 +531,7 @@ function ksr_tarantool_dispatch()
     end
 end
 
-   Example 1.12. KEMI Python Example
+   Example 1.19. KEMI Python Example
 # Python KEMI routing script
 import json
 
@@ -473,13 +550,13 @@ def ksr_tarantool_dispatch():
         KSR.err("Failed to query Tarantool node selection\n")
         return -1
 
-1.6. End-to-End Routing Examples
+6. End-to-End Routing Examples
 
    The following example shows an end-to-end Kamailio routing script
    integrating ndb_tarantool with the jansson module to parse the response
    and direct media sessions to the chosen RTPEngine instance:
 
-   Example 1.13. Native Kamailio Script Routing Integration
+   Example 1.20. Native Kamailio Script Routing Integration
 loadmodule "ndb_tarantool.so"
 loadmodule "jansson.so"
 

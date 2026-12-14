@@ -171,7 +171,7 @@ modparam("siprec", "event_callback", "ksr_siprec_event")
    The XML can be built with the $xml() variable of the xmlops module:
    load a template, then set its elements and attributes through XPath.
    Setting a value does not create missing nodes, so the template needs
-   all of them. A raw "&" in a value has to be replaced with "&amp;", as
+   all of them. A raw “&” in a value has to be replaced with “&amp;”, as
    done below, otherwise the value is lost; other characters are escaped
    automatically.
 
