@@ -204,6 +204,13 @@ endforeach()
 
 get_property(ALL_MODULE_DOC_README_TARGETS GLOBAL PROPERTY ALL_MODULE_DOC_README_TARGETS)
 get_property(ALL_MODULE_DOC_HTML_TARGETS GLOBAL PROPERTY ALL_MODULE_DOC_HTML_TARGETS)
+
+# Snapshot the group-based lists before the every-directory pass below, so
+# modules_list_* can cover excluded modules without adding them to all_modules_*.
+set(GROUP_ALL_DOC_README_TARGETS ${ALL_MODULE_DOC_README_TARGETS})
+set(GROUP_ALL_DOC_HTML_TARGETS ${ALL_MODULE_DOC_HTML_TARGETS})
+
+# Now only the selected moudules docs popoulation
 set(SELECTED_DOC_README_TARGETS "")
 set(SELECTED_DOC_HTML_TARGETS "")
 foreach(module_name IN LISTS SELECTED_MODULES)
@@ -284,13 +291,13 @@ add_custom_target(
 
 add_custom_target(
   all_modules_readme
-  DEPENDS ${ALL_MODULE_DOC_README_TARGETS}
+  DEPENDS ${GROUP_ALL_DOC_README_TARGETS}
   COMMENT "Generating text docs for all modules"
 )
 
 add_custom_target(
   all_modules_html
-  DEPENDS ${ALL_MODULE_DOC_HTML_TARGETS}
+  DEPENDS ${GROUP_ALL_DOC_HTML_TARGETS}
   COMMENT "Generating HTML docs for all modules"
 )
 
