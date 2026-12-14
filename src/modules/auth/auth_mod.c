@@ -661,8 +661,8 @@ int pv_authenticate(struct sip_msg *msg, str *realm, str *passwd, int flags,
 	/* compute HA1 if needed */
 	if((flags & AUTH_FLAG_PASSWDHA1) == 0) {
 		/* Plaintext password is stored in PV, calculate HA1 */
-		calc_HA1(
-				HA_MD5, &cred->digest.username.whole, realm, passwd, 0, 0, ha1);
+		calc_HA1(HA_MD5, &cred->digest.username.whole, realm, passwd,
+				&cred->digest.nonce, &cred->digest.cnonce, ha1);
 		LM_DBG("HA1 string calculated: %s\n", ha1);
 	} else {
 		if(passwd->len != hash_hex_len
