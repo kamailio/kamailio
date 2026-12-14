@@ -215,6 +215,26 @@ foreach(module_name IN LISTS SELECTED_MODULES)
   endif()
 endforeach()
 
+# Include every module directory, even if it is excluded from compilation or
+# absent from the maintained module groups. Keep the existing all_modules_*
+# targets scoped to their current group-based lists.
+file(
+  GLOB ALL_MODULE_DIRECTORIES CONFIGURE_DEPENDS
+  LIST_DIRECTORIES true
+  "${MODULES_DIR}/*"
+)
+foreach(module_dir IN LISTS ALL_MODULE_DIRECTORIES)
+  if(NOT IS_DIRECTORY "${module_dir}")
+    continue()
+  endif()
+  get_filename_component(module_name "${module_dir}" NAME)
+  if("${module_name}_doc_html" IN_LIST ALL_MODULE_DOC_HTML_TARGETS)
+    continue()
+  endif()
+  register_module_docs("${module_name}" "ALL")
+endforeach()
+get_property(ALL_EXISTING_MODULE_DOC_HTML_TARGETS GLOBAL PROPERTY ALL_MODULE_DOC_HTML_TARGETS)
+
 add_custom_target(
   print-modules
   COMMAND ${CMAKE_COMMAND} -E echo
@@ -240,6 +260,12 @@ add_custom_target(
   modules_html
   DEPENDS ${SELECTED_DOC_HTML_TARGETS}
   COMMENT "Generating HTML docs for selected modules"
+)
+
+add_custom_target(
+  modules_list_html
+  DEPENDS ${ALL_EXISTING_MODULE_DOC_HTML_TARGETS}
+  COMMENT "Generating HTML docs for every module directory"
 )
 
 add_custom_target(
