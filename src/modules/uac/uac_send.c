@@ -37,6 +37,7 @@
 #include "../../core/parser/parse_from.h"
 #include "../../core/parser/parse_to.h"
 #include "../../core/parser/contact/parse_contact.h"
+#include "../../core/parser/parse_rr.h"
 #include "../../core/fmsg.h"
 #include "../../core/kemi.h"
 
@@ -85,6 +86,8 @@ typedef struct _uac_send_info
 	str s_apasswd;
 	char b_evparam[MAX_UACD_SIZE];
 	str s_evparam;
+	char b_route[MAX_UACH_SIZE];
+	str s_route;
 	unsigned int cseqno;
 	unsigned int fr_timeout;
 	unsigned int fr_inv_timeout;
@@ -114,6 +117,7 @@ void uac_send_info_copy(uac_send_info_t *src, uac_send_info_t *dst)
 	dst->s_callid.s = dst->b_callid;
 	dst->s_sock.s = dst->b_sock;
 	dst->s_evparam.s = dst->b_evparam;
+	dst->s_route.s = dst->b_route;
 }
 
 uac_send_info_t *uac_send_info_clone(uac_send_info_t *ur)
@@ -207,6 +211,10 @@ int pv_get_uac_req(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 			if(_uac_req.s_ttag.len <= 0)
 				return pv_get_null(msg, param, res);
 			return pv_get_strval(msg, param, res, &_uac_req.s_ttag);
+		case 23:
+			if(_uac_req.s_route.len <= 0)
+				return pv_get_null(msg, param, res);
+			return pv_get_strval(msg, param, res, &_uac_req.s_route);
 
 		default:
 			return pv_get_uintval(msg, param, res, _uac_req.flags);
@@ -248,6 +256,7 @@ int pv_set_uac_req(
 				_uac_req.fr_timeout = 0;
 				_uac_req.fr_inv_timeout = 0;
 				_uac_req.s_evparam.len = 0;
+				_uac_req.s_route.len = 0;
 			}
 			break;
 		case 1:
@@ -548,6 +557,23 @@ int pv_set_uac_req(
 			_uac_req.s_ftag.s[tval->rs.len] = '\0';
 			_uac_req.s_ftag.len = tval->rs.len;
 			break;
+		case 23:
+			if(tval == NULL) {
+				_uac_req.s_route.len = 0;
+				return 0;
+			}
+			if(!(tval->flags & PV_VAL_STR)) {
+				LM_ERR("Invalid value type\n");
+				return -1;
+			}
+			if(tval->rs.len >= MAX_UACH_SIZE) {
+				LM_ERR("Value size too big\n");
+				return -1;
+			}
+			memcpy(_uac_req.s_route.s, tval->rs.s, tval->rs.len);
+			_uac_req.s_route.s[tval->rs.len] = '\0';
+			_uac_req.s_route.len = tval->rs.len;
+			break;
 		case 22:
 			if(tval == NULL) {
 				_uac_req.s_ttag.len = 0;
@@ -606,6 +632,8 @@ int pv_parse_uac_req_name(pv_spec_p sp, str *in)
 		case 5:
 			if(strncmp(in->s, "auser", 5) == 0)
 				sp->pvp.pvn.u.isname.name.n = 9;
+			else if(strncmp(in->s, "route", 5) == 0)
+				sp->pvp.pvn.u.isname.name.n = 23;
 			else if(strncmp(in->s, "flags", 5) == 0)
 				sp->pvp.pvn.u.isname.name.n = 17;
 			else
@@ -678,6 +706,7 @@ void uac_req_init(void)
 	_uac_req.s_hdrs.s = _uac_req.b_hdrs;
 	_uac_req.s_body.s = _uac_req.b_body;
 	_uac_req.s_method.s = _uac_req.b_method;
+	_uac_req.s_route.s = _uac_req.b_route;
 	_uac_req.s_auser.s = _uac_req.b_auser;
 	_uac_req.s_apasswd.s = _uac_req.b_apasswd;
 	_uac_req.s_callid.s = _uac_req.b_callid;
@@ -945,6 +974,7 @@ int uac_req_send(void)
 {
 	int ret;
 	uac_req_t uac_r;
+	dlg_t dlg;
 	uac_send_info_t *tp = NULL;
 
 	if(_uac_req.s_ruri.len <= 0 || _uac_req.s_method.len == 0
@@ -990,19 +1020,68 @@ int uac_req_send(void)
 		/* Callback parameter */
 		uac_r.cbp = (void *)tp;
 	}
-	uac_r.callid = (_uac_req.s_callid.len <= 0) ? NULL : &_uac_req.s_callid;
-	uac_r.cseqno = _uac_req.cseqno;
-	ret = _uac_send_tmb.t_request(&uac_r, /* UAC Req */
-			&_uac_req.s_ruri,			  /* Request-URI */
-			(_uac_req.s_turi.len <= 0) ? &_uac_req.s_ruri
-									   : &_uac_req.s_turi, /* To */
-			(_uac_req.s_furi.len <= 0) ? &_uac_req.s_ruri
-									   : &_uac_req.s_furi, /* From */
-			(_uac_req.s_ouri.len <= 0) ? NULL
-									   : &_uac_req.s_ouri /* outbound uri */
-	);
+	if(_uac_req.s_ftag.len > 0) {
+		/* the dialog is given: the From tag, the Call-ID, the CSeq number
+		 * and, for a request within the dialog, the To tag (RFC 3261
+		 * 12.2.1.1) - such as a BYE for an INVITE sent before */
+		if(_uac_req.s_callid.len <= 0) {
+			LM_ERR("a request with a From tag needs a Call-ID\n");
+			if(tp != NULL)
+				shm_free(tp);
+			return -1;
+		}
+		memset(&dlg, 0, sizeof(dlg_t));
+		dlg.id.call_id = _uac_req.s_callid;
+		dlg.id.loc_tag = _uac_req.s_ftag;
+		if(_uac_req.s_ttag.len > 0)
+			dlg.id.rem_tag = _uac_req.s_ttag;
+		dlg.loc_seq.value =
+				(_uac_req.cseqno > 0) ? _uac_req.cseqno : DEFAULT_CSEQ;
+		dlg.loc_seq.is_set = DLG_SEQ_VALSET;
+		dlg.loc_uri =
+				(_uac_req.s_furi.len <= 0) ? _uac_req.s_ruri : _uac_req.s_furi;
+		dlg.rem_uri =
+				(_uac_req.s_turi.len <= 0) ? _uac_req.s_ruri : _uac_req.s_turi;
+		dlg.rem_target = _uac_req.s_ruri;
+		if(_uac_req.s_ouri.len > 0)
+			dlg.dst_uri = _uac_req.s_ouri;
+		/* the route set of the dialog: tm builds the Request-URI and the
+		 * Route header fields from it and the remote target, for loose and
+		 * strict routing (RFC 3261 12.2.1.1) */
+		if(_uac_req.s_route.len > 0
+				&& parse_rr_body(_uac_req.s_route.s, _uac_req.s_route.len,
+						   &dlg.route_set)
+						   < 0) {
+			LM_ERR("invalid route set [%.*s]\n", _uac_req.s_route.len,
+					_uac_req.s_route.s);
+			if(tp != NULL)
+				shm_free(tp);
+			return -1;
+		}
+		uac_r.dialog = &dlg;
+		ret = _uac_send_tmb.t_uac(&uac_r);
+		if(dlg.route_set)
+			free_rr(&dlg.route_set);
+	} else {
+		uac_r.callid = (_uac_req.s_callid.len <= 0) ? NULL : &_uac_req.s_callid;
+		uac_r.cseqno = _uac_req.cseqno;
+		ret = _uac_send_tmb.t_request(&uac_r, /* UAC Req */
+				&_uac_req.s_ruri,			  /* Request-URI */
+				(_uac_req.s_turi.len <= 0) ? &_uac_req.s_ruri
+										   : &_uac_req.s_turi, /* To */
+				(_uac_req.s_furi.len <= 0) ? &_uac_req.s_ruri
+										   : &_uac_req.s_furi, /* From */
+				(_uac_req.s_ouri.len <= 0) ? NULL
+										   : &_uac_req.s_ouri /* outbound uri */
+		);
+	}
 
 	if(ret < 0) {
+		LM_ERR("uac_req_send failed: method=%.*s callid=%.*s in_dialog=%d "
+			   "tm_result=%d\n",
+				_uac_req.s_method.len, _uac_req.s_method.s,
+				_uac_req.s_callid.len, ZSW(_uac_req.s_callid.s),
+				_uac_req.s_ftag.len > 0, ret);
 		if(tp != NULL)
 			shm_free(tp);
 		return -1;
