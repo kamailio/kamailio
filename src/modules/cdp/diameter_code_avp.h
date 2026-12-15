@@ -269,6 +269,7 @@ typedef enum
 	AVP_Call_Id = 494,
 
 	AVP_Service_URN = 525,
+	AVP_MCPTT_Identifier = 547,
 
 	AVP_Time_Quota_Threshold = 868, // 3GPP TS 32.299
 
