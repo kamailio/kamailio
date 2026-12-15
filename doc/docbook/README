@@ -50,7 +50,14 @@ various output formats.
     files.
 
 * readme.xsl:
-	This stylesheet is used to generate module README files from docbook sources.
+	This stylesheet was used to generate plain-text module README files
+	from docbook sources (with lynx).
+
+* readme.md.xsl, readme.md.lua:
+	The stylesheet and the pandoc lua filter used to generate module
+	README.md files (GitHub flavored Markdown) from docbook sources. The
+	docbook document is preprocessed with xsltproc and readme.md.xsl, then
+	converted by pandoc with the readme.md.lua filter.
 
 * sr-doc.css:
     The CSS stylesheets that are used for online HTML documentation generated
