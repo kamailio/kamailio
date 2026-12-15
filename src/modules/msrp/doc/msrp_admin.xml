@@ -531,6 +531,114 @@ event_route[msrp:frame-in] {
 	    </example>
 	</section>
 
+	<section id="msrp.f.msrp_send">
+	    <title>
+		<function moreinfo="none">msrp_send(tpath, fpath, hdrs, body)</function>
+	    </title>
+	    <para>
+		Send a message as an endpoint of an MSRP session: build SEND
+		requests (RFC 4975, section 7.1) and send them towards the first
+		URI of <emphasis>tpath</emphasis>, on a connection to it, opened if
+		there is none (the active endpoint of the session, RFC 4975,
+		section 5.4).
+		</para>
+		<para>
+		The parameters are:
+		</para>
+		<itemizedlist>
+		<listitem><para>
+		<emphasis>tpath</emphasis> - the To-Path of the request.
+		</para></listitem>
+		<listitem><para>
+		<emphasis>fpath</emphasis> - the From-Path of the request.
+		</para></listitem>
+		<listitem><para>
+		<emphasis>hdrs</emphasis> - the other headers, each ending with
+		CRLF. Each line must have the form <quote>Name: value</quote>:
+		the name starts with a letter, followed by a colon and one space
+		(RFC 4975, section 9). They must include exactly one Message-ID
+		header. When the body is not empty, they must include a Content-Type
+		header (it is sent as the
+		last header) and the other MIME headers of the body; without a
+		body, no MIME header is allowed. Report headers (Success-Report,
+		Failure-Report) are given here too. To-Path, From-Path and
+		Byte-Range are added by the function and must not be given.
+		</para></listitem>
+		<listitem><para>
+		<emphasis>body</emphasis> - the message. It can be empty: a SEND
+		without a body, such as the one the active endpoint sends right
+		after opening the connection.
+		</para></listitem>
+		</itemizedlist>
+		<para>
+		A message larger than 2048 octets is sent in chunks of 2048
+		octets, each with its Byte-Range and the continuation flag '+',
+		the last one with '$', so that no chunk has to be interruptible.
+		Each request gets a new transaction identifier with 64 random
+		bits: the first one is available after the call in
+		<emphasis>$msrp(sendtid)</emphasis>, the further chunks of the
+		message use it followed by '.' and the number of the chunk (2,
+		3, ...). The responses arrive in event_route[msrp:frame-in] and
+		can be matched on <emphasis>$msrp(transid)</emphasis>.
+		</para>
+		<para>
+		The function returns 1 when all chunks were sent, -2 when the
+		connection is not available and -1 on any other error.
+		</para>
+		<para>
+		This function can be used in ANY_ROUTE.
+		</para>
+		<example>
+		<title><function>msrp_send</function> usage</title>
+		<programlisting format="linespecific">
+...
+$var(hdrs) = "Message-ID: " + $var(msgid) + "\r\n"
+		+ "Failure-Report: yes\r\n"
+		+ "Content-Type: message/cpim\r\n";
+if(msrp_send($var(tpath), $var(fpath), $var(hdrs), $var(cpim))) {
+	xlog("sent $var(msgid) in transaction $msrp(sendtid)\n");
+}
+...
+</programlisting>
+	    </example>
+	</section>
+
+	<section id="msrp.f.msrp_send_con">
+	    <title>
+		<function moreinfo="none">msrp_send_con(conid, tpath, fpath, hdrs, body)</function>
+	    </title>
+	    <para>
+		Like <function>msrp_send()</function>, but the requests are sent
+		only on the existing connection with the id
+		<emphasis>conid</emphasis>, for example one the peer opened to
+		this endpoint as the passive endpoint of the session (RFC 4975,
+		section 5.4; RFC 6135). The id is the value of
+		<emphasis>$msrp(conid)</emphasis> of a frame received on the
+		connection. No new connection is opened: if the connection is
+		gone, the function returns -2.
+		</para>
+		<para>
+		This function can be used in ANY_ROUTE.
+		</para>
+		<example>
+		<title><function>msrp_send_con</function> usage</title>
+		<programlisting format="linespecific">
+...
+event_route[msrp:frame-in] {
+	...
+	# the peer bound its connection to the session: send it the message
+	if(msrp_is_request() &amp;&amp; $msrp(method)=="SEND") {
+		msrp_reply("200", "OK");
+		msrp_send_con($msrp(conid), $var(tpath), $var(fpath),
+				$var(hdrs), $var(body));
+	}
+	...
+}
+...
+</programlisting>
+	    </example>
+	</section>
+
 	</section>
 
 	<section>
