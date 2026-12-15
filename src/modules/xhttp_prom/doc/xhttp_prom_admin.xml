@@ -867,6 +867,13 @@ hist02_count{method="push", IP="192.168.0.1"} 1 1592574659768
 		Handle the HTTP request and generate a response.
 	  </para>
 	  <para>
+		When the reply is sent, the function returns 0 and the script
+		execution stops. If the reply cannot be sent, for example when
+		there is not enough pkg memory to build it, the function returns
+		-1 and the script execution continues, so an error reply can be
+		sent from the configuration file (see the example below).
+	  </para>
+	  <para>
 		Available via KEMI framework as <emphasis>xhttp_prom.dispatch</emphasis>
 	  </para>
 	  <example>
@@ -964,6 +971,22 @@ kamailio_sl_received_ACKs 0 1554839325427
 kamailio_sl_sent_err_replies 0 1554839325427
 kamailio_sl_sent_replies 15 1554839325427
 kamailio_sl_xxx_replies 0 1554839325461
+...
+		</programlisting>
+	  </example>
+	  <example>
+		<title><function>prom_dispatch</function> error handling</title>
+		<programlisting format="linespecific">
+...
+event_route[xhttp:request] {
+	if ($hu =~ "^/metrics") {
+		if (prom_dispatch() &lt; 0) {
+			xlog("L_ERR", "failed to send the metrics reply\n");
+			xhttp_reply("500", "Internal Server Error", "", "");
+		}
+	}
+	...
+}
 ...
 		</programlisting>
 	  </example>
