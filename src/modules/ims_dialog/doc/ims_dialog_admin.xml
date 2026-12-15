@@ -29,6 +29,24 @@
 	top of it more complex dialog-based functionalities via other &kamailio;
 	modules.
         </para>
+	<para>
+	When the module terminates a session established by a forked INVITE,
+	it sends a BYE to the
+	caller for each answered fork, identified by its distinct To tag,
+	and a BYE toward each answered callee leg. A successful response
+	from more than one fork establishes a separate dialog for each
+	response (RFC 3261 section 13.2.2.4); a proxy forwards each INVITE
+	2xx (section 16.7 step 5). Preliminary forks that have not answered
+	are not sent a BYE.
+	</para>
+	<para>
+	To let this module observe a second fork's 2xx after the first has
+	put the transaction into WAIT, set the tm module's
+	<varname>reply_matching</varname> parameter to 3 on the S-CSCF.
+	The default value 1 skips that later transaction callback, so the
+	module cannot release a fork it did not observe. Value 0 also matches
+	the later 2xx, but matches replies after the transaction enters agony.
+	</para>
     </section>
 
     <section>
@@ -309,6 +327,65 @@ modparam("ims_dialog", "dlg_extra_hdrs", "Hint: credit expired\r\n")
             </example>
         </section>
 
+        <section id="ims_dialog.p.timeout_reason">
+            <title>
+                <varname>timeout_reason</varname> (string)
+            </title>
+            <para>
+		The value of the Reason header field (RFC 3326) of the BYE
+		requests the module sends when a dialog times out. 3GPP TS
+		24.229, subclause 5.4.5.1.2, asks for a Reason header field
+		with a proper SIP response code when the S-CSCF releases a
+		session. An empty value sends the BYE requests without a Reason
+		header field.
+            </para>
+            <para>
+                <emphasis>
+			Default value is
+                    <quote>SIP;cause=408;text="Dialog Timeout"</quote>.
+                </emphasis>
+            </para>
+            <example>
+                <title>Set
+                    <varname>timeout_reason</varname> parameter
+                </title>
+                <programlisting format="linespecific">
+...
+modparam("ims_dialog", "timeout_reason", "SIP;cause=408;text=\"Session Expired\"")
+...
+                </programlisting>
+            </example>
+        </section>
+
+        <section id="ims_dialog.p.rpc_reason">
+            <title>
+                <varname>rpc_reason</varname> (string)
+            </title>
+            <para>
+		The value of the Reason header field (RFC 3326) of the BYE
+		requests the module sends when a dialog is ended over RPC
+		(dlg2.end_dlg, dlg2.end_all_active_dlg) without extra headers in the
+		command. An empty value sends the BYE requests without a Reason
+		header field.
+            </para>
+            <para>
+                <emphasis>
+			Default value is
+                    <quote>SIP;cause=503;text="Terminated by Operator"</quote>.
+                </emphasis>
+            </para>
+            <example>
+                <title>Set
+                    <varname>rpc_reason</varname> parameter
+                </title>
+                <programlisting format="linespecific">
+...
+modparam("ims_dialog", "rpc_reason", "SIP;cause=503;text=\"Administrative Release\"")
+...
+                </programlisting>
+            </example>
+        </section>
+
         <section id="ims_dialog.p.dlg_match_mode">
             <title>
                 <varname>dlg_match_mode</varname> (integer)
@@ -399,6 +476,15 @@ modparam("ims_dialog", "detect_spirals", 1)
             <emphasis>
                 Default value is <quote>0</quote>.
             </emphasis>
+            </para>
+            <para>
+            Only callee legs whose INVITE fork received a 2xx are saved
+            in dialog_out; all loaded legs are treated as answered. Each 2xx
+            with a distinct To tag creates its own dialog (RFC 3261 section
+            13.2.2.4). The version 7 database schema remains unchanged. Rows
+            written by an older version may also contain preliminary forks,
+            which cannot be distinguished after a restart. Drain active
+            dialogs before upgrading if that distinction is needed.
             </para>
             <example>
             <title>Set <varname>db_mode</varname> parameter</title>

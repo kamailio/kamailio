@@ -151,6 +151,8 @@ struct dlg_cell_out
 	struct socket_info *callee_bind_addr; /*! binded address of caller*/
 	unsigned int dflags;				  /*!< internal dialog flags */
 	unsigned int deleted;
+	unsigned int answered;	  /*!< the callee answered on this leg (2xx) */
+	unsigned int db_inserted; /*!< row exists in dialog_out */
 };
 
 /*! entries in the main dialog table */
@@ -596,6 +598,17 @@ struct dlg_cell_out *build_new_dlg_out(
  * \param only_mark - 1 then only mark for deletion, if 0 then delete
  * \return void
  */
+
+/*!
+ * \brief The callee leg of a dialog that requests within it go to
+ *
+ * The leg that answered the INVITE with 2xx (RFC 3261 12.1.2, 13.2.2.4),
+ * not an early dialog of another fork that ended without answer; the first
+ * leg when none answered. The caller holds dlg_out_entries_lock.
+ * \param dlg dialog
+ * \return the leg, or NULL when the dialog has none
+ */
+struct dlg_cell_out *dlg_answered_out(struct dlg_cell *dlg);
 
 void dlg_remove_dlg_out(struct dlg_cell_out *dlg_out_do_not_remove,
 		struct dlg_cell *dlg, int only_mark);

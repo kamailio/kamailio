@@ -294,7 +294,7 @@ static int use_dialog_vars_table(void)
 static int select_dialog_out_by_did(
 		str *did, db1_res_t **res, int fetch_num_rows)
 {
-	db_key_t query_cols[DIALOG_IN_TABLE_COL_NO] = {&h_entry_column,
+	db_key_t query_cols[DIALOG_OUT_TABLE_COL_NO] = {&h_entry_column,
 			&h_id_column, &did_column, &to_uri_column, &to_tag_column,
 			&caller_cseq_column, &callee_cseq_column, &callee_contact_column,
 			&callee_routeset_column, &callee_sock_column};
@@ -428,7 +428,7 @@ static int load_dialog_out_from_db(
 				LM_ERR("Columns [%.*s] or/and [%.*s] cannot be null\n",
 						to_tag_column.len, to_tag_column.s, to_uri_column.len,
 						to_uri_column.s);
-				return -1;
+				goto error;
 			}
 
 			GET_STR_VALUE(to_uri, values, DLGO_TO_URI_IDX, 1, 0);
@@ -438,19 +438,25 @@ static int load_dialog_out_from_db(
 
 			if(!dlg_out) {
 				LM_ERR("Error creating dlg_out cell\n");
-				return -1;
+				goto error;
 			}
 
 			GET_STR_VALUE(callee_cseq, values, DLGO_CALLEE_CSEQ_IDX, 1, 0);
 			GET_STR_VALUE(
 					callee_contact, values, DLGO_CALLEE_CONTACT_IDX, 1, 0);
+			/* An empty callee route set is stored as SQL NULL. */
 			GET_STR_VALUE(
-					callee_route_set, values, DLGO_CALLEE_ROUTESET_IDX, 1, 0);
+					callee_route_set, values, DLGO_CALLEE_ROUTESET_IDX, 0, 0);
 
 			dlg_out->callee_bind_addr =
 					create_socket_info(values, DLGO_CALLEE_SOCK_IDX);
 
 			update_dlg_out_did(dlg_out, did);
+			/* Current versions persist only legs that received a 2xx.
+			 * Existing v7 rows have no answered marker; preserve them as
+			 * confirmed when restoring a dialog. */
+			dlg_out->answered = 1;
+			dlg_out->db_inserted = 1;
 
 			link_dlg_out(dlg, dlg_out, 0);
 
@@ -459,7 +465,7 @@ static int load_dialog_out_from_db(
 					   DLG_CALLEE_LEG)
 					< 0) {
 				LM_ERR("Error setting leg info");
-				return -1;
+				goto error;
 			}
 
 		next_dialog:;
@@ -470,7 +476,7 @@ static int load_dialog_out_from_db(
 			if(dialog_dbf.fetch_result(dialog_db_handle, &res, fetch_num_rows)
 					< 0) {
 				LM_ERR("re-fetching rows failed\n");
-				return -1;
+				goto error;
 			}
 			nr_rows = RES_ROW_N(res);
 			rows = RES_ROWS(res);
@@ -478,7 +484,12 @@ static int load_dialog_out_from_db(
 			nr_rows = 0;
 	} while(nr_rows > 0);
 
+	dialog_dbf.free_result(dialog_db_handle, res);
 	return 0;
+error:
+	if(res != NULL)
+		dialog_dbf.free_result(dialog_db_handle, res);
+	return -1;
 }
 
 static int load_dialog_info_from_db(int dlg_hash_size, int fetch_num_rows)
@@ -491,7 +502,7 @@ static int load_dialog_info_from_db(int dlg_hash_size, int fetch_num_rows)
 	struct dlg_cell *dlg = NULL;
 	str callid, from_uri, from_tag, req_uri, caller_cseq, caller_contact,
 			caller_rroute, toroute_name, did;
-	unsigned int next_id;
+	unsigned int next_id, entry_idx;
 
 	res = 0;
 	if((nr_rows = select_entire_dialog_in_table(&res, fetch_num_rows)) < 0)
@@ -649,13 +660,13 @@ static int load_dialog_info_from_db(int dlg_hash_size, int fetch_num_rows)
 		}
 	}
 
-	if(dlg != NULL) {
-		d_entry = &(d_table->entries[dlg->h_entry]);
-		dlg = d_entry->first;
-
-		while(dlg) {
-			load_dialog_out_from_db(dlg, &dlg->did, fetch_num_rows);
-			dlg = dlg->next;
+	/* Outbound legs must be restored for every dialog, not only dialogs
+	 * sharing the hash entry of the last row loaded from dialog_in. */
+	for(entry_idx = 0; entry_idx < d_table->size; entry_idx++) {
+		d_entry = &(d_table->entries[entry_idx]);
+		for(dlg = d_entry->first; dlg != NULL; dlg = dlg->next) {
+			if(load_dialog_out_from_db(dlg, &dlg->did, fetch_num_rows) < 0)
+				goto error;
 		}
 	}
 
@@ -800,10 +811,13 @@ error:
 /*this is only called from destroy_dlg, where the cell's entry lock is acquired*/
 int remove_dialog_in_from_db(struct dlg_cell *cell)
 {
-	db_val_t values[2];
+	db_val_t values[2], out_values[4];
 	db_key_t match_keys[2] = {&h_entry_column, &h_id_column};
+	db_key_t out_match_keys[4] = {
+			&h_entry_column, &h_id_column, &did_column, &to_tag_column};
 	db_key_t vars_match_keys[2] = {&vars_h_entry_column, &vars_h_id_column};
-	struct dlg_cell_out *dlg_out = cell->dlg_entry_out.first;
+	struct dlg_cell_out *dlg_out;
+	int out_result = 0;
 
 	/*if the dialog hasn 't been yet inserted in the database*/
 	LM_DBG("trying to remove dialog [%.*s], update_flag is %i\n",
@@ -839,18 +853,41 @@ int remove_dialog_in_from_db(struct dlg_cell *cell)
 	if(use_dialog_out_table() != 0)
 		return -1;
 
+	memset(out_values, 0, sizeof(out_values));
+	VAL_TYPE(out_values) = DB1_INT;
+	VAL_TYPE(out_values + 1) = DB1_INT;
+	VAL_TYPE(out_values + 2) = DB1_STR;
+	VAL_TYPE(out_values + 3) = DB1_STR;
+	lock_get(cell->dlg_out_entries_lock);
+	dlg_out = cell->dlg_entry_out.first;
 	while(dlg_out) {
-		LM_DBG("deleting dlg_out from db with h_entry:h_id [%u:%u]\n",
-				dlg_out->h_entry, dlg_out->h_id);
-		VAL_INT(values) = dlg_out->h_entry;
-		VAL_INT(values + 1) = dlg_out->h_id;
-
-		if(dialog_dbf.delete(dialog_db_handle, match_keys, 0, values, 2) < 0) {
+		if(!dlg_out->db_inserted) {
+			dlg_out = dlg_out->next;
+			continue;
+		}
+		if(dlg_out->did.s == NULL || dlg_out->did.len <= 0
+				|| dlg_out->to_tag.s == NULL || dlg_out->to_tag.len <= 0) {
+			LM_ERR("outbound dialog has no DID or To tag for DB delete\n");
+			out_result = -1;
+			break;
+		}
+		VAL_INT(out_values) = dlg_out->h_entry;
+		VAL_INT(out_values + 1) = dlg_out->h_id;
+		SET_STR_VALUE(out_values + 2, dlg_out->did);
+		SET_STR_VALUE(out_values + 3, dlg_out->to_tag);
+		LM_DBG("deleting dlg_out DID [%.*s] To tag [%.*s]\n", dlg_out->did.len,
+				dlg_out->did.s, dlg_out->to_tag.len, dlg_out->to_tag.s);
+		if(dialog_dbf.delete(dialog_db_handle, out_match_keys, 0, out_values, 4)
+				< 0) {
 			LM_ERR("failed to delete dlg_out row\n");
-			return -1;
+			out_result = -1;
+			break;
 		}
 		dlg_out = dlg_out->next;
 	}
+	lock_release(cell->dlg_out_entries_lock);
+	if(out_result < 0)
+		return -1;
 
 	LM_DBG("callid was %.*s\n", cell->callid.len, cell->callid.s);
 
@@ -922,126 +959,130 @@ error:
 	return -1;
 }
 
+/* Persist each answered outbound leg separately. A later 2xx creates a new
+ * row; a retransmission or CSeq update changes only that fork's row. */
+static int insert_dialog_out_dbinfo(struct dlg_cell_out *out)
+{
+	db_val_t values[DIALOG_OUT_TABLE_COL_NO];
+	db_key_t keys[DIALOG_OUT_TABLE_COL_NO] = {&h_entry_column, &h_id_column,
+			&did_column, &to_uri_column, &to_tag_column, &caller_cseq_column,
+			&callee_cseq_column, &callee_contact_column,
+			&callee_routeset_column, &callee_sock_column};
+	str empty = STR_NULL;
+
+	memset(values, 0, sizeof(values));
+	VAL_TYPE(GET_FIELD_IDX(values, DLGO_HASH_ENTRY_COL_IDX)) = DB1_INT;
+	VAL_TYPE(GET_FIELD_IDX(values, DLGO_HASH_ID_COL_IDX)) = DB1_INT;
+	VAL_INT(GET_FIELD_IDX(values, DLGO_HASH_ENTRY_COL_IDX)) = out->h_entry;
+	VAL_INT(GET_FIELD_IDX(values, DLGO_HASH_ID_COL_IDX)) = out->h_id;
+	VAL_TYPE(GET_FIELD_IDX(values, DLGO_DID_COL_IDX)) = DB1_STR;
+	VAL_TYPE(GET_FIELD_IDX(values, DLGO_TO_URI_IDX)) = DB1_STR;
+	VAL_TYPE(GET_FIELD_IDX(values, DLGO_TO_TAG_IDX)) = DB1_STR;
+	VAL_TYPE(GET_FIELD_IDX(values, DLGO_CALLER_CSEQ_IDX)) = DB1_STR;
+	VAL_TYPE(GET_FIELD_IDX(values, DLGO_CALLEE_CSEQ_IDX)) = DB1_STR;
+	VAL_TYPE(GET_FIELD_IDX(values, DLGO_CALLEE_CONTACT_IDX)) = DB1_STR;
+	VAL_TYPE(GET_FIELD_IDX(values, DLGO_CALLEE_ROUTESET_IDX)) = DB1_STR;
+	VAL_TYPE(GET_FIELD_IDX(values, DLGO_CALLEE_SOCK_IDX)) = DB1_STR;
+	SET_STR_VALUE(GET_FIELD_IDX(values, DLGO_DID_COL_IDX), out->did);
+	SET_STR_VALUE(GET_FIELD_IDX(values, DLGO_TO_URI_IDX), out->to_uri);
+	SET_STR_VALUE(GET_FIELD_IDX(values, DLGO_TO_TAG_IDX), out->to_tag);
+	SET_STR_VALUE(
+			GET_FIELD_IDX(values, DLGO_CALLER_CSEQ_IDX), out->caller_cseq);
+	SET_STR_VALUE(
+			GET_FIELD_IDX(values, DLGO_CALLEE_CSEQ_IDX), out->callee_cseq);
+	SET_STR_VALUE(GET_FIELD_IDX(values, DLGO_CALLEE_CONTACT_IDX),
+			out->callee_contact);
+	SET_STR_VALUE(GET_FIELD_IDX(values, DLGO_CALLEE_ROUTESET_IDX),
+			out->callee_route_set);
+	SET_STR_VALUE(GET_FIELD_IDX(values, DLGO_CALLEE_SOCK_IDX),
+			out->callee_bind_addr ? out->callee_bind_addr->sock_str : empty);
+	SET_PROPER_NULL_FLAG(out->caller_cseq, values, DLGO_CALLER_CSEQ_IDX);
+	SET_PROPER_NULL_FLAG(out->callee_cseq, values, DLGO_CALLEE_CSEQ_IDX);
+	SET_PROPER_NULL_FLAG(
+			out->callee_route_set, values, DLGO_CALLEE_ROUTESET_IDX);
+	if(dialog_dbf.insert(
+			   dialog_db_handle, keys, values, DIALOG_OUT_TABLE_COL_NO)
+			!= 0) {
+		LM_ERR("could not insert outbound dialog [%u:%u]\n", out->h_entry,
+				out->h_id);
+		return -1;
+	}
+	out->db_inserted = 1;
+	return 0;
+}
+
+static int update_dialog_out_leg_dbinfo(struct dlg_cell_out *out)
+{
+	/* The outbound hash slot and its h_id can be shared by other calls.
+	 * Keep them for the existing index, then identify the row by the
+	 * parent dialog ID and this fork's To tag (RFC 3261 12.1). */
+	db_key_t where_keys[4] = {
+			&h_entry_column, &h_id_column, &did_column, &to_tag_column};
+	db_key_t update_keys[2] = {&caller_cseq_column, &callee_cseq_column};
+	db_val_t where_vals[4], update_vals[2];
+
+	if(out->did.s == NULL || out->did.len <= 0 || out->to_tag.s == NULL
+			|| out->to_tag.len <= 0) {
+		LM_ERR("outbound dialog has no DID or To tag for DB update\n");
+		return -1;
+	}
+	memset(where_vals, 0, sizeof(where_vals));
+	memset(update_vals, 0, sizeof(update_vals));
+	VAL_TYPE(where_vals) = DB1_INT;
+	VAL_TYPE(where_vals + 1) = DB1_INT;
+	VAL_TYPE(where_vals + 2) = DB1_STR;
+	VAL_TYPE(where_vals + 3) = DB1_STR;
+	VAL_INT(where_vals) = out->h_entry;
+	VAL_INT(where_vals + 1) = out->h_id;
+	SET_STR_VALUE(where_vals + 2, out->did);
+	SET_STR_VALUE(where_vals + 3, out->to_tag);
+	VAL_TYPE(update_vals) = DB1_STR;
+	VAL_TYPE(update_vals + 1) = DB1_STR;
+	SET_STR_VALUE(update_vals, out->caller_cseq);
+	SET_STR_VALUE(update_vals + 1, out->callee_cseq);
+	SET_PROPER_NULL_FLAG(out->caller_cseq, update_vals, 0);
+	SET_PROPER_NULL_FLAG(out->callee_cseq, update_vals, 1);
+	if(dialog_dbf.update(dialog_db_handle, where_keys, 0, where_vals,
+			   update_keys, update_vals, 4, 2)
+			!= 0) {
+		LM_ERR("could not update outbound dialog DID [%.*s] To tag [%.*s]\n",
+				out->did.len, out->did.s, out->to_tag.len, out->to_tag.s);
+		return -1;
+	}
+	return 0;
+}
+
 int update_dialog_out_dbinfo_unsafe(struct dlg_cell *cell)
 {
-	str x = {0, 0};
+	struct dlg_cell_out *out;
+	int result = 0;
 
-	struct dlg_cell_out *dlg_out = cell->dlg_entry_out.first;
-	if(!dlg_out) {
-		LM_DBG("no out dialogs to update\n");
+	if(!(cell->dflags & (DLG_FLAG_NEW | DLG_FLAG_CHANGED)))
 		return 0;
-	}
-
 	if(use_dialog_out_table() != 0)
 		return -1;
-
-	if((cell->dflags & DLG_FLAG_NEW) != 0) {
-		db_val_t values[DIALOG_OUT_TABLE_COL_NO];
-		db_key_t insert_keys[DIALOG_OUT_TABLE_COL_NO] = {&h_entry_column,
-				&h_id_column, &did_column, &to_uri_column, &to_tag_column,
-				&caller_cseq_column, &callee_cseq_column,
-				&callee_contact_column, &callee_routeset_column,
-				&callee_sock_column};
-
-		VAL_TYPE(GET_FIELD_IDX(values, DLGO_HASH_ENTRY_COL_IDX)) = DB1_INT;
-		VAL_TYPE(GET_FIELD_IDX(values, DLGO_HASH_ID_COL_IDX)) = DB1_INT;
-
-		VAL_TYPE(GET_FIELD_IDX(values, DLGO_DID_COL_IDX)) = DB1_STR;
-		VAL_TYPE(GET_FIELD_IDX(values, DLGO_TO_URI_IDX)) = DB1_STR;
-		VAL_TYPE(GET_FIELD_IDX(values, DLGO_TO_TAG_IDX)) = DB1_STR;
-		VAL_TYPE(GET_FIELD_IDX(values, DLGO_CALLER_CSEQ_IDX)) = DB1_STR;
-		VAL_TYPE(GET_FIELD_IDX(values, DLGO_CALLEE_CSEQ_IDX)) = DB1_STR;
-		VAL_TYPE(GET_FIELD_IDX(values, DLGO_CALLEE_CONTACT_IDX)) = DB1_STR;
-		VAL_TYPE(GET_FIELD_IDX(values, DLGO_CALLEE_ROUTESET_IDX)) = DB1_STR;
-		VAL_TYPE(GET_FIELD_IDX(values, DLGO_CALLEE_SOCK_IDX)) = DB1_STR;
-
-		VAL_NULL(GET_FIELD_IDX(values, DLGO_HASH_ENTRY_COL_IDX)) = 0;
-		VAL_NULL(GET_FIELD_IDX(values, DLGO_HASH_ID_COL_IDX)) = 0;
-		VAL_NULL(GET_FIELD_IDX(values, DLGO_DID_COL_IDX)) = 0;
-		VAL_NULL(GET_FIELD_IDX(values, DLGO_TO_URI_IDX)) = 0;
-		VAL_NULL(GET_FIELD_IDX(values, DLGO_TO_TAG_IDX)) = 0;
-		//VAL_NULL(GET_FIELD_IDX(values, DLGO_CALLER_CSEQ_IDX)) 	= 0;
-		//VAL_NULL(GET_FIELD_IDX(values, DLGO_CALLEE_CSEQ_IDX)) 	= 0;
-		VAL_NULL(GET_FIELD_IDX(values, DLGO_CALLEE_CONTACT_IDX)) = 0;
-		VAL_NULL(GET_FIELD_IDX(values, DLGO_CALLEE_SOCK_IDX)) = 0;
-
-		do {
-			VAL_INT(GET_FIELD_IDX(values, DLGO_HASH_ENTRY_COL_IDX)) =
-					dlg_out->h_entry;
-			VAL_INT(GET_FIELD_IDX(values, DLGO_HASH_ID_COL_IDX)) =
-					dlg_out->h_id;
-
-			SET_STR_VALUE(
-					GET_FIELD_IDX(values, DLGO_DID_COL_IDX), dlg_out->did);
-			SET_STR_VALUE(
-					GET_FIELD_IDX(values, DLGO_TO_URI_IDX), dlg_out->to_uri);
-			SET_STR_VALUE(
-					GET_FIELD_IDX(values, DLGO_TO_TAG_IDX), dlg_out->to_tag);
-			SET_STR_VALUE(GET_FIELD_IDX(values, DLGO_CALLER_CSEQ_IDX),
-					dlg_out->caller_cseq);
-			SET_STR_VALUE(GET_FIELD_IDX(values, DLGO_CALLEE_CSEQ_IDX),
-					dlg_out->callee_cseq);
-			SET_STR_VALUE(GET_FIELD_IDX(values, DLGO_CALLEE_CONTACT_IDX),
-					dlg_out->callee_contact);
-			SET_STR_VALUE(GET_FIELD_IDX(values, DLGO_CALLEE_ROUTESET_IDX),
-					dlg_out->callee_route_set);
-			SET_STR_VALUE(GET_FIELD_IDX(values, DLGO_CALLEE_SOCK_IDX),
-					dlg_out->callee_bind_addr
-							? dlg_out->callee_bind_addr->sock_str
-							: x);
-
-			SET_PROPER_NULL_FLAG(dlg_out->callee_route_set, values,
-					DLGO_CALLEE_ROUTESET_IDX);
-			SET_PROPER_NULL_FLAG(
-					dlg_out->caller_cseq, values, DLGO_CALLER_CSEQ_IDX);
-			SET_PROPER_NULL_FLAG(
-					dlg_out->callee_cseq, values, DLGO_CALLEE_CSEQ_IDX);
-
-			LM_DBG("Inserting into dialog out table for dlg_in: [%u:%u] and "
-				   "dlg_out [%u:%u]\n",
-					cell->h_entry, cell->h_id, dlg_out->h_entry, dlg_out->h_id);
-			if((dialog_dbf.insert(dialog_db_handle, insert_keys, values,
-					   DIALOG_OUT_TABLE_COL_NO))
-					!= 0) {
-				LM_ERR("could not add another dialog_out to db\n");
-				goto error;
+	/* The caller holds the dialog table lock. Keep the same table-then-leg
+	 * lock order as next_state_dlg() while traversing and marking legs. */
+	lock_get(cell->dlg_out_entries_lock);
+	out = cell->dlg_entry_out.first;
+	while(out != NULL) {
+		/* Preliminary forks have no confirmed SIP dialog to restore.
+		 * A later 2xx sets answered and inserts that leg separately. */
+		if(out->answered) {
+			if(out->db_inserted) {
+				if(update_dialog_out_leg_dbinfo(out) < 0) {
+					result = -1;
+					break;
+				}
+			} else if(insert_dialog_out_dbinfo(out) < 0) {
+				result = -1;
+				break;
 			}
-			dlg_out = dlg_out->next;
-		} while(dlg_out && dlg_out != cell->dlg_entry_out.first);
-	} else if((cell->dflags & DLG_FLAG_CHANGED) != 0) {
-		db_val_t values[4];
-		db_key_t insert_keys[4] = {&h_entry_column, &h_id_column,
-				&caller_cseq_column, &callee_cseq_column};
-
-		/* save only dialog's state and timeout */
-		VAL_TYPE(GET_FIELD_IDX(values, 0)) = DB1_INT;
-		VAL_TYPE(GET_FIELD_IDX(values, 1)) = DB1_INT;
-		VAL_TYPE(GET_FIELD_IDX(values, 2)) = DB1_STR;
-		VAL_TYPE(GET_FIELD_IDX(values, 3)) = DB1_STR;
-
-		VAL_INT(GET_FIELD_IDX(values, 0)) = dlg_out->h_entry;
-		VAL_INT(GET_FIELD_IDX(values, 1)) = dlg_out->h_id;
-		SET_STR_VALUE(GET_FIELD_IDX(values, 2), dlg_out->caller_cseq);
-		SET_STR_VALUE(GET_FIELD_IDX(values, 3), dlg_out->callee_cseq);
-
-		VAL_NULL(GET_FIELD_IDX(values, 0)) = 0;
-		VAL_NULL(GET_FIELD_IDX(values, 1)) = 0;
-
-		SET_PROPER_NULL_FLAG(dlg_out->caller_cseq, values, 2);
-		SET_PROPER_NULL_FLAG(dlg_out->callee_cseq, values, 3);
-
-		if((dialog_dbf.update(dialog_db_handle, insert_keys, 0, values,
-				   insert_keys, values, 2, 4))
-				!= 0) {
-			LM_ERR("could not update database info\n");
-			goto error;
 		}
+		out = out->next;
 	}
-
-	return 0;
-
-error:
-	return -1;
+	lock_release(cell->dlg_out_entries_lock);
+	return result;
 }
 
 int update_dialog_dbinfo_unsafe(struct dlg_cell *cell)

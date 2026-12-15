@@ -657,6 +657,16 @@ void dlg_remove_dlg_out_tag(struct dlg_cell *dlg, str *to_tag)
 	lock_release(dlg->dlg_out_entries_lock);
 }
 
+struct dlg_cell_out *dlg_answered_out(struct dlg_cell *dlg)
+{
+	struct dlg_cell_out *dlg_out;
+
+	for(dlg_out = dlg->dlg_entry_out.first; dlg_out; dlg_out = dlg_out->next)
+		if(dlg_out->answered)
+			return dlg_out;
+	return dlg->dlg_entry_out.first;
+}
+
 /*!
  * \brief Remove all dlg_out entries from dlg structure expect that identified as dlg_do_not_remove
  * \param dlg_out_do_not_remove cell - structure to not remove
@@ -768,6 +778,8 @@ int dlg_update_cseq(
 	//Runs through the dlg_oput entries finds the one that matches the to_tag and updates the callee or caller cseq accordingly
 	struct dlg_entry_out *d_entry_out = &(dlg->dlg_entry_out);
 	struct dlg_cell_out *dlg_out;
+	/* Serialize leg values with dialog_out database reads and list changes. */
+	lock_get(dlg->dlg_out_entries_lock);
 	dlg_out = d_entry_out->first;
 	if(to_tag) {
 
@@ -829,8 +841,10 @@ int dlg_update_cseq(
 			dlg_out = dlg_out->next;
 		}
 	}
+	lock_release(dlg->dlg_out_entries_lock);
 	return 0;
 error:
+	lock_release(dlg->dlg_out_entries_lock);
 	LM_ERR("not more shm mem\n");
 	return -1;
 }
@@ -852,6 +866,8 @@ int dlg_update_contact(
 	//Runs through the dlg_oput entries finds the one that matches the to_tag and updates the callee or caller contact accordingly
 	struct dlg_entry_out *d_entry_out = &(dlg->dlg_entry_out);
 	struct dlg_cell_out *dlg_out;
+	/* Serialize Contact changes with dialog_out database reads. */
+	lock_get(dlg->dlg_out_entries_lock);
 	dlg_out = d_entry_out->first;
 
 	if(leg == DLG_CALLER_LEG) {
@@ -878,6 +894,7 @@ int dlg_update_contact(
 		//update callee contact
 		if(!to_tag) {
 			LM_ERR("No to tag to identify dlg_out\n");
+			lock_release(dlg->dlg_out_entries_lock);
 			return -1;
 		}
 		//compare the to_tag passed parameter to all the dlg_out to_tag entry of the dlg parameter  (There could be multiple)
@@ -914,8 +931,10 @@ int dlg_update_contact(
 			dlg_out = dlg_out->next;
 		}
 	}
+	lock_release(dlg->dlg_out_entries_lock);
 	return 0;
 error:
+	lock_release(dlg->dlg_out_entries_lock);
 	LM_ERR("not more shm mem\n");
 	return -1;
 }

@@ -54,6 +54,13 @@ static char *profiles_wv_s = NULL;
 static char *profiles_nv_s = NULL;
 int detect_spirals = 1;
 str dlg_extra_hdrs = {NULL, 0};
+/* Reason header field values (RFC 3326) of the BYE requests sent when a
+ * dialog times out and when it is ended over RPC; 3GPP TS 24.229 5.4.5.1.2
+ * asks for a Reason header field with a proper SIP response code */
+str dlg_timeout_reason = str_init("SIP;cause=408;text=\"Dialog Timeout\"");
+str dlg_rpc_reason = str_init("SIP;cause=503;text=\"Terminated by Operator\"");
+str dlg_timeout_reason_hdr = {NULL, 0};
+str dlg_rpc_reason_hdr = {NULL, 0};
 str dlg_bridge_controller = str_init("sip:controller@kamailio.org");
 
 str ruri_pvar_param = str_init("$ru");
@@ -135,6 +142,8 @@ static param_export_t mod_params[] = {
 	{"timeout_avp", PARAM_STR, &timeout_spec},
 	{"default_timeout", PARAM_INT, &default_timeout},
 	{"dlg_extra_hdrs", PARAM_STR, &dlg_extra_hdrs},
+	{"timeout_reason", PARAM_STR, &dlg_timeout_reason},
+	{"rpc_reason", PARAM_STR, &dlg_rpc_reason},
 	//In this new dialog module we always match using DID
 	{"dlg_match_mode", PARAM_INT, &seq_match_mode},
 	{"dbg_list", PARAM_INT, &dlg_dbg_list},
@@ -416,6 +425,29 @@ static int pv_get_dlg_count(
 }
 
 
+/* "Reason: <value>\r\n" in hdr; an empty value gives no header field */
+static int dlg_build_reason_hdr(str *value, str *hdr)
+{
+	static const str prefix = str_init("Reason: ");
+
+	hdr->s = NULL;
+	hdr->len = 0;
+	if(value->s == NULL || value->len <= 0)
+		return 0;
+	hdr->len = prefix.len + value->len + CRLF_LEN;
+	hdr->s = (char *)pkg_malloc(hdr->len + 1);
+	if(hdr->s == NULL) {
+		PKG_MEM_ERROR;
+		hdr->len = 0;
+		return -1;
+	}
+	memcpy(hdr->s, prefix.s, prefix.len);
+	memcpy(hdr->s + prefix.len, value->s, value->len);
+	memcpy(hdr->s + prefix.len + value->len, CRLF, CRLF_LEN);
+	hdr->s[hdr->len] = '\0';
+	return 0;
+}
+
 static int mod_init(void)
 {
 	unsigned int n;
@@ -485,6 +517,12 @@ static int mod_init(void)
 	/* update the len of the extra headers */
 	if(dlg_extra_hdrs.s)
 		dlg_extra_hdrs.len = strlen(dlg_extra_hdrs.s);
+
+	if(dlg_build_reason_hdr(&dlg_timeout_reason, &dlg_timeout_reason_hdr) < 0
+			|| dlg_build_reason_hdr(&dlg_rpc_reason, &dlg_rpc_reason_hdr) < 0) {
+		LM_ERR("failed to build the Reason header fields\n");
+		return -1;
+	}
 
 	if(seq_match_mode != SEQ_MATCH_NO_ID && seq_match_mode != SEQ_MATCH_FALLBACK
 			&& seq_match_mode != SEQ_MATCH_STRICT_ID) {
@@ -1025,7 +1063,7 @@ static void rpc_end_dlg_entry_id(rpc_t *rpc, void *c)
 	unsigned int h_entry, h_id;
 	struct dlg_cell *dlg = NULL;
 	str rpc_extra_hdrs = {0, 0};
-	str dfl_rpc_extra_hdrs = {"Reason: mi_terminated\r\n", 23};
+	str dfl_rpc_extra_hdrs = dlg_rpc_reason_hdr;
 	str reason = {"mi_terminated", 12};
 	int n;
 
@@ -1062,7 +1100,7 @@ static void rpc_end_all_active_dlg(rpc_t *rpc, void *c)
 	size_t n = 0, i = 0;
 
 	str rpc_extra_hdrs = {0, 0};
-	str dfl_rpc_extra_hdrs = {"Reason: mi_terminated\r\n", 23};
+	str dfl_rpc_extra_hdrs = dlg_rpc_reason_hdr;
 	str reason = {"mi_terminated", 12};
 
 

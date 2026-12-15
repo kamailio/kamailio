@@ -43,6 +43,7 @@ int spiral_detected = -1;
 extern struct rr_binds d_rrb; /*!< binding to record-routing module */
 extern struct tm_binds d_tmb;
 extern struct dialog_ng_counters_h dialog_ng_cnts_h;
+extern str dlg_timeout_reason_hdr; /*!< Reason of the BYEs on timeout */
 time_t act_time;
 
 extern pv_elem_t *ruri_param_model; /*!< pv-string to get r-uri */
@@ -1252,7 +1253,7 @@ void dlg_onreply(struct cell *t, int type, struct tmcb_params *param)
 	struct dlg_cell_out *dlg_out = 0;
 	char *event_s = 0;
 
-	int new_state, old_state, unref, event;
+	int new_state, old_state, unref, event, newly_answered = 0;
 	str to_tag = {0, 0}, to_uri = {0, 0}, branch = {0, 0};
 	struct sip_msg *req = param->req;
 	struct sip_msg *rpl = param->rpl;
@@ -1456,7 +1457,7 @@ void dlg_onreply(struct cell *t, int type, struct tmcb_params *param)
 
 		if(!dlg_out) {
 			if(rpl->first_line.u.reply.statuscode
-					< 299) { /*we don't care about failure responses to dialog - not necessary to create dialog out...*/
+					< 300) { /*we don't care about failure responses to dialog - not necessary to create dialog out...*/
 				if(rpl->via1->branch && (rpl->via1->branch->value.s)
 						&& (rpl->via1->branch->value.len > 0)) {
 					branch = rpl->via1->branch->value;
@@ -1517,6 +1518,25 @@ void dlg_onreply(struct cell *t, int type, struct tmcb_params *param)
 						dlg, DLG_CALLEE_LEG, &contact, &(dlg_out->to_tag));
 			}
 		}
+	}
+	/* the leg that answered: requests within the dialog go to it, not to an
+	 * early dialog of another fork (RFC 3261 12.1.2, 13.2.2.4) */
+	if(type == TMCB_RESPONSE_READY && rpl != FAKED_REPLY
+			&& rpl->first_line.u.reply.statuscode >= 200
+			&& rpl->first_line.u.reply.statuscode < 300 && to_tag.len > 0) {
+		lock_get(dlg->dlg_out_entries_lock);
+		for(dlg_out = dlg->dlg_entry_out.first; dlg_out;
+				dlg_out = dlg_out->next) {
+			if(dlg_out->to_tag.len == to_tag.len
+					&& memcmp(dlg_out->to_tag.s, to_tag.s, to_tag.len) == 0) {
+				if(!dlg_out->answered) {
+					dlg_out->answered = 1;
+					newly_answered = 1;
+				}
+				break;
+			}
+		}
+		lock_release(dlg->dlg_out_entries_lock);
 	}
 	if(new_state == DLG_STATE_EARLY) {
 		if(dlg_db_mode == DB_MODE_REALTIME)
@@ -1607,6 +1627,19 @@ void dlg_onreply(struct cell *t, int type, struct tmcb_params *param)
 
 		//link the new_dlg with dlg_out object
 		link_dlg_out(new_dlg, dlg_out, 0);
+	}
+
+	/* A later successful fork can add a dialog_out after the first
+	 * confirmation. Persist that answered leg before a restart can lose
+	 * its To tag (RFC 3261 13.2.2.4). */
+	if(newly_answered && type == TMCB_RESPONSE_READY
+			&& event == DLG_EVENT_RPL2xx && to_tag.len > 0
+			&& (new_state == DLG_STATE_CONFIRMED
+					|| new_state == DLG_STATE_CONFIRMED_NA)) {
+		dlg->dflags |= DLG_FLAG_CHANGED;
+		if(dlg_db_mode == DB_MODE_REALTIME && update_dialog_dbinfo(dlg) < 0)
+			LM_ERR("failed to persist answered fork [%.*s]\n", to_tag.len,
+					to_tag.s);
 	}
 
 	if(new_state == DLG_STATE_DELETED
@@ -1877,8 +1910,6 @@ error:
 	return -1;
 }
 
-static str reason_hdr_s = {"Reason: dialog_timeout\r\n", 24};
-
 /*!
  * \brief Timer function that removes expired dialogs, run timeout route
  * \param tl dialog timer list
@@ -1916,7 +1947,7 @@ void dlg_ontimeout(struct dlg_tl *tl)
 
 		//        if (dlg->iflags & DLG_IFLAG_TIMEOUTBYE) { //TODO return therse flags
 		if(dlg->state == DLG_STATE_CONFIRMED) {
-			if(dlg_bye_all(dlg, &reason_hdr_s)
+			if(dlg_bye_all(dlg, &dlg_timeout_reason_hdr)
 					< 0) /* function only supports DLG_STATE_CONFIRMED*/
 				LM_DBG("Failed to do dlg_bye_all.!!");
 			//            unref_dlg(dlg, 1);
