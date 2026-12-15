@@ -1251,44 +1251,27 @@ void next_state_dlg(struct dlg_cell *dlg, int event, int *old_state,
 				case DLG_STATE_CONFIRMED_NA:
 				case DLG_STATE_CONFIRMED:
 					if(to_tag) {
-						//compare the to_tag passed parameter to the dlg_out to_tag entry of the dlg parameter  (There should be only 1 dlg_out entry)
+						/* RFC 3261 13.2.2.4 permits a distinct dialog for each
+						 * 2xx To tag. dlg_onreply() adds the outbound leg after this
+						 * state transition; the shared dialog stays confirmed. */
+						found = 0;
 						lock_get(dlg->dlg_out_entries_lock);
 						dlg_out = d_entry_out->first;
-						if(dlg_out == NULL
-								|| (dlg_out->to_tag.len == to_tag->len
-										&& memcmp(dlg_out->to_tag.s, to_tag->s,
-												   dlg_out->to_tag.len)
-												   == 0)) {
-							//this parameter matches the existing dlg_out and is therefore a retransmission, so break
-							lock_release(dlg->dlg_out_entries_lock);
-							break;
-						} else {
-
-							LM_ERR("It looks like this is a concurrently "
-								   "confirmed call!!\n");
-							LM_ERR("Error checking now so not putting into "
-								   "DLG_STATE_CONCURRENTLY_CONFIRMED\n");
-
-							LM_ERR("This is event DLG_EVENT_RPL2XX and the "
-								   "current dlg state is "
-								   "DLG_STATE_CONFIRMED\n");
-							LM_ERR("There should only be one dlg out here as "
-								   "the state is CONFIRMED but we are checking "
-								   "anyway!\n");
-							LM_ERR("To tag passed in the 2XX: [%.*s]",
-									to_tag->len, to_tag->s);
-							LM_ERR("Now printing dlgouts totags - there should "
-								   "be only one!\n");
-							while(dlg_out) {
-								LM_ERR("dlg_out to_tag: [%.*s]\n",
-										dlg_out->to_tag.len, dlg_out->to_tag.s);
-								dlg_out = dlg_out->next;
+						while(dlg_out) {
+							if(dlg_out->to_tag.len == to_tag->len
+									&& memcmp(dlg_out->to_tag.s, to_tag->s,
+											   to_tag->len)
+											   == 0) {
+								found = 1;
+								break;
 							}
-							lock_release(dlg->dlg_out_entries_lock);
-
-							//The parameter does not match so this is a concurrently confirmed call
-							//dlg->state = DLG_STATE_CONCURRENTLY_CONFIRMED;
+							dlg_out = dlg_out->next;
 						}
+						lock_release(dlg->dlg_out_entries_lock);
+						LM_DBG("2xx To tag [%.*s] %s in confirmed dialog; "
+							   "state unchanged\n",
+								to_tag->len, to_tag->s,
+								found ? "already present" : "not yet present");
 					}
 					break;
 				case DLG_STATE_CONCURRENTLY_CONFIRMED:

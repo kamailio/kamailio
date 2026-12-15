@@ -216,9 +216,9 @@ void bye_reply_cb(struct cell *t, int type, struct tmcb_params *ps)
 		run_dlg_callbacks(
 				DLGCB_TERMINATED, dlg, ps->req, ps->rpl, DLG_DIR_NONE, 0);
 
-		/* derefering the dialog */
-		unref_dlg(dlg,
-				unref); /*removed the extra +1 on the unref that is usually added in the unref of next_state_dlg */
+		/* derefering the dialog: the state change, the timer and the
+		 * reference send_bye() took for this BYE (as in the dialog module) */
+		unref_dlg(dlg, unref + 1);
 	}
 
 	if(new_state == DLG_STATE_DELETED && old_state == DLG_STATE_DELETED) {
@@ -226,7 +226,7 @@ void bye_reply_cb(struct cell *t, int type, struct tmcb_params *ps)
 		if(dlg_db_mode)
 			remove_dialog_in_from_db(dlg);
 
-		/* force delete from mem */
+		/* release the reference send_bye() took for this BYE */
 		unref_dlg(dlg, 1);
 	}
 }
@@ -342,6 +342,14 @@ int dlg_terminate(struct dlg_cell *dlg, struct sip_msg *msg, str *reason,
 		return -1;
 	}
 
+	if(dlg->state == DLG_STATE_DELETED) {
+		/* a BYE ended the dialog first; the early-dialog path below must
+		 * not use dlg->transaction, which may refer to a freed transaction */
+		LM_DBG("dialog %p [%u:%u] already ended\n", dlg, dlg->h_entry,
+				dlg->h_id);
+		return 1;
+	}
+
 	if(!extra_hdrs)
 		extra_hdrs = &default_extra_headers;
 
@@ -441,6 +449,8 @@ int w_api_terminate_dlg(
 	struct dlg_cell *dlg;
 
 	unsigned int dir = DLG_DIR_NONE;
+	int ret;
+
 	dlg = get_dlg(callid, ftag, ttag, &dir); //increments ref count!
 
 	if(!dlg) {
@@ -448,9 +458,13 @@ int w_api_terminate_dlg(
 		return -1;
 	}
 
+	ret = dlg_terminate(dlg, NULL, reason, 2, hdrs);
+	/* release the lookup reference only now: a BYE reply handled in
+	 * another process may otherwise free the dialog before the BYE to
+	 * the other side is sent */
 	unref_dlg(dlg, 1);
 
-	return dlg_terminate(dlg, NULL, reason, 2, hdrs);
+	return ret;
 }
 
 int dlg_bye_all(struct dlg_cell *dlg, str *hdrs)
@@ -476,6 +490,7 @@ int w_api_lookup_terminate_dlg(
 		unsigned int h_entry, unsigned int h_id, str *hdrs)
 {
 	struct dlg_cell *dlg;
+	int ret;
 
 	dlg = lookup_dlg(h_entry, h_id); //increments ref count!
 
@@ -484,7 +499,9 @@ int w_api_lookup_terminate_dlg(
 		return -1;
 	}
 
+	ret = dlg_terminate(dlg, NULL, NULL /*reason*/, 2, hdrs);
+	/* the lookup reference is released after the BYEs are sent */
 	unref_dlg(dlg, 1);
 
-	return dlg_terminate(dlg, NULL, NULL /*reason*/, 2, hdrs);
+	return ret;
 }

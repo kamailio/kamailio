@@ -36,7 +36,7 @@ typedef struct _dlg_ctx
 	char to_route_name[DLG_TOROUTE_SIZE];
 	int to_bye;
 	int timeout;
-	struct dlg_cell *dlg;
+	dlg_iuid_t get_iuid; /* set by dlg_get(), no reference held */
 	dlg_iuid_t iuid;
 	int cpid;
 	int set;
@@ -86,6 +86,7 @@ int pv_get_dlg(struct sip_msg *msg, pv_param_t *param, pv_value_t *res);
 int pv_parse_dlg_name(pv_spec_p sp, str *in);
 
 int dlg_cfg_cb(struct sip_msg *foo, unsigned int flags, void *bar);
+struct dlg_cell *dlg_ctx_get_dlg(void);
 
 void dlg_set_ctx_iuid(dlg_cell_t *dlg);
 void dlg_reset_ctx_iuid(void);

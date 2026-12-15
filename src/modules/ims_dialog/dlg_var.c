@@ -469,7 +469,7 @@ int pv_get_dlg_ctx(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 			return pv_get_uintval(
 					msg, param, res, (unsigned int)_dlg_ctx.to_route);
 		case 5:
-			_dlg_ctx.set = (_dlg_ctx.dlg == NULL) ? 0 : 1;
+			_dlg_ctx.set = (_dlg_ctx.get_iuid.h_id == 0) ? 0 : 1;
 			return pv_get_uintval(msg, param, res, (unsigned int)_dlg_ctx.set);
 		case 6:
 			return pv_get_uintval(msg, param, res, (unsigned int)_dlg_ctx.dir);
@@ -586,19 +586,36 @@ error:
 	return -1;
 }
 
+/*!
+ * \brief Get the dialog that dlg_get() set in the context
+ *
+ * dlg_get() keeps only the dialog's id, no reference: the dialog may end
+ * while the route still runs (event routes have no end of processing that
+ * could release it). The caller releases the returned dialog.
+ * \return dialog with its reference counter increased, NULL if none
+ */
+dlg_cell_t *dlg_ctx_get_dlg(void)
+{
+	return dlg_get_by_iuid(&_dlg_ctx.get_iuid);
+}
+
 int pv_get_dlg(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 {
+	dlg_cell_t *dlg;
+	unsigned int ui;
+
 	if(param == NULL)
 		return -1;
-	if(_dlg_ctx.dlg == NULL)
+	dlg = dlg_ctx_get_dlg();
+	if(dlg == NULL)
 		return pv_get_null(msg, param, res);
 	switch(param->pvn.u.isname.name.n) {
 		case 1:
-			return pv_get_uintval(
-					msg, param, res, (unsigned int)_dlg_ctx.dlg->h_id);
+			ui = (unsigned int)dlg->h_id;
+			break;
 		case 2:
-			return pv_get_uintval(
-					msg, param, res, (unsigned int)_dlg_ctx.dlg->state);
+			ui = (unsigned int)dlg->state;
+			break;
 			/*
 		case 3:
 			if(_dlg_ctx.dlg->route_set[DLG_CALLEE_LEG].s==NULL
@@ -696,10 +713,11 @@ int pv_get_dlg(struct sip_msg *msg, pv_param_t *param, pv_value_t *res)
 					(unsigned int)_dlg_ctx.dlg->h_entry);
 */
 		default:
-			return pv_get_uintval(
-					msg, param, res, (unsigned int)_dlg_ctx.dlg->ref);
+			/* without the reference of dlg_ctx_get_dlg() */
+			ui = (unsigned int)(dlg->ref - 1);
 	}
-	return 0;
+	dlg_release(dlg);
+	return pv_get_uintval(msg, param, res, ui);
 }
 
 int pv_parse_dlg_name(pv_spec_p sp, str *in)

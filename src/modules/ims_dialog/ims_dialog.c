@@ -365,16 +365,13 @@ static int w_dlg_get(struct sip_msg *msg, char *ci, char *ft, char *tt)
 	if(dlg == NULL)
 		return -1;
 
-	/*
-		note: we should unref the dlg here (from get_dlg). BUT, because we are setting the current dialog
-		we can ignore the unref... instead of unreffing and reffing again for the set_current_dialog. NB.
-		this function is generally called from the cfg file. If used via API, remember to unref the dlg
-		afterwards
-	*/
-
 	set_current_dialog(msg, dlg);
-	_dlg_ctx.dlg = dlg;
+	/* keep the id only, as the dialog module does: $dlg(...) and the
+	 * dlg_*flag() functions look the dialog up again */
+	_dlg_ctx.get_iuid.h_entry = dlg->h_entry;
+	_dlg_ctx.get_iuid.h_id = dlg->h_id;
 	_dlg_ctx.dir = dir;
+	dlg_release(dlg);
 	return 1;
 }
 
@@ -802,6 +799,7 @@ static int w_get_profile_size2(struct sip_msg *msg, char *profile, char *result)
 static int w_dlg_setflag(struct sip_msg *msg, char *flag, char *s2)
 {
 	dlg_ctx_t *dctx;
+	dlg_cell_t *dlg;
 	int val;
 
 	if(fixup_get_ivalue(msg, (gparam_p)flag, &val) != 0) {
@@ -814,14 +812,17 @@ static int w_dlg_setflag(struct sip_msg *msg, char *flag, char *s2)
 		return -1;
 
 	dctx->flags |= 1 << val;
-	if(dctx->dlg)
-		dctx->dlg->sflags |= 1 << val;
+	if((dlg = dlg_ctx_get_dlg()) != NULL) {
+		dlg->sflags |= 1 << val;
+		dlg_release(dlg);
+	}
 	return 1;
 }
 
 static int w_dlg_resetflag(struct sip_msg *msg, char *flag, str *s2)
 {
 	dlg_ctx_t *dctx;
+	dlg_cell_t *dlg;
 	int val;
 
 	if(fixup_get_ivalue(msg, (gparam_p)flag, &val) != 0) {
@@ -835,14 +836,17 @@ static int w_dlg_resetflag(struct sip_msg *msg, char *flag, str *s2)
 		return -1;
 
 	dctx->flags &= ~(1 << val);
-	if(dctx->dlg)
-		dctx->dlg->sflags &= ~(1 << val);
+	if((dlg = dlg_ctx_get_dlg()) != NULL) {
+		dlg->sflags &= ~(1 << val);
+		dlg_release(dlg);
+	}
 	return 1;
 }
 
 static int w_dlg_isflagset(struct sip_msg *msg, char *flag, str *s2)
 {
 	dlg_ctx_t *dctx;
+	dlg_cell_t *dlg;
 	int val;
 
 	if(fixup_get_ivalue(msg, (gparam_p)flag, &val) != 0) {
@@ -855,8 +859,11 @@ static int w_dlg_isflagset(struct sip_msg *msg, char *flag, str *s2)
 	if((dctx = dlg_get_dlg_ctx()) == NULL)
 		return -1;
 
-	if(dctx->dlg)
-		return (dctx->dlg->sflags & (1 << val)) ? 1 : -1;
+	if((dlg = dlg_ctx_get_dlg()) != NULL) {
+		val = (dlg->sflags & (1 << val)) ? 1 : -1;
+		dlg_release(dlg);
+		return val;
+	}
 	return (dctx->flags & (1 << val)) ? 1 : -1;
 }
 
@@ -882,11 +889,15 @@ static int w_dlg_terminate(struct sip_msg *msg, char *side, char *r)
 		return -1;
 	}
 
-	if(!dlg_terminate(dlg, msg, &reason, n, NULL)) {
+	if(dlg_terminate(dlg, msg, &reason, n, NULL) < 0) {
 		LM_DBG("Failed to terminate dialog\n");
+		/* the reference of dlg_get_msg_dialog() */
+		dlg_release(dlg);
 		return -1;
 	}
 
+	/* the reference of dlg_get_msg_dialog(); each BYE keeps its own */
+	dlg_release(dlg);
 	return 1;
 }
 
@@ -1034,18 +1045,21 @@ static void rpc_end_dlg_entry_id(rpc_t *rpc, void *c)
 		return;
 	}
 
-	unref_dlg(dlg, 1);
 	LM_DBG("Setting reason to [%.*s] and extra headers to [%.*s]\n", reason.len,
 			reason.s, rpc_extra_hdrs.len, rpc_extra_hdrs.s);
 	dlg_terminate(dlg, NULL, &reason /*reason*/, 2, &rpc_extra_hdrs);
+	/* the lookup reference is released after the BYEs are sent */
+	unref_dlg(dlg, 1);
 }
 
 static void rpc_end_all_active_dlg(rpc_t *rpc, void *c)
 {
-	struct dlg_cell *dlg = NULL, *dlg_to_term = NULL;
-	dlg_entry_t entry;
+	struct dlg_cell *dlg = NULL;
+	struct dlg_cell **dlgs = NULL;
+	struct dlg_entry *entry;
 
 	unsigned int i_count = 0, h_index = 0;
+	size_t n = 0, i = 0;
 
 	str rpc_extra_hdrs = {0, 0};
 	str dfl_rpc_extra_hdrs = {"Reason: mi_terminated\r\n", 23};
@@ -1064,19 +1078,55 @@ static void rpc_end_all_active_dlg(rpc_t *rpc, void *c)
 			reason.s, rpc_extra_hdrs.len, rpc_extra_hdrs.s);
 
 	for(h_index = 0; h_index < d_table->size; h_index++) {
-		entry = d_table->entries[h_index];
-		dlg_to_term = entry.first;
-		for(; dlg_to_term;) {
-			dlg = dlg_to_term->next;
-			if(dlg_to_term->state == DLG_STATE_CONFIRMED) {
-				unref_dlg(dlg_to_term, 1);
+		entry = &d_table->entries[h_index];
+		/* take a reference on each confirmed dialog under the entry lock
+		 * and send the BYEs without it: a BYE reply may free the dialog
+		 * or change the list while it is walked */
+		dlg_lock(d_table, entry);
+		n = 0;
+		for(dlg = entry->first; dlg; dlg = dlg->next) {
+			if(dlg->state == DLG_STATE_CONFIRMED)
+				n++;
+		}
+		if(n == 0) {
+			dlg_unlock(d_table, entry);
+			continue;
+		}
+		if(n > (size_t)-1 / sizeof(*dlgs)) {
+			dlg_unlock(d_table, entry);
+			LM_ERR("dialog snapshot is too large\n");
+			rpc->fault(c, 500, "Too many dialogs");
+			return;
+		}
+		dlgs = (struct dlg_cell **)pkg_malloc(n * sizeof(*dlgs));
+		if(dlgs == NULL) {
+			dlg_unlock(d_table, entry);
+			PKG_MEM_ERROR;
+			rpc->fault(c, 500, "No more memory");
+			return;
+		}
+		n = 0;
+		for(dlg = entry->first; dlg; dlg = dlg->next) {
+			if(dlg->state == DLG_STATE_CONFIRMED) {
+				/* ref_dlg() would take this entry lock again. */
+				dlg->ref++;
+				LM_DBG("ref dlg %p with 1 -> %d\n", dlg, dlg->ref);
+				dlgs[n++] = dlg;
+			}
+		}
+		dlg_unlock(d_table, entry);
+
+		for(i = 0; i < n; i++) {
+			if(dlgs[i]->state == DLG_STATE_CONFIRMED) {
 				rpc_extra_hdrs = dfl_rpc_extra_hdrs;
-				dlg_terminate(dlg_to_term, NULL, &reason /*reason*/, 2,
-						&rpc_extra_hdrs);
+				dlg_terminate(
+						dlgs[i], NULL, &reason /*reason*/, 2, &rpc_extra_hdrs);
 				i_count++;
 			}
-			dlg_to_term = dlg;
+			unref_dlg(dlgs[i], 1);
 		}
+		pkg_free(dlgs);
+		dlgs = NULL;
 	}
 	LM_DBG("Terminated %d active dialogs from rpc call", i_count);
 }
