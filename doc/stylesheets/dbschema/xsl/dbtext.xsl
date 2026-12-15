@@ -11,9 +11,9 @@
 	<xsl:variable name="name">
 	  <xsl:call-template name="get-name"/>
 	</xsl:variable>
-	
+
 	<xsl:variable name="path" select="concat($dir, concat('/', concat($prefix, $name)))"/>
-	<xsl:document 
+	<xsl:document
 	   href="{$path}"
 	   method="text"
 	   indent="no"
@@ -38,18 +38,18 @@
 	  <xsl:when test="type[@db=$db]">
 		<xsl:value-of select="normalize-space(type[@db=$db])"/>
 	  </xsl:when>
-	  <xsl:when test="$type='char' or 
-		              $type='short' or 
+	  <xsl:when test="$type='char' or
+		              $type='short' or
                       $type='int' or
-	                  $type='long' or 
+	                  $type='long' or
                       $type='datetime'">
 		<xsl:text>int</xsl:text>
 	  </xsl:when>
-	  <xsl:when test="$type='float' or 
+	  <xsl:when test="$type='float' or
 		              $type='double'">
 		<xsl:text>double</xsl:text>
 	  </xsl:when>
-	  <xsl:when test="$type='string' or 
+	  <xsl:when test="$type='string' or
                       $type='binary'">
 		<xsl:text>str</xsl:text>
 	  </xsl:when>
@@ -61,10 +61,14 @@
 	<xsl:if test="$null=1">
 	  <xsl:text>,null</xsl:text>
 	</xsl:if>
-	<xsl:text>) </xsl:text>
-	<xsl:if test="position()=last()">
-	  <xsl:text>&#x0A;</xsl:text>
-	</xsl:if>
+	<xsl:choose>
+		<xsl:when test="position()=last()">
+			<xsl:text>)&#x0A;</xsl:text>
+		</xsl:when>
+		<xsl:otherwise>
+			<xsl:text>) </xsl:text>
+		</xsl:otherwise>
+	</xsl:choose>
   </xsl:template>
 
   <!-- Escape all : occurrences -->
@@ -85,8 +89,8 @@
 
   <!-- Process initial data -->
   <xsl:template match="row">
-	<!-- store the actual row so that it can be used later 
-	     with another context node 
+	<!-- store the actual row so that it can be used later
+	     with another context node
 	  -->
 	<xsl:variable name="row" select="."/>
 
@@ -130,7 +134,7 @@
 		  </xsl:choose>
 		</xsl:with-param>
 	  </xsl:call-template>
-	  
+
 	  <xsl:if test="not(position()=last())">
 		<xsl:text>:</xsl:text>
 	  </xsl:if>

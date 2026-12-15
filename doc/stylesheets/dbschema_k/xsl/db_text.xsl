@@ -18,8 +18,8 @@
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
- * You should have received a copy of the GNU General Public License 
- * along with this program; if not, write to the Free Software 
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  *
  */
@@ -38,12 +38,12 @@
 	<xsl:variable name="name">
 	    <xsl:call-template name="get-name"/>
 	</xsl:variable>
-	
+
 	<xsl:variable name="path" select="concat($dir, concat('/', concat($prefix, $name)))"/>
 	<xsl:document href="{$path}" method="text" indent="no" omit-xml-declaration="yes">
 		<xsl:apply-imports/>
 		<!-- Insert version data -->
-		 <xsl:apply-templates select="version"/> 
+		 <xsl:apply-templates select="version"/>
 		<!-- this is not exactly what we want for dbtext, as the version data gets
 		     appended to the actual table file, and no to the 'version' table.
 		     But it is not possible (at least with XSL 1.0, AFAIK) to append data to a
@@ -78,20 +78,20 @@
 	    <xsl:when test="type[@db=$db]">
 		<xsl:value-of select="normalize-space(type[@db=$db])"/>
 	    </xsl:when>
-	    <xsl:when test="$type='char' or 
-						$type='short' or 
+	    <xsl:when test="$type='char' or
+						$type='short' or
 						$type='int' or
-						$type='long' or 
+						$type='long' or
 						$type='datetime'">
 		<xsl:text>int</xsl:text>
 	    </xsl:when>
-	    <xsl:when test="$type='float' or 
+	    <xsl:when test="$type='float' or
 						$type='double'">
 		<xsl:text>double</xsl:text>
 	    </xsl:when>
 	    <xsl:when test="$type='string' or
 						$type='text' or
-						$type='binary' or 
+						$type='binary' or
                         $type='largetext' or
 						$type='largebinary'">
 		<xsl:text>string</xsl:text>
@@ -104,10 +104,14 @@
 	<xsl:if test="$null=1">
 	    <xsl:text>,null</xsl:text>
 	</xsl:if>
-	<xsl:text>) </xsl:text>
-	<xsl:if test="position()=last()">
-	    <xsl:text>&#x0A;</xsl:text>
-	</xsl:if>
+	<xsl:choose>
+		<xsl:when test="position()=last()">
+			<xsl:text>)&#x0A;</xsl:text>
+		</xsl:when>
+		<xsl:otherwise>
+			<xsl:text>) </xsl:text>
+		</xsl:otherwise>
+	</xsl:choose>
     </xsl:template>
 
     <!-- Escape all : occurrences -->
