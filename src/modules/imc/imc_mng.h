@@ -27,6 +27,7 @@
 #ifndef _IMC_MNG_H_
 #define _IMC_MNG_H_
 
+#include <stdint.h>
 
 #include "../../lib/srdb1/db.h"
 #include "../../core/locking.h"
@@ -60,6 +61,7 @@ extern str imc_col_name;
 typedef struct _imc_member
 {
 	unsigned int hashid;
+	uint64_t id;
 	str uri;
 	str user;
 	str domain;
@@ -72,6 +74,8 @@ typedef struct _imc_member
 #define IMC_ROOM_DELETED (1 << 1)
 typedef struct del_member
 {
+	uint64_t room_id;
+	uint64_t member_id;
 	str room_name;
 	str room_domain;
 	str inv_uri;
@@ -83,6 +87,8 @@ typedef struct del_member
 typedef struct _imc_room
 {
 	unsigned int hashid;
+	uint64_t id;
+	uint64_t next_member_id;
 	str uri;
 	str name;
 	str domain;
@@ -96,6 +102,7 @@ typedef struct _imc_room
 typedef struct _imc_hentry
 {
 	imc_room_p rooms;
+	uint64_t next_room_id;
 	gen_lock_t lock;
 } imc_hentry_t, *imc_hentry_p;
 
