@@ -44,7 +44,7 @@
 
 extern struct tm_binds d_tmb;
 
-dlg_t *build_dlg_t(struct dlg_cell *cell, int dir);
+dlg_t *build_dlg_t(struct dlg_cell *cell, int dir, str *to_tag);
 int free_tm_dlg(dlg_t *td);
 int dlg_bye(struct dlg_cell *dlg, str *hdrs, int side);
 int dlg_bye_all(struct dlg_cell *dlg, str *hdrs);

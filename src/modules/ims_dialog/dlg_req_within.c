@@ -56,7 +56,7 @@ int free_tm_dlg(dlg_t *td)
 	return 0;
 }
 
-dlg_t *build_dlg_t(struct dlg_cell *cell, int dir)
+dlg_t *build_dlg_t(struct dlg_cell *cell, int dir, str *to_tag)
 {
 
 	dlg_t *td = NULL;
@@ -66,14 +66,21 @@ dlg_t *build_dlg_t(struct dlg_cell *cell, int dir)
 	str contact;
 
 	struct dlg_cell_out *dlg_out = 0;
-	struct dlg_entry_out *dlg_entry_out = 0;
 
 	/* if trying to send by to callee we need to get the corresponding dlg_out cell */
 	lock_get(cell->dlg_out_entries_lock);
-	dlg_entry_out = &cell->dlg_entry_out;
 
-	dlg_out = dlg_entry_out->first;
-	//must be concurrent call - lets choose - TODO - ie. check if there is more
+	/* An explicit To tag identifies one confirmed fork (RFC 3261 13.2.2.4).
+	 * Keep the old first-leg fallback for callers without a confirmed tag. */
+	if(to_tag != NULL) {
+		for(dlg_out = cell->dlg_entry_out.first; dlg_out;
+				dlg_out = dlg_out->next)
+			if(dlg_out->to_tag.len == to_tag->len
+					&& memcmp(dlg_out->to_tag.s, to_tag->s, to_tag->len) == 0)
+				break;
+	} else {
+		dlg_out = dlg_answered_out(cell);
+	}
 
 	if(!dlg_out) {
 		LM_ERR("Trying to send BYE for dialog with no callee leg\n");
@@ -162,8 +169,6 @@ void bye_reply_cb(struct cell *t, int type, struct tmcb_params *ps)
 
 	struct dlg_cell *dlg;
 	int event, old_state, new_state, unref, ret;
-	struct dlg_cell_out *dlg_out = 0;
-
 	if(ps->param == NULL || *ps->param == NULL) {
 		LM_ERR("invalid parameter\n");
 		return;
@@ -178,14 +183,6 @@ void bye_reply_cb(struct cell *t, int type, struct tmcb_params *ps)
 
 	dlg = (struct dlg_cell *)(*(ps->param));
 	event = DLG_EVENT_REQBYE;
-
-	//get the corresponding dlg out structure for this REQ
-	struct dlg_entry_out *dlg_entry_out = &dlg->dlg_entry_out;
-	lock_get(dlg->dlg_out_entries_lock);
-	dlg_out = dlg_entry_out->first; //TODO check for concurrent call
-	lock_release(dlg->dlg_out_entries_lock);
-	if(!dlg_out)
-		return;
 
 	next_state_dlg(dlg, event, &old_state, &new_state, &unref, NULL);
 
@@ -261,57 +258,113 @@ error:
 	return -1;
 }
 
-/* cell- pointer to a struct dlg_cell
- * dir- direction: the request will be sent to:
- * 		DLG_CALLER_LEG (0): caller
- * 		DLG_CALLEE_LEG (1): callee
- */
+/* The To tags of all confirmed forks are copied while holding the outbound
+ * list lock. The transaction callbacks may run as soon as requests are sent,
+ * so a raw dlg_out pointer must not be used after that lock is released.
+ * RFC 3261 13.2.2.4 gives every successful To tag its own dialog. */
+static void free_bye_tags(str *tags, int count)
+{
+	int i;
+
+	if(tags == NULL)
+		return;
+	for(i = 0; i < count; i++)
+		if(tags[i].s != NULL)
+			pkg_free(tags[i].s);
+	pkg_free(tags);
+}
+
+static int collect_bye_tags(struct dlg_cell *cell, str **tags, int *count)
+{
+	struct dlg_cell_out *out;
+	str *copy;
+	int n = 0, i = 0, fallback;
+
+	*tags = NULL;
+	*count = 0;
+	lock_get(cell->dlg_out_entries_lock);
+	for(out = cell->dlg_entry_out.first; out; out = out->next)
+		if(out->answered)
+			n++;
+	fallback = n == 0;
+	if(fallback && cell->dlg_entry_out.first != NULL)
+		n = 1;
+	if(n == 0) {
+		lock_release(cell->dlg_out_entries_lock);
+		LM_ERR("confirmed dialog has no callee leg\n");
+		return -1;
+	}
+	copy = pkg_malloc((size_t)n * sizeof(*copy));
+	if(copy == NULL) {
+		lock_release(cell->dlg_out_entries_lock);
+		PKG_MEM_ERROR;
+		return -1;
+	}
+	memset(copy, 0, (size_t)n * sizeof(*copy));
+	for(out = cell->dlg_entry_out.first; out && i < n; out = out->next) {
+		if(!fallback && !out->answered)
+			continue;
+		copy[i].len = out->to_tag.len;
+		copy[i].s = pkg_malloc((size_t)out->to_tag.len + 1);
+		if(copy[i].s == NULL) {
+			lock_release(cell->dlg_out_entries_lock);
+			PKG_MEM_ERROR;
+			free_bye_tags(copy, n);
+			return -1;
+		}
+		memcpy(copy[i].s, out->to_tag.s, out->to_tag.len);
+		copy[i].s[out->to_tag.len] = 0;
+		i++;
+		if(fallback)
+			break;
+	}
+	lock_release(cell->dlg_out_entries_lock);
+	*tags = copy;
+	*count = i;
+	LM_DBG("local BYE targets %d %s callee leg(s)\n", i,
+			fallback ? "fallback" : "answered");
+	return 0;
+}
+
+/* Send one BYE for every answered fork on the requested side. A parallel
+ * INVITE can have several successful To tags (RFC 3261 13.2.2.4). */
 static inline int send_bye(struct dlg_cell *cell, int dir, str *hdrs)
 {
 	uac_req_t uac_r;
 	dlg_t *dialog_info;
 	str met = {"BYE", 3};
-	int result;
-	/* do not send BYE request for non-confirmed dialogs (not supported) */
-	if(cell->state != DLG_STATE_CONFIRMED) {
-		LM_ERR("terminating only 1 side of non-confirmed dialogs not supported "
-			   "by this function\n");
+	str *tags = NULL;
+	int count = 0, i, result, failed = 0;
+
+	if(collect_bye_tags(cell, &tags, &count) < 0)
 		return -1;
-	}
-
-	/*verify direction*/
-	if((dialog_info = build_dlg_t(cell, dir)) == 0) {
-		LM_ERR("failed to create dlg_t\n");
-		goto err;
-	}
-
-	LM_DBG("sending BYE to %s\n",
-			(dir == DLG_CALLER_LEG) ? "caller" : "callee");
-
-	ref_dlg(cell, 1);
-
-	memset(&uac_r, '\0', sizeof(uac_req_t));
-	set_uac_req(&uac_r, &met, hdrs, NULL, dialog_info, TMCB_LOCAL_COMPLETED,
-			bye_reply_cb, (void *)cell);
-
-	result = d_tmb.t_request_within(&uac_r);
-
-	if(result < 0) {
-		LM_ERR("failed to send the BYE request\n");
-		goto err1;
-	}
-
-	free_tm_dlg(dialog_info);
-
-	LM_DBG("BYE sent to %s\n", (dir == 0) ? "caller" : "callee");
-	return 0;
-
-err1:
-	unref_dlg(cell, 1);
-err:
-	if(dialog_info)
+	for(i = 0; i < count; i++) {
+		dialog_info = build_dlg_t(cell, dir, &tags[i]);
+		if(dialog_info == NULL) {
+			LM_ERR("failed to build BYE for fork [%.*s]\n", tags[i].len,
+					tags[i].s);
+			failed = 1;
+			continue;
+		}
+		LM_DBG("sending BYE to %s for fork [%.*s]\n",
+				(dir == DLG_CALLER_LEG) ? "caller" : "callee", tags[i].len,
+				tags[i].s);
+		ref_dlg(cell, 1);
+		memset(&uac_r, 0, sizeof(uac_r));
+		set_uac_req(&uac_r, &met, hdrs, NULL, dialog_info, TMCB_LOCAL_COMPLETED,
+				bye_reply_cb, (void *)cell);
+		result = d_tmb.t_request_within(&uac_r);
 		free_tm_dlg(dialog_info);
-	return -1;
+		if(result < 0) {
+			LM_ERR("failed to send BYE to %s for fork [%.*s]\n",
+					(dir == DLG_CALLER_LEG) ? "caller" : "callee", tags[i].len,
+					tags[i].s);
+			unref_dlg(cell, 1);
+			failed = 1;
+		}
+	}
+	free_bye_tags(tags, count);
+	return failed ? -1 : 0;
 }
 
 /*static void early_transaction_destroyed(struct cell* t, int type, struct tmcb_params *param) {
@@ -416,6 +469,11 @@ int dlg_bye(struct dlg_cell *dlg, str *hdrs, int side)
 	str all_hdrs = {0, 0};
 	int ret;
 
+	if(dlg->state != DLG_STATE_CONFIRMED) {
+		LM_ERR("terminating only one side of a non-confirmed dialog is "
+			   "unsupported\n");
+		return -1;
+	}
 	if(side == DLG_CALLER_LEG) {
 		if(dlg->dflags & DLG_FLAG_CALLERBYE)
 			return -1;
@@ -458,13 +516,21 @@ int dlg_bye_all(struct dlg_cell *dlg, str *hdrs)
 	str all_hdrs = {0, 0};
 	int ret;
 
+	if(dlg->state != DLG_STATE_CONFIRMED) {
+		LM_ERR("terminating a non-confirmed dialog with BYEs is unsupported\n");
+		return -1;
+	}
 	if((build_extra_hdr(dlg, hdrs, &all_hdrs)) != 0) {
 		LM_ERR("failed to build dlg headers\n");
 		return -1;
 	}
 
+	/* Keep the dialog alive until both sets of BYEs have been queued;
+	 * the first final response can arrive while the second is sent. */
+	ref_dlg(dlg, 1);
 	ret = send_bye(dlg, DLG_CALLER_LEG, &all_hdrs);
 	ret |= send_bye(dlg, DLG_CALLEE_LEG, &all_hdrs);
+	unref_dlg(dlg, 1);
 
 	pkg_free(all_hdrs.s);
 	return ret;
