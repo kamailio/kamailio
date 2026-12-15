@@ -1053,7 +1053,7 @@ int sbranch_set_ruri(sip_msg_t *msg)
 	}
 
 	reset_path_vector(msg);
-	if(br->path_len == 0) {
+	if(br->path_len > 0) {
 		sv.s = br->path;
 		sv.len = br->path_len;
 		if(set_path_vector(msg, &sv) < 0) {
