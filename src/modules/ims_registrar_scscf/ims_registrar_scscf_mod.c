@@ -179,6 +179,16 @@ int tcp_persistent_flag = -1; /*!< if the TCP connection should be kept open */
 int method_filtering =
 		0; /*!< if the looked up contacts should be filtered based on supported methods */
 int path_enabled = 0; /*!< if the Path HF should be handled */
+int caller_preferences =
+		0; /*!< select contacts by Accept-/Reject-Contact (RFC 3841) */
+int caller_preferences_rank =
+		0; /*!< order the contacts by caller preference Qa (RFC 3841 7.2.4) */
+int caller_preferences_max =
+		20; /*!< most caller preference predicates (RFC 3841 11), 0: any */
+int request_disposition =
+		0; /*!< apply Request-Disposition fork and parallel (RFC 3841 9.1) */
+int contact_instance =
+		0; /*!< instance ID and reg-id of the branches (RFC 5626) */
 int path_mode =
 		PATH_MODE_STRICT; /*!< if the Path HF should be inserted in the reply.
  			*   - STRICT (2): always insert, error if no support indicated in request
@@ -313,6 +323,11 @@ static cmd_export_t cmds[] = {
  * Exported parameters
  */
 static param_export_t params[] = {
+	{"caller_preferences", PARAM_INT, &caller_preferences},
+	{"caller_preferences_rank", PARAM_INT, &caller_preferences_rank},
+	{"caller_preferences_max", PARAM_INT, &caller_preferences_max},
+	{"request_disposition", PARAM_INT, &request_disposition},
+	{"contact_instance", PARAM_INT, &contact_instance},
 	{"default_expires", PARAM_INT, &default_registrar_cfg.default_expires},
 	{"default_expires_range", PARAM_INT, &default_registrar_cfg.default_expires_range},
 	{"min_expires", PARAM_INT, &default_registrar_cfg.min_expires},
@@ -410,6 +425,11 @@ static int mod_init(void)
 	str s;
 	bind_usrloc_t bind_usrloc;
 	qvalue_t dq;
+
+	if(caller_preferences_rank && !caller_preferences) {
+		LM_ERR("caller_preferences_rank requires caller_preferences\n");
+		return -1;
+	}
 
 	if(rpc_register_array(reg_rpc) != 0) {
 		LM_ERR("failed to register RPC commands\n");
