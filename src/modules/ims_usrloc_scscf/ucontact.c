@@ -522,9 +522,27 @@ int add_dialog_data_to_contact(
 		ucontact_t *_c, unsigned int h_entry, unsigned int h_id)
 {
 
-	struct contact_dialog_data *dialog_data =
-			(struct contact_dialog_data *)shm_malloc(
-					sizeof(struct contact_dialog_data));
+	struct contact_dialog_data *dialog_data;
+
+	/* a dialog is linked to a contact once, however often it is confirmed
+	 * for it (caller and callee contact the same, more than one confirmed
+	 * event) */
+	for(dialog_data = _c->first_dialog_data; dialog_data;
+			dialog_data = dialog_data->next) {
+		if(dialog_data->h_entry == h_entry && dialog_data->h_id == h_id) {
+			LM_DBG("dialog h_entry <%d> h_id <%d> already linked to contact "
+				   "<%.*s>\n",
+					h_entry, h_id, _c->c.len, _c->c.s);
+			return 0;
+		}
+	}
+
+	dialog_data = (struct contact_dialog_data *)shm_malloc(
+			sizeof(struct contact_dialog_data));
+	if(dialog_data == NULL) {
+		SHM_MEM_ERROR;
+		return -1;
+	}
 
 	LM_DBG("Adding dialog data to contact <%.*s> with h_entry <%d> and h_id "
 		   "<%d>",
