@@ -77,8 +77,8 @@ there is a README with documentation on how to configure and use the
 module. These are available in each modules source code directory as well
 as on the kamailio.org web site.
 
-We recommend that you continue with reading README-MODULES and then the
-document named INSTALL.
+We recommend that you continue with reading doc/misc/README-MODULES.md and
+then the document named INSTALL.
 
 IV. About kamailio.org
 ========================
