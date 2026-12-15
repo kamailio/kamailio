@@ -165,7 +165,7 @@ enum fd_types
 
 struct fd_cache_entry
 {
-	struct tcp_connection *con;
+	uintptr_t con_key;
 	int id;
 	int fd;
 };
@@ -2107,13 +2107,41 @@ static void tcp_fd_cache_init(void)
 }
 
 
+/* clean fd cache by checking the socket */
+static void tcp_fd_cache_cleanup(void)
+{
+	struct pollfd pfds[TCP_FD_CACHE_SIZE];
+	int i;
+	int n;
+
+	for(i = 0; i < TCP_FD_CACHE_SIZE; i++) {
+		pfds[i].fd = fd_cache[i].fd > 0 ? fd_cache[i].fd : -1;
+		pfds[i].events = POLLIN;
+		pfds[i].revents = 0;
+	}
+	do {
+		n = poll(pfds, TCP_FD_CACHE_SIZE, 0);
+	} while(n < 0 && errno == EINTR);
+	if(n <= 0)
+		return;
+	for(i = 0; i < TCP_FD_CACHE_SIZE; i++) {
+		if(pfds[i].fd > 0
+				&& (pfds[i].revents & (POLLHUP | POLLERR | POLLNVAL))) {
+			tcp_safe_close(fd_cache[i].fd);
+			fd_cache[i].fd = -1;
+			fd_cache[i].con_key = 0;
+		}
+	}
+}
+
+
 inline static struct fd_cache_entry *tcp_fd_cache_get(struct tcp_connection *c)
 {
 	int h;
 
 	h = c->id % TCP_FD_CACHE_SIZE;
 	if((fd_cache[h].fd > 0) && (fd_cache[h].id == c->id)
-			&& (fd_cache[h].con == c))
+			&& (fd_cache[h].con_key == (uintptr_t)c))
 		return &fd_cache[h];
 	return 0;
 }
@@ -2122,19 +2150,21 @@ inline static struct fd_cache_entry *tcp_fd_cache_get(struct tcp_connection *c)
 inline static void tcp_fd_cache_rm(struct fd_cache_entry *e)
 {
 	e->fd = -1;
+	e->con_key = 0;
 }
 
 
-inline static void tcp_fd_cache_add(struct tcp_connection *c, int fd)
+inline static void tcp_fd_cache_add(uintptr_t con_key, int id, int fd)
 {
 	int h;
 
-	h = c->id % TCP_FD_CACHE_SIZE;
+	tcp_fd_cache_cleanup();
+	h = id % TCP_FD_CACHE_SIZE;
 	if(likely(fd_cache[h].fd > 0))
 		tcp_safe_close(fd_cache[h].fd);
 	fd_cache[h].fd = fd;
-	fd_cache[h].id = c->id;
-	fd_cache[h].con = c;
+	fd_cache[h].id = id;
+	fd_cache[h].con_key = con_key;
 }
 
 #endif /* TCP_FD_CACHE */
@@ -2172,6 +2202,10 @@ int tcp_send(struct dest_info *dst, union sockaddr_union *from, const char *buf,
 	int fd = -1;
 	long response[2];
 	int n = -1;
+#ifdef TCP_FD_CACHE
+	int cache_id = 0;
+	uintptr_t cache_key = 0;
+#endif
 	ticks_t con_lifetime;
 	int try_local_port;
 #ifdef USE_TLS
@@ -2534,6 +2568,10 @@ int tcp_send(struct dest_info *dst, union sockaddr_union *from, const char *buf,
 			n = tcpconn_do_send(
 					fd, c, buf, len, dst->send_flags, &response[1], 0);
 		if(unlikely(response[1] != CONN_NOP)) {
+#ifdef TCP_FD_CACHE
+			cache_id = c->id;
+			cache_key = (uintptr_t)c;
+#endif
 			response[0] = (long)c;
 			if(send_all(unix_tcp_sock, response, sizeof(response)) <= 0) {
 				BUG("tcp_main command %ld sending failed (write):"
@@ -2555,7 +2593,7 @@ int tcp_send(struct dest_info *dst, union sockaddr_union *from, const char *buf,
 			} else if(response[1] == CONN_QUEUED_WRITE) {
 #ifdef TCP_FD_CACHE
 				if(cfg_get(tcp, tcp_cfg, fd_cache)) {
-					tcp_fd_cache_add(c, fd);
+					tcp_fd_cache_add(cache_key, cache_id, fd);
 				} else
 #endif /* TCP_FD_CACHE */
 					tcp_safe_close(fd);
@@ -2568,7 +2606,7 @@ int tcp_send(struct dest_info *dst, union sockaddr_union *from, const char *buf,
 		}
 #ifdef TCP_FD_CACHE
 		if(cfg_get(tcp, tcp_cfg, fd_cache)) {
-			tcp_fd_cache_add(c, fd);
+			tcp_fd_cache_add((uintptr_t)c, c->id, fd);
 		} else
 #endif /* TCP_FD_CACHE */
 			tcp_safe_close(fd);
@@ -2594,7 +2632,7 @@ conn_wait_success:
 	tcp_dst_ephemeral_set(n, c, dst);
 #ifdef TCP_FD_CACHE
 	if(cfg_get(tcp, tcp_cfg, fd_cache)) {
-		tcp_fd_cache_add(c, fd);
+		tcp_fd_cache_add((uintptr_t)c, c->id, fd);
 	} else
 #endif /* TCP_FD_CACHE */
 		if(unlikely(tcp_safe_close(fd) < 0)) {
@@ -2677,6 +2715,8 @@ static int tcpconn_send_put(struct tcp_connection *c, const char *buf,
 #ifdef TCP_FD_CACHE
 	struct fd_cache_entry *fd_cache_e;
 	int use_fd_cache;
+	int cache_id = c->id;
+	uintptr_t cache_key = (uintptr_t)c;
 
 	use_fd_cache = cfg_get(tcp, tcp_cfg, fd_cache);
 	fd_cache_e = 0;
@@ -2865,7 +2905,7 @@ static int tcpconn_send_put(struct tcp_connection *c, const char *buf,
 		} else if(response[1] == CONN_QUEUED_WRITE) {
 #ifdef TCP_FD_CACHE
 			if(unlikely((fd_cache_e == 0) && use_fd_cache)) {
-				tcp_fd_cache_add(c, fd);
+				tcp_fd_cache_add(cache_key, cache_id, fd);
 			} else
 #endif /* TCP_FD_CACHE */
 				if(do_close_fd)
@@ -2879,7 +2919,7 @@ static int tcpconn_send_put(struct tcp_connection *c, const char *buf,
 end:
 #ifdef TCP_FD_CACHE
 	if(unlikely((fd_cache_e == 0) && use_fd_cache)) {
-		tcp_fd_cache_add(c, fd);
+		tcp_fd_cache_add(cache_key, cache_id, fd);
 	} else
 #endif /* TCP_FD_CACHE */
 		if(do_close_fd) {
