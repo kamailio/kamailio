@@ -76,6 +76,7 @@ extern int maxcontact_behaviour;
 extern int maxcontact;
 extern int maxcontact_3gpp;
 extern int db_mode;
+extern str dialog_release_reason_hdr;
 
 extern int sub_dialog_hash_size;
 extern int subs_hash_size;
@@ -337,6 +338,50 @@ void mem_remove_ucontact(ucontact_t *_c)
 	counter_add(ul_scscf_cnts_h.active_contacts, -1);
 }
 
+/**
+ * whether two dialogs of a contact are the same dialog, by its identity
+ * (RFC 3261 12): Call-ID, From tag and a To tag of an answered leg. The
+ * To tags of both are read under their locks, taken in the order of
+ * the dialogs' table position (h_entry, h_id);
+ * ims_dialog itself never holds two of these locks.
+ */
+static int contact_same_dialog(struct dlg_cell *a, struct dlg_cell *b)
+{
+	struct dlg_cell *first, *second;
+	struct dlg_cell_out *ao, *bo;
+	int same = 0;
+
+	if(a->callid.len != b->callid.len
+			|| memcmp(a->callid.s, b->callid.s, a->callid.len) != 0
+			|| a->from_tag.len != b->from_tag.len
+			|| memcmp(a->from_tag.s, b->from_tag.s, a->from_tag.len) != 0)
+		return 0;
+	/* a stable order for the two locks: the dialogs' table position (the
+	 * caller never passes the same dialog twice) */
+	if(a->h_entry < b->h_entry
+			|| (a->h_entry == b->h_entry && a->h_id < b->h_id)) {
+		first = a;
+		second = b;
+	} else {
+		first = b;
+		second = a;
+	}
+	lock_get(first->dlg_out_entries_lock);
+	lock_get(second->dlg_out_entries_lock);
+	for(ao = a->dlg_entry_out.first; ao && !same; ao = ao->next)
+		for(bo = b->dlg_entry_out.first; bo; bo = bo->next)
+			if(ao->to_tag.len > 0 && ao->to_tag.len == bo->to_tag.len
+					&& memcmp(ao->to_tag.s, bo->to_tag.s, ao->to_tag.len)
+							   == 0) {
+				same = 1;
+				break;
+			}
+	lock_release(second->dlg_out_entries_lock);
+	lock_release(first->dlg_out_entries_lock);
+	return same;
+}
+
+
 /*!
  * \brief Remove contact in memory from the list and delete it
  * \param _r record this contact belongs to
@@ -345,20 +390,51 @@ void mem_remove_ucontact(ucontact_t *_c)
 void mem_delete_ucontact(ucontact_t *_c)
 {
 
-	struct contact_dialog_data *dialog_data;
-	//tear down dialogs in dialog data list
+	struct contact_dialog_data *dialog_data, *next, *done;
+	struct dlg_cell *dlg, *done_dlg;
+	int same_call;
+
+	/* Tear down the dialogs of the contact (TS 24.229 5.4.5.1.2: one BYE
+	 * each way per session). A session that passes this S-CSCF twice, as
+	 * originating and terminating S-CSCF of the same user or of both ends,
+	 * has a dialog for each pass, and both are linked to the contact; the
+	 * BYEs of the first one pass the second pass and end it as well, so
+	 * only one of dialogs with the same identity (Call-ID and both tags,
+	 * RFC 3261 12) is torn down here. The dialogs of a forked call, with
+	 * other To tags, are each torn down. */
 	LM_DBG("Checking if dialog_data is there and needs to be torn down\n");
-	if(_c->first_dialog_data == 0) {
-		LM_DBG("first dialog is 0!\n");
-	} else {
-		LM_DBG("first dialog is not 0\n");
-	}
-	for(dialog_data = _c->first_dialog_data; dialog_data;) {
+	for(dialog_data = _c->first_dialog_data; dialog_data; dialog_data = next) {
+		next = dialog_data->next;
+		same_call = 0;
+		dlg = dlgb.get_dlg_hash(dialog_data->h_entry, dialog_data->h_id);
+		if(dlg) {
+			for(done = _c->first_dialog_data; done && done != dialog_data;
+					done = done->next) {
+				if(done->h_entry == dialog_data->h_entry
+						&& done->h_id == dialog_data->h_id) {
+					same_call = 1;
+					break;
+				}
+				done_dlg = dlgb.get_dlg_hash(done->h_entry, done->h_id);
+				if(done_dlg) {
+					same_call = contact_same_dialog(done_dlg, dlg);
+					dlgb.release_dlg(done_dlg);
+				}
+				if(same_call)
+					break;
+			}
+			dlgb.release_dlg(dlg);
+		}
+		if(same_call) {
+			LM_DBG("dialog h_entry [%d] h_id [%d] is a dialog already torn "
+				   "down for this contact\n",
+					dialog_data->h_entry, dialog_data->h_id);
+			continue;
+		}
 		LM_DBG("Going to tear down dialog with info h_entry [%d] h_id [%d]\n",
 				dialog_data->h_entry, dialog_data->h_id);
-		dlgb.lookup_terminate_dlg(
-				dialog_data->h_entry, dialog_data->h_id, NULL);
-		dialog_data = dialog_data->next;
+		dlgb.lookup_terminate_dlg(dialog_data->h_entry, dialog_data->h_id,
+				&dialog_release_reason_hdr);
 	}
 
 	mem_remove_ucontact(_c);

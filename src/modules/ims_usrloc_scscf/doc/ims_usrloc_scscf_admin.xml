@@ -326,6 +326,26 @@
 </programlisting>
       </example>
     </section>
+    <section id="ims_usrloc_scscf.p.dialog_release_reason">
+      <title><varname>dialog_release_reason</varname> (string)</title>
+      <para>The value of the Reason header field (RFC 3326) of the BYE
+      requests that end the sessions of a contact when the contact is
+      removed (its registration expired or ended). 3GPP TS 24.229,
+      subclauses 5.4.5.1.2 and 5.4.5.1.2A, ask for a Reason header field
+      with a proper SIP response code when the S-CSCF releases a session.
+      An empty value sends the BYE requests without a Reason header
+      field.</para>
+      <para><emphasis> Default value is
+      <quote>SIP;cause=480;text="Contact Deregistered"</quote></emphasis></para>
+      <example>
+        <title>Set <varname>dialog_release_reason</varname> parameter</title>
+        <programlisting format="linespecific">
+...
+        modparam("ims_usrloc_scscf", "dialog_release_reason", "SIP;cause=480;text=\"Registration Expired\"")
+...
+</programlisting>
+      </example>
+    </section>
     <section id="ims_usrloc_scscf.p.support_wildcardPSI">
       <title>support_wildcardPSI (int)</title>
       <para>Wildcard Public-Service-Identity (RFC5002). it will be actived by setting  1  </para>

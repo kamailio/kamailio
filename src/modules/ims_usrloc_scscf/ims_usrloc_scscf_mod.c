@@ -51,6 +51,7 @@
 #include "../../core/timer.h" /* register_timer */
 #include "../../core/globals.h"
 #include "../../core/ut.h" /* str_init */
+#include "../../core/mem/mem.h"
 #include "dlist.h"		   /* register_udomain */
 #include "udomain.h"	   /* {insert,delete,get,release}_urecord */
 #include "impurecord.h"	   /* {insert,delete,get}_ucontact */
@@ -134,6 +135,14 @@ shtable_t sub_dialog_table;
 int contact_delete_delay =
 		30; //If contact is put into delay delete state this is how long we delay before deleting
 
+/* Reason header field value (RFC 3326) of the BYE requests that end the
+ * sessions of a contact being removed (registration expired or ended); 3GPP
+ * TS 24.229 5.4.5.1.2 and 5.4.5.1.2A ask for a Reason header field with a
+ * proper SIP response code when the S-CSCF releases a session */
+str dialog_release_reason =
+		str_init("SIP;cause=480;text=\"Contact Deregistered\"");
+str dialog_release_reason_hdr = {NULL, 0};
+
 char *cscf_realm = 0;
 int skip_cscf_realm = 0;
 
@@ -169,6 +178,7 @@ static param_export_t params[] = {
 	{"contacts_hash_size", PARAM_INT, &contacts_hash_size},
 	{"nat_bflag", PARAM_INT, &nat_bflag},
 	{"contact_delete_delay", PARAM_INT, &contact_delete_delay},
+	{"dialog_release_reason", PARAM_STR, &dialog_release_reason},
 	{"usrloc_debug_file", PARAM_STR, &usrloc_debug_file},
 	{"enable_debug_file", PARAM_INT, &usrloc_debug},
 	{"user_data_dtd", PARAM_STRING, &scscf_user_data_dtd},
@@ -219,6 +229,24 @@ static int mod_init(void)
 	if(rpc_register_array(ul_rpc) != 0) {
 		LM_ERR("failed to register RPC commands\n");
 		return -1;
+	}
+
+	/* "Reason: <value>\r\n"; an empty value gives no header field */
+	if(dialog_release_reason.s != NULL && dialog_release_reason.len > 0) {
+		dialog_release_reason_hdr.len =
+				8 /* "Reason: " */ + dialog_release_reason.len + CRLF_LEN;
+		dialog_release_reason_hdr.s =
+				(char *)pkg_malloc(dialog_release_reason_hdr.len + 1);
+		if(dialog_release_reason_hdr.s == NULL) {
+			PKG_MEM_ERROR;
+			return -1;
+		}
+		memcpy(dialog_release_reason_hdr.s, "Reason: ", 8);
+		memcpy(dialog_release_reason_hdr.s + 8, dialog_release_reason.s,
+				dialog_release_reason.len);
+		memcpy(dialog_release_reason_hdr.s + 8 + dialog_release_reason.len,
+				CRLF, CRLF_LEN);
+		dialog_release_reason_hdr.s[dialog_release_reason_hdr.len] = '\0';
 	}
 
 	if(ul_hash_size <= 1)

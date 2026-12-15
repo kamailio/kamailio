@@ -206,21 +206,20 @@ static void contact_dlg_handler(
 		if(p)
 			from_uri_clean.len = p - from_uri_clean.s;
 
+		/* each side on its own: a side that is not a user registered here (an
+		 * AS or PSI, another network) does not keep the dialog from being
+		 * linked to the contact of the other side, whose sessions the
+		 * S-CSCF releases when that contact is removed (3GPP TS 24.229
+		 * 5.4.5.1.2A) */
 		lock_udomain(_d, &from_uri_clean);
 		if(get_impurecord(_d, &from_uri_clean, &from_impu) != 0) {
 			LM_DBG("Could not find caller impu for [%.*s]\n",
 					from_uri_clean.len, from_uri_clean.s);
-			unlock_udomain(_d, &from_uri_clean);
-			return;
-		}
-
-		if(find_contact_from_impu(
-				   from_impu, &dlg->caller_contact, &ucontact_caller)
-				!= 0) {
+		} else if(find_contact_from_impu(
+						  from_impu, &dlg->caller_contact, &ucontact_caller)
+				  != 0) {
 			LM_DBG("Unable to find caller contact from dialog.... "
 				   "continuing\n");
-			//unlock_udomain(_d, &from_uri_clean);
-			//return;
 		} else {
 			iFoundCaller = 1;
 		}
@@ -237,16 +236,12 @@ static void contact_dlg_handler(
 		if(get_impurecord(_d, &to_uri_clean, &to_impu) != 0) {
 			LM_DBG("Could not find callee impu for [%.*s]\n", to_uri_clean.len,
 					to_uri_clean.s);
-			unlock_udomain(_d, &to_uri_clean);
-			return;
-		}
-		if(find_contact_from_impu(to_impu,
-				   &dlg->dlg_entry_out.first->callee_contact, &ucontact_callee)
-				!= 0) {
+		} else if(find_contact_from_impu(to_impu,
+						  &dlg->dlg_entry_out.first->callee_contact,
+						  &ucontact_callee)
+				  != 0) {
 			LM_DBG("Unable to find callee contact from dialog.... "
 				   "continuing\n");
-			//unlock_udomain(_d, &to_uri_clean);
-			//return;
 		} else {
 			iFoundCallee = 1;
 		}
@@ -258,7 +253,8 @@ static void contact_dlg_handler(
 		return;
 	}
 	if(!iFoundCaller && !iFoundCallee) {
-		LM_ERR("No Contacts found for both caller && callee ... bailing\n");
+		LM_DBG("No contact registered here for caller or callee of [%.*s]\n",
+				dlg->callid.len, dlg->callid.s);
 		return;
 	}
 	switch(cb_types) {
