@@ -395,6 +395,8 @@ static int xhttp_send_reply(
 		sip_msg_t *msg, int code, str *reason, str *ctype, str *body)
 {
 	str tbuf;
+	struct lump_rpl *ctype_lump = NULL;
+	struct lump_rpl *body_lump = NULL;
 
 	if(ctype != NULL && ctype->len > 0) {
 		/* add content-type */
@@ -409,8 +411,9 @@ static int xhttp_send_reply(
 		memcpy(tbuf.s + sizeof("Content-Type: ") - 1, ctype->s, ctype->len);
 		memcpy(tbuf.s + sizeof("Content-Type: ") - 1 + ctype->len, CRLF,
 				CRLF_LEN);
-		if(add_lump_rpl(msg, tbuf.s, tbuf.len, LUMP_RPL_HDR | LUMP_RPL_NODUP)
-				== 0) {
+		ctype_lump = add_lump_rpl(
+				msg, tbuf.s, tbuf.len, LUMP_RPL_HDR | LUMP_RPL_NODUP);
+		if(ctype_lump == 0) {
 			LM_ERR("failed to insert content-type lump\n");
 			pkg_free(tbuf.s);
 			return -1;
@@ -420,18 +423,30 @@ static int xhttp_send_reply(
 	}
 
 	if(body != NULL && body->len > 0) {
-		if(add_lump_rpl(msg, body->s, body->len, LUMP_RPL_BODY) == 0) {
+		body_lump = add_lump_rpl(msg, body->s, body->len, LUMP_RPL_BODY);
+		if(body_lump == 0) {
 			LM_ERR("Error while adding reply lump\n");
-			return -1;
+			goto error;
 		}
 		LM_DBG("response with body: %.*s\n", body->len, body->s);
 	}
 	LM_DBG("sending out response: %d %.*s\n", code, reason->len, reason->s);
 	if(_xhttp_slb.sreply(msg, code, reason) < 0) {
 		LM_ERR("Error while sending reply\n");
-		return -1;
+		goto error;
 	}
 	return 0;
+
+error:
+	if(body_lump) {
+		unlink_lump_rpl(msg, body_lump);
+		free_lump_rpl(body_lump);
+	}
+	if(ctype_lump) {
+		unlink_lump_rpl(msg, ctype_lump);
+		free_lump_rpl(ctype_lump);
+	}
+	return -1;
 }
 
 /**
