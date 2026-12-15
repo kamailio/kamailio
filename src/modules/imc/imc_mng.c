@@ -491,6 +491,7 @@ imc_room_p imc_add_room(str *name, str *domain, int flags)
 	hidx = imc_get_hentry(irp->hashid, imc_hash_size);
 
 	lock_get(&_imc_htable[hidx].lock);
+	irp->id = ++_imc_htable[hidx].next_room_id;
 
 	if(_imc_htable[hidx].rooms != NULL) {
 		irp->next = _imc_htable[hidx].rooms;
@@ -656,6 +657,7 @@ imc_member_p imc_add_member(imc_room_p room, str *user, str *domain, int flags)
 	imp->domain.s = imp->uri.s + 5 + user->len;
 
 	imp->flags = flags;
+	imp->id = ++room->next_member_id;
 	imp->hashid = core_case_hash(&imp->user, &imp->domain, 0);
 
 	room->nr_of_members++;

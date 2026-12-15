@@ -692,7 +692,7 @@ int imc_handle_invite(struct sip_msg *msg, imc_cmd_t *cmd, struct imc_uri *src,
 	int flag_member = 0;
 	str body;
 	del_member_t *cback_param = NULL;
-	int cback_size;
+	size_t cback_size;
 	int result;
 	uac_req_t uac_r;
 	struct imc_uri user, room;
@@ -774,13 +774,23 @@ int imc_handle_invite(struct sip_msg *msg, imc_cmd_t *cmd, struct imc_uri *src,
 
 	/* the callback can run after the member or the room is gone, so keep
 	 * copies of the names instead of pointing into them */
-	cback_size = sizeof(del_member_t) + rm->name.len + rm->domain.len
-				 + member->uri.len;
+	cback_size = sizeof(del_member_t);
+	if((size_t)rm->name.len > SIZE_MAX - cback_size)
+		goto error;
+	cback_size += rm->name.len;
+	if((size_t)rm->domain.len > SIZE_MAX - cback_size)
+		goto error;
+	cback_size += rm->domain.len;
+	if((size_t)member->uri.len > SIZE_MAX - cback_size)
+		goto error;
+	cback_size += member->uri.len;
 	if((cback_param = (del_member_t *)shm_malloc(cback_size)) == NULL) {
 		SHM_MEM_ERROR;
 		goto error;
 	}
 	memset(cback_param, 0, sizeof(del_member_t));
+	cback_param->room_id = rm->id;
+	cback_param->member_id = member->id;
 	cback_param->room_name.s = (char *)(cback_param + 1);
 	cback_param->room_name.len = rm->name.len;
 	memcpy(cback_param->room_name.s, rm->name.s, rm->name.len);
@@ -1711,48 +1721,50 @@ void imc_inv_callback(struct cell *t, int type, struct tmcb_params *ps)
 	str body_final;
 	char body_buf[256];
 	str *inv_uri;
+	del_member_t *param;
 	imc_member_p member = NULL;
 	imc_room_p room = NULL;
 	uac_req_t uac_r;
 
-	if(ps->param == NULL || *ps->param == NULL
-			|| (del_member_t *)(*ps->param) == NULL) {
+	if(ps->param == NULL || *ps->param == NULL) {
 		LM_DBG("member not received\n");
 		return;
 	}
+	param = (del_member_t *)(*ps->param);
 
 	LM_DBG("completed with status %d [member name domain:"
 		   "%p/%.*s/%.*s]\n",
-			ps->code, ps->param,
-			STR_FMT(&((del_member_t *)(*ps->param))->member_name),
-			STR_FMT(&((del_member_t *)(*ps->param))->member_domain));
+			ps->code, ps->param, STR_FMT(&param->member_name),
+			STR_FMT(&param->member_domain));
 	if(ps->code < 300) {
-		return;
+		goto error;
 	} else {
-		room = imc_get_room(&((del_member_t *)(*ps->param))->room_name,
-				&((del_member_t *)(*ps->param))->room_domain);
+		room = imc_get_room(&param->room_name, &param->room_domain);
 		if(room == NULL) {
 			LM_ERR("The room does not exist!\n");
 			goto error;
 		}
-		/*verify if the user who sent the request is a member in the room
-		 * and has the right to remove other users */
-		member = imc_get_member(room,
-				&((del_member_t *)(*ps->param))->member_name,
-				&((del_member_t *)(*ps->param))->member_domain);
-
-		if(member == NULL) {
-			LM_ERR("The user is not a member of the room!\n");
+		if(room->id != param->room_id) {
+			LM_DBG("The invited room has been replaced\n");
 			goto error;
 		}
-		imc_del_member(room, &((del_member_t *)(*ps->param))->member_name,
-				&((del_member_t *)(*ps->param))->member_domain);
+		/*verify if the user who sent the request is a member in the room
+		 * and has the right to remove other users */
+		member = imc_get_member(
+				room, &param->member_name, &param->member_domain);
+
+		if(member == NULL || member->id != param->member_id
+				|| !(member->flags & IMC_MEMBER_INVITED)) {
+			LM_DBG("The pending invitation is no longer in the room\n");
+			goto error;
+		}
+		imc_del_member(room, &param->member_name, &param->member_domain);
 		goto build_inform;
 	}
 
 build_inform:
 	/* member was freed by imc_del_member(), use the copy in the param */
-	inv_uri = &((del_member_t *)(*ps->param))->inv_uri;
+	inv_uri = &param->inv_uri;
 	if(inv_uri->len - 4 /* sip: */ + not_registered.len > sizeof(body_buf)) {
 		LM_ERR("uri [%.*s] too long for the notification\n", STR_FMT(inv_uri));
 		goto error;
@@ -1775,6 +1787,6 @@ build_inform:
 error:
 	if(room != NULL)
 		imc_release_room(room);
-	if((del_member_t *)(*ps->param))
-		shm_free(*ps->param);
+	shm_free(param);
+	*ps->param = NULL;
 }
