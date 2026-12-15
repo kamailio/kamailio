@@ -994,7 +994,20 @@ modparam("tm", "via1_matching", 1)
 		transaction is on wait.
 	</para>
 	<para>
-		Default value is 1 .
+		Value 3 retains active transaction matching and additionally matches
+		INVITE 2xx replies while the transaction is on wait. It does not
+		match replies after the transaction enters agony. This opt-in mode
+		allows transaction callbacks to observe a second successful branch
+		response to a forked INVITE. It requires testing with the modules
+		that use tm callbacks before deployment.
+	</para>
+	<para>
+		Valid values are 0, 1, and 3. Value 2 is rejected because it enables
+		WAIT matching without the active transaction check, which would also
+		match replies after the transaction enters agony.
+	</para>
+	<para>
+		Default value is 1.
 	</para>
 	<example>
 		<title>Set <varname>reply_matching</varname> parameter</title>

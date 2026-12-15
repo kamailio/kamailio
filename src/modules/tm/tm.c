@@ -792,6 +792,15 @@ static int mod_init(void)
 	DBG("TM - (sizeof cell=%ld, sip_msg=%ld) initializing...\n",
 			(long)sizeof(struct cell), (long)sizeof(struct sip_msg));
 
+	if(_tm_reply_matching != 0 && _tm_reply_matching != TM_REPLY_MATCHING_ACTIVE
+			&& _tm_reply_matching
+					   != (TM_REPLY_MATCHING_ACTIVE
+							   | TM_REPLY_MATCHING_INVITE_2XX_WAIT)) {
+		LM_ERR("invalid reply_matching value %d; expected 0, 1, or 3\n",
+				_tm_reply_matching);
+		return -1;
+	}
+
 	if(tm_exec_time_check_param > 0) {
 		tm_exec_time_check = (unsigned long)tm_exec_time_check_param * 1000;
 	}

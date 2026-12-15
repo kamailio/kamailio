@@ -1373,6 +1373,7 @@ int t_reply_matching(struct sip_msg *p_msg, int *p_branch)
 	short is_cancel;
 	short is_local_cancel;
 	short is_cinv_rpl; /* 1xx or negative final reply to a canceled INVITE */
+	short is_invite_2xx_wait;
 
 	/* make compiler warnings happy */
 	loopi = 0;
@@ -1491,6 +1492,11 @@ int t_reply_matching(struct sip_msg *p_msg, int *p_branch)
 						|| (p_msg->REPLY_STATUS >= 300
 								&& p_msg->REPLY_STATUS < 700))
 				&& (p_cell->uac[branch_id].request.flags & F_RB_CANCELED);
+		is_invite_2xx_wait =
+				(_tm_reply_matching & TM_REPLY_MATCHING_INVITE_2XX_WAIT)
+				&& is_invite(p_cell) && cseq_method.len == INVITE_LEN
+				&& memcmp(cseq_method.s, INVITE, INVITE_LEN) == 0
+				&& p_msg->REPLY_STATUS >= 200 && p_msg->REPLY_STATUS < 300;
 
 		/* does method match ? (remember -- CANCELs have the same branch
 		 * as canceled transactions) */
@@ -1521,12 +1527,18 @@ int t_reply_matching(struct sip_msg *p_msg, int *p_branch)
 		}
 
 		if(_tm_reply_matching & TM_REPLY_MATCHING_ACTIVE) {
-			/* Replies for a local CANCEL, and INVITE replies needed to send a
-			 * deferred branch CANCEL or ACK its negative final response, can
-			 * arrive after the INVITE is in WAIT. */
+			/* Replies for a local CANCEL, INVITE replies needed to send a
+			 * deferred branch CANCEL or ACK its negative final response, and
+			 * (when enabled) INVITE 2xx replies can arrive in WAIT. Never match
+			 * replies after the transaction enters agony. */
+			if(unlikely(t_on_wait(p_cell) && is_invite_2xx_wait
+						&& !(p_cell->flags & T_IN_AGONY))) {
+				LM_DBG("matching INVITE 2xx in WAIT: T=%p branch=%u\n", p_cell,
+						branch_id);
+			}
 			if(unlikely((p_cell->flags & T_IN_AGONY)
 						|| (t_on_wait(p_cell) && !is_local_cancel
-								&& !is_cinv_rpl))) {
+								&& !is_cinv_rpl && !is_invite_2xx_wait))) {
 				LM_INFO("skipping late reply match for transaction already in "
 						"terminated phase: T=%p wait=%d flags=0x%x\n",
 						p_cell, t_on_wait(p_cell), p_cell->flags);
