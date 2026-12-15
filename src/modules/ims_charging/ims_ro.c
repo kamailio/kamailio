@@ -1185,7 +1185,6 @@ void send_ccr_stop_with_param(
 	Ro_free_CCR(ro_ccr_data);
 
 	counter_inc(ims_charging_cnts_h.final_ccrs);
-	//    counter_add(ims_charging_cnts_h.active_ro_sessions, -1);
 	return;
 
 error1:
@@ -1498,6 +1497,8 @@ int Ro_Send_CCR(struct sip_msg *msg, struct dlg_cell *dlg, int dir,
 	//    new_session->ccr_sent = 1;      //assume we will send successfully
 	cdpb.AAASessionsUnlock(cc_acc_session->hash);
 
+	counter_inc(ims_charging_cnts_h.active_ro_sessions);
+
 	if(ro_forced_peer.len > 0) {
 		LM_DBG("Sending message with Peer\n");
 		ret = cdpb.AAASendMessageToPeer(
@@ -1510,6 +1511,7 @@ int Ro_Send_CCR(struct sip_msg *msg, struct dlg_cell *dlg, int dir,
 
 	if(ret != 1) {
 		LM_ERR("Failed to send Diameter CCR\n");
+		counter_add(ims_charging_cnts_h.active_ro_sessions, -1);
 		//        new_session->ccr_sent = 0;
 		/* not sent - the session was unlocked, so look it up (locked) again */
 		cc_acc_session = cdpb.AAAGetCCAccSession(new_session->ro_session_id);
@@ -1537,7 +1539,6 @@ int Ro_Send_CCR(struct sip_msg *msg, struct dlg_cell *dlg, int dir,
 	}
 
 	counter_inc(ims_charging_cnts_h.initial_ccrs);
-	counter_inc(ims_charging_cnts_h.active_ro_sessions);
 
 	if(free_called_asserted_identity)
 		shm_free(
@@ -1770,7 +1771,7 @@ error0:
 
 	LM_DBG("Trying to reserve credit on initial INVITE failed on cdp "
 		   "callback\n");
-	//    counter_add(ims_charging_cnts_h.active_ro_sessions, -1); /*we bumped active on the original initial ccr sent */
+	counter_add(ims_charging_cnts_h.active_ro_sessions, -1);
 	counter_inc(
 			ims_charging_cnts_h
 					.failed_initial_ccrs); /* drop by one as theoretically this is failed initial ccr */

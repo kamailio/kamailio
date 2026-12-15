@@ -266,7 +266,6 @@ void dlg_terminated(struct dlg_cell *dlg, int type, unsigned int termcode,
 		send_ccr_stop_with_param(ro_session, termcode, &s_reason);
 		ro_session->active = -1; //deleted.... terminated ....
 		ro_session->ccr_sent = 1;
-		//                                counter_add(ims_charging_cnts_h.active_ro_sessions, -1);
 
 		ro_session->flags |= RO_SESSION_FLAG_DELETED;
 		if(ro_db_mode) {

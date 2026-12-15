@@ -583,7 +583,6 @@ static int ki_ro_ccr_stop(
 			ro_session->ro_session_id.len, ro_session->ro_session_id.s);
 	ro_session->ccr_sent = 1;
 	ro_session->active = -1;
-//    counter_add(ims_charging_cnts_h.active_ro_sessions, -1);
 done:
 	unref_ro_session(ro_session, 1, 0);
 	ro_session_unlock(ro_session_table, ro_session_entry);
