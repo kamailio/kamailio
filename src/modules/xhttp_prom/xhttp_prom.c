@@ -495,6 +495,7 @@ static void xhttp_prom_reply_free(prom_ctx_t *ctx)
 static int prom_send(prom_ctx_t *ctx)
 {
 	struct xhttp_prom_reply *reply;
+	int ret;
 
 	if(ctx->reply_sent)
 		return 1;
@@ -508,7 +509,7 @@ static int prom_send(prom_ctx_t *ctx)
 
 	ctx->reply_sent = 1;
 	if(reply->body.len)
-		xhttp_api.reply(ctx->msg, reply->code, &reply->reason,
+		ret = xhttp_api.reply(ctx->msg, reply->code, &reply->reason,
 				&XHTTP_PROM_CONTENT_TYPE_TEXT_HTML, &reply->body);
 	else {
 		LM_DBG("xhttp_api.reply(%p, %d, %.*s, %.*s, %.*s)\n", ctx->msg,
@@ -517,11 +518,16 @@ static int prom_send(prom_ctx_t *ctx)
 				(&XHTTP_PROM_CONTENT_TYPE_TEXT_HTML)->s, (&reply->reason)->len,
 				(&reply->reason)->s);
 
-		xhttp_api.reply(ctx->msg, reply->code, &reply->reason,
+		ret = xhttp_api.reply(ctx->msg, reply->code, &reply->reason,
 				&XHTTP_PROM_CONTENT_TYPE_TEXT_HTML, &reply->reason);
 	}
 
 	xhttp_prom_reply_free(ctx);
+
+	if(ret < 0) {
+		LM_ERR("failed to send reply\n");
+		return -1;
+	}
 
 	return 0;
 }
