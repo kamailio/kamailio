@@ -300,13 +300,15 @@ AAAMessage *AAANewMessage(AAACommandCode commandCode,
 		msg->res_code = 0;
 		/* mirror all the proxy-info avp in the same order */
 		avp_t = request->avpList.head;
-		while((avp_t = AAAFindMatchingAVP(
-					   request, avp_t, 284, 0, AAA_FORWARD_SEARCH))
-				!= 0) {
+		while(avp_t
+				&& (avp_t = AAAFindMatchingAVP(request, avp_t, AVP_Proxy_Info,
+							0, AAA_FORWARD_SEARCH))
+						   != 0) {
 			if((avp = AAACloneAVP(avp_t, 1)) == 0
 					|| AAAAddAVPToMessage(msg, avp, msg->avpList.tail)
 							   != AAA_ERR_SUCCESS)
 				goto error;
+			avp_t = avp_t->next;
 		}
 	}
 
