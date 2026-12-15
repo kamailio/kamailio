@@ -56,6 +56,7 @@
 #include "../../core/parser/parse_from.h"
 #include "../../core/parser/parse_content.h"
 #include "../../core/parser/parse_uri.h"
+#include "../../core/parser/msg_parser.h"
 #include "../../core/strutils.h"
 #include "../../core/dprint.h" /* TIME_T_FMT */
 #include <stdarg.h>
@@ -1270,6 +1271,22 @@ done:
 	return ret;
 }
 
+/* RFC 6665 4.2.1.4 and 4.4.1: an ended usage cannot be refreshed
+ * while its record awaits timer removal. Called with the domain locked.
+ * Match by dialog identifiers, not Contact: a refresh may change its target. */
+static int reg_subscription_active(
+		impurecord_t *r, str *callid, str *ttag, str *ftag)
+{
+	reg_subscriber *s;
+
+	for(s = r->shead; s; s = s->next) {
+		if(s->event == IMS_EVENT_REG && STR_EQ(s->call_id, *callid)
+				&& STR_EQ(s->to_tag, *ttag) && STR_EQ(s->from_tag, *ftag))
+			return s->expires > time(NULL);
+	}
+	return 0;
+}
+
 /**
  * Save this subscription.
  * @param msg - the SIP SUBSCRIBE message
@@ -1293,6 +1310,7 @@ int subscribe_to_reg(struct sip_msg *msg, char *_t, char *str2)
 	subscriber_data_t subscriber_data;
 
 	int event_type = IMS_REGISTRAR_NONE;
+	int initial_subscribe;
 
 	int rt = 0;
 
@@ -1357,6 +1375,8 @@ int subscribe_to_reg(struct sip_msg *msg, char *_t, char *str2)
 		goto doneorerror;
 	}
 
+	initial_subscribe = (ttag.len == 0);
+
 	//check if SUBSCRIBE is initial or SUBSEQUENT
 	if(ttag.len == 0) {
 		LM_DBG("Msg has no ttag - this is initial subscribe\n");
@@ -1381,18 +1401,9 @@ int subscribe_to_reg(struct sip_msg *msg, char *_t, char *str2)
 			ret = CSCF_RETURN_FALSE;
 			goto doneorerror;
 		}
-		if(res == 0) {
-			LM_INFO("No subscription for dialog with callid <%.*s>, ttag "
-					"<%.*s> and ftag <%.*s> - replying 481\n",
-					callid.len, callid.s, ttag.len, ttag.s, ftag.len, ftag.s);
-			if(subscribe_reply(msg, 481, MSG_REG_SUBSCRIBE_GONE, 0, 0) < 0) {
-				LM_ERR("Unable to reply 481 to SUBSCRIBE\n");
-				ret = CSCF_RETURN_FALSE;
-			} else {
-				ret = CSCF_RETURN_SUBSCRIPTION_GONE;
-			}
-			goto doneorerror;
-		}
+		if(res == 0)
+			goto subscription_gone;
+
 		event_type = IMS_REGISTRAR_SUBSEQUENT_SUBSCRIBE;
 	}
 
@@ -1481,6 +1492,8 @@ int subscribe_to_reg(struct sip_msg *msg, char *_t, char *str2)
 					"subscribed too, This a problem we shouldn't get here as "
 					"offline users should have been assigned in config file\n");
 			ul.unlock_udomain(domain, &presentity_uri);
+			if(!initial_subscribe)
+				goto subscription_gone;
 			ret = CSCF_RETURN_FALSE;
 			goto doneorerror;
 		}
@@ -1489,6 +1502,13 @@ int subscribe_to_reg(struct sip_msg *msg, char *_t, char *str2)
 			   "[%.*s]\n",
 				presentity_impurecord->public_identity.len,
 				presentity_impurecord->public_identity.s);
+
+		if(!initial_subscribe
+				&& !reg_subscription_active(
+						presentity_impurecord, &callid, &ttag, &ftag)) {
+			ul.unlock_udomain(domain, &presentity_uri);
+			goto subscription_gone;
+		}
 
 		res = ul.get_subscriber(presentity_impurecord, &presentity_uri,
 				&watcher_contact, event_i, &reg_subscriber);
@@ -1505,16 +1525,11 @@ int subscribe_to_reg(struct sip_msg *msg, char *_t, char *str2)
 				goto doneorerror;
 			}
 		} else {
-			if(memcmp(reg_subscriber->call_id.s, subscriber_data.callid->s,
-					   reg_subscriber->call_id.len)
-							== 0
-					&& memcmp(reg_subscriber->from_tag.s,
-							   subscriber_data.ftag->s,
-							   reg_subscriber->from_tag.len)
-							   == 0
-					&& memcmp(reg_subscriber->to_tag.s, subscriber_data.ttag->s,
-							   reg_subscriber->to_tag.len)
-							   == 0) {
+			/* the same subscription dialog (RFC 6665 4.1.2.2: Call-ID and
+			 * both tags), compared at full length */
+			if(STR_EQ(reg_subscriber->call_id, *subscriber_data.callid)
+					&& STR_EQ(reg_subscriber->from_tag, *subscriber_data.ftag)
+					&& STR_EQ(reg_subscriber->to_tag, *subscriber_data.ttag)) {
 				LM_DBG("This has same callid, fromtag and totag - must be a re "
 					   "subscribe, lets update it\n");
 				res = ul.update_subscriber(presentity_impurecord,
@@ -1585,6 +1600,8 @@ int subscribe_to_reg(struct sip_msg *msg, char *_t, char *str2)
 			LM_DBG("usrloc does not have impurecord for presentity being "
 				   "subscribed too, we should create one.... TODO\n");
 			ul.unlock_udomain(domain, &presentity_uri);
+			if(!initial_subscribe)
+				goto subscription_gone;
 			goto doneorerror;
 		}
 		LM_DBG("Received impurecord for presentity being unsubscribed to "
@@ -1593,6 +1610,13 @@ int subscribe_to_reg(struct sip_msg *msg, char *_t, char *str2)
 				presentity_impurecord->public_identity.s);
 		//        //get the subscription if it exists
 		LM_DBG("Getting subscription s from usrloc\n");
+
+		if(!initial_subscribe
+				&& !reg_subscription_active(
+						presentity_impurecord, &callid, &ttag, &ftag)) {
+			ul.unlock_udomain(domain, &presentity_uri);
+			goto subscription_gone;
+		}
 
 		res = ul.get_subscriber(presentity_impurecord, &presentity_uri,
 				&watcher_contact, event_i, &reg_subscriber);
@@ -1637,6 +1661,19 @@ int subscribe_to_reg(struct sip_msg *msg, char *_t, char *str2)
 		LM_DBG("Sending 200 OK to subscribing user\n");
 		subscribe_reply(
 				msg, 200, MSG_REG_UNSUBSCRIBE_OK, &expires, &scscf_name_str);
+	}
+
+	goto doneorerror;
+
+subscription_gone:
+	LM_INFO("No active reg subscription for dialog with callid <%.*s>, "
+			"ttag <%.*s> and ftag <%.*s> - replying 481\n",
+			callid.len, callid.s, ttag.len, ttag.s, ftag.len, ftag.s);
+	if(subscribe_reply(msg, 481, MSG_REG_SUBSCRIBE_GONE, 0, 0) < 0) {
+		LM_ERR("Unable to reply 481 to SUBSCRIBE\n");
+		ret = CSCF_RETURN_FALSE;
+	} else {
+		ret = CSCF_RETURN_SUBSCRIPTION_GONE;
 	}
 
 doneorerror:
@@ -1861,6 +1898,43 @@ static int alias_port_ip_match(str *c1, str *c2)
 static str subs_terminated = {"terminated", 10};
 static str subs_active = {"active;expires=", 15};
 
+/*!
+ * \brief Whether two contact URIs name the same binding
+ *
+ * Uses the core's light URI comparison, including scheme and transport,
+ * while allowing non-routing parameters such as an alias to differ.
+ */
+static int same_binding(str *a, str *b)
+{
+	if(!a || !b || !a->s || !b->s || a->len <= 0 || b->len <= 0)
+		return 0;
+	return cmp_uri_light_str(a, b) == 0;
+}
+
+/*!
+ * \brief Whether r still has a valid contact other than skip
+ *
+ * With uri set, only contacts naming the same binding as uri count. Called
+ * from create_notifications() with the domain locked for r; the contact slot
+ * locks are not taken, as the caller may hold the slot lock of skip.
+ */
+static int impu_has_valid_contact_except(
+		impurecord_t *r, str *uri, ucontact_t *skip)
+{
+	impu_contact_t *ic;
+
+	if(!r)
+		return 0;
+	for(ic = r->linked_contacts.head; ic; ic = ic->next) {
+		if(!ic->contact || ic->contact == skip
+				|| !VALID_CONTACT(ic->contact, act_time))
+			continue;
+		if(!uri || same_binding(&ic->contact->c, uri))
+			return 1;
+	}
+	return 0;
+}
+
 /**
  * Creates notifications with the given content for all of the subscribers.
  * @param r - r_public* to which it refers
@@ -1880,6 +1954,8 @@ void create_notifications(udomain_t *_t, impurecord_t *r_passed,
 	int local_cseq = 0;
 	int version = 0;
 	int create_notification;
+	int contact_left;
+	int terminate;
 
 	str subscription_state = {"active;expires=10000000000", 26},
 		content_type = {"application/reginfo+xml", 23};
@@ -1918,9 +1994,37 @@ void create_notifications(udomain_t *_t, impurecord_t *r_passed,
 
 		create_notification = 0;
 
-		if((event_type != IMS_REGISTRAR_CONTACT_EXPIRED
-				   && event_type != IMS_REGISTRAR_CONTACT_UNREGISTERED)
-				&& s->expires > act_time) {
+		/* TS 24.229 5.4.2.1.2: the S-CSCF terminates the subscription with
+		 * the final NOTIFY, in which all <registration> elements are
+		 * "terminated", and it considers the subscription of a UE cancelled
+		 * (as if the UE had sent a SUBSCRIBE with Expires zero) when no
+		 * <contact> of that UE is "active" any more. When one contact of a
+		 * public user identity leaves while others stay registered (e.g.
+		 * several UEs sharing the identity, TS 23.228 4.3.3.4), the
+		 * <registration> stays "active", and so does every subscription
+		 * except the one of the UE whose contact left. */
+		contact_left =
+				c_passed
+				&& (event_type == IMS_REGISTRAR_CONTACT_EXPIRED
+						|| event_type == IMS_REGISTRAR_CONTACT_UNREGISTERED
+						|| event_type
+								   == IMS_REGISTRAR_CONTACT_UNREGISTERED_IMPLICIT
+						|| event_type == IMS_REGISTRAR_CONTACT_DEACTIVATED
+						|| event_type == IMS_REGISTRAR_CONTACT_DEREGISTERED);
+		if(s->expires <= act_time) {
+			terminate = 1;
+		} else if(contact_left) {
+			terminate = !impu_has_valid_contact_except(r, NULL, c_passed)
+						|| (same_binding(&c_passed->c, &s->watcher_contact)
+								&& !impu_has_valid_contact_except(
+										r, &s->watcher_contact, c_passed));
+		} else {
+			/* previous behaviour when the departing contact is unknown */
+			terminate = (event_type == IMS_REGISTRAR_CONTACT_EXPIRED
+						 || event_type == IMS_REGISTRAR_CONTACT_UNREGISTERED);
+		}
+
+		if(!terminate) {
 			subscription_state.s = (char *)pkg_malloc(32 * sizeof(char *));
 			subscription_state.len = 0;
 			if(subscription_state.s) {
@@ -1940,6 +2044,11 @@ void create_notifications(udomain_t *_t, impurecord_t *r_passed,
 			LM_DBG("Expires is past than current time or UE deregistered! "
 				   "Subscription state: [%.*s]\n",
 					subscription_state.len, subscription_state.s);
+			/* RFC 6665 4.2.1.4, 4.4.1: the subscription ends with this
+			 * NOTIFY - let it expire now so that the usrloc timer removes it
+			 * and no further NOTIFY is sent on it */
+			if(s->expires > act_time)
+				s->expires = act_time;
 		}
 
 		//This is a fix to ensure that when a user subscribes a full reg info is only sent to that UE
@@ -2650,6 +2759,8 @@ str get_reginfo_partial(impurecord_t *r, ucontact_t *c, int event_type,
 
 /**
  * Used on NOTIFY failure.
+ * \return 0 when the subscription was removed, 1 when it was gone already,
+ * -1 on error
  */
 int drop_subscription(struct sip_msg *msg, str *watcher_contact)
 {
@@ -2660,6 +2771,7 @@ int drop_subscription(struct sip_msg *msg, str *watcher_contact)
 	impurecord_t *presentity_impurecord = 0;
 	reg_subscriber *reg_subscriber = 0;
 	struct udomain *domain = 0;
+	int ret = -1;
 
 	if(msg == NULL) {
 		LM_ERR("msg is null\n");
@@ -2689,9 +2801,12 @@ int drop_subscription(struct sip_msg *msg, str *watcher_contact)
 	if(ul.get_presentity_from_subscriber_dialog(
 			   &callid, &ftag, &ttag, &presentity_uri)
 			<= 0) {
-		LM_ERR("Unable to get presentity uri from subscriber dialog with "
-			   "callid <%.*s>, ttag <%.*s> and ftag <%.*s>\n",
+		/* the subscription is gone already (e.g. the watcher subscribed
+		 * again with a new dialog, or unsubscribed): nothing to remove */
+		LM_DBG("no subscriber dialog with callid <%.*s>, ttag <%.*s> and "
+			   "ftag <%.*s> - already removed\n",
 				callid.len, callid.s, ttag.len, ttag.s, ftag.len, ftag.s);
+		ret = 1;
 		goto error;
 	}
 	ul.lock_udomain(domain, &presentity_uri);
@@ -2701,6 +2816,7 @@ int drop_subscription(struct sip_msg *msg, str *watcher_contact)
 		LM_INFO("usrloc does not have impurecord for presentity being "
 				"notified - inconsistent state or already dropped\n");
 		ul.unlock_udomain(domain, &presentity_uri);
+		ret = 1;
 		goto error;
 	}
 	LM_INFO("Dropping subscription for impurecord [%.*s] on notification "
@@ -2710,8 +2826,11 @@ int drop_subscription(struct sip_msg *msg, str *watcher_contact)
 	res = ul.get_subscriber(presentity_impurecord, &presentity_uri,
 			watcher_contact, IMS_EVENT_REG, &reg_subscriber);
 	if(res != 0) {
-		LM_WARN("could not get subscriber\n");
+		LM_INFO("no subscriber of [%.*s] for this watcher - already "
+				"removed\n",
+				presentity_uri.len, presentity_uri.s);
 		ul.unlock_udomain(domain, &presentity_uri);
+		ret = 1;
 		goto error;
 	}
 	ul.external_delete_subscriber(
@@ -2726,7 +2845,7 @@ error:
 	// shm_malloc in get_presentity_from_subscriber_dialog
 	if(presentity_uri.s)
 		shm_free(presentity_uri.s);
-	return -1;
+	return ret;
 }
 
 /**
@@ -2747,7 +2866,9 @@ void uac_request_cb(struct cell *t, int type, struct tmcb_params *ps)
 	// A NOTIFY request is considered failed if the response times out, or a non-200 class
 	// response code is received which has no "Retry-After" header and no implied further
 	// action which can be taken to retry the request.
-	if(ps->code != 408 && ps->rpl != FAKED_REPLY
+	// A 408 received from the next hop (e.g. the P-CSCF, whose own
+	// transaction towards the UE timed out) is such a failure as well.
+	if(ps->rpl != NULL && ps->rpl != FAKED_REPLY
 			&& !(ps->flags & TMCB_LOCAL_F)) {
 		int has_retry_after = 0;
 		if(ps->rpl != NULL && ps->rpl->headers != NULL) {
@@ -2768,11 +2889,39 @@ void uac_request_cb(struct cell *t, int type, struct tmcb_params *ps)
 		LM_INFO("NOTIFY failed with code [%d] and no Retry-After - the "
 				"subscription will be removed\n",
 				ps->code);
-		if(drop_subscription(ps->rpl, watcher_contact) != 0) {
+		if(drop_subscription(ps->rpl, watcher_contact) < 0) {
 			LM_ERR("Error dropping subscription\n");
 		}
+	} else if(ps->code == 408 && ps->rpl == FAKED_REPLY && t
+			  && ps->branch < t->nr_of_outgoings
+			  && t->uac[ps->branch].request.buffer
+			  && t->uac[ps->branch].request.buffer_len > 0) {
+		/* RFC 6665 4.2.2: a NOTIFY that times out here (Timer F, RFC 3261
+		 * 17.1.2.2, no response at all) has failed, and the notifier SHOULD remove a
+		 * subscription installed by SUBSCRIBE. TS 24.229 5.4.2.1.2 has no
+		 * own rule for this. There is no reply to take the dialog
+		 * identifiers from, so they are taken from the NOTIFY that was sent:
+		 * its From and To tags are those of the reply. */
+		struct sip_msg sent;
+
+		memset(&sent, 0, sizeof(struct sip_msg));
+		sent.buf = t->uac[ps->branch].request.buffer;
+		sent.len = t->uac[ps->branch].request.buffer_len;
+		if(parse_msg(sent.buf, sent.len, &sent) != 0) {
+			LM_ERR("NOTIFY timed out: cannot parse sent request on branch %d\n",
+					ps->branch);
+		} else {
+			LM_INFO("NOTIFY timed out - the subscription will be "
+					"removed\n");
+			if(drop_subscription(&sent, watcher_contact) < 0) {
+				LM_ERR("NOTIFY timed out: failed to remove subscription on "
+					   "branch %d\n",
+						ps->branch);
+			}
+		}
+		free_sip_msg(&sent);
 	} else {
-		LM_INFO("NOTIFY failed with code [%d] (time out or local failure) - no "
+		LM_INFO("NOTIFY failed with code [%d] (local failure) - no "
 				"further action can be taken\n",
 				ps->code);
 	}
