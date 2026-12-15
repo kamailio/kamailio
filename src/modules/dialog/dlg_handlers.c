@@ -1731,6 +1731,9 @@ void dlg_ontimeout(struct dlg_tl *tl)
 				 * here and drop the reference that the reply would drop */
 				next_state_dlg(
 						dlg, DLG_EVENT_REQBYE, &old_state, &new_state, &unref);
+				if(new_state == DLG_STATE_DELETED
+						&& old_state != DLG_STATE_DELETED)
+					dlg->end_ts = ksr_time_uint(NULL, NULL);
 				if(old_state == DLG_STATE_CONFIRMED_NA
 						|| old_state == DLG_STATE_CONFIRMED)
 					if_update_stat(dlg_enable_stats, active_dlgs, -1);

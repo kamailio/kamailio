@@ -202,6 +202,7 @@ void bye_reply_cb(struct cell *t, int type, struct tmcb_params *ps)
 	next_state_dlg(dlg, event, &old_state, &new_state, &unref);
 
 	if(new_state == DLG_STATE_DELETED && old_state != DLG_STATE_DELETED) {
+		dlg->end_ts = ksr_time_uint(NULL, NULL);
 
 		LM_DBG("removing dialog with h_entry %u and h_id %u\n", dlg->h_entry,
 				dlg->h_id);
