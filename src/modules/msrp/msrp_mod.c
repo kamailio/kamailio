@@ -42,6 +42,7 @@
 #include "msrp_vars.h"
 #include "msrp_env.h"
 #include "msrp_cmap.h"
+#include "msrp_send.h"
 
 MODULE_VERSION
 
@@ -62,6 +63,12 @@ static int w_msrp_relay_flags(sip_msg_t *msg, char *tflags, char *str2);
 static int w_msrp_reply_flags(sip_msg_t *msg, char *tflags, char *str2);
 static int w_msrp_cmap_save(sip_msg_t *msg, char *str1, char *str2);
 static int w_msrp_cmap_lookup(sip_msg_t *msg, char *str1, char *str2);
+static int w_msrp_send(
+		sip_msg_t *msg, char *tpath, char *fpath, char *hdrs, char *body);
+static int w_msrp_send_con(sip_msg_t *msg, char *conid, char *tpath,
+		char *fpath, char *hdrs, char *body);
+static int fixup_msrp_send_con(void **param, int param_no);
+static int fixup_free_msrp_send_con(void **param, int param_no);
 
 static void msrp_local_timer(
 		unsigned int ticks, void *param); /*!< Local timer handler */
@@ -119,6 +126,10 @@ static cmd_export_t cmds[] = {
 		0, 0, ANY_ROUTE},
 	{"msrp_cmap_lookup", (cmd_function)w_msrp_cmap_lookup, 0,
 		0, 0, ANY_ROUTE},
+	{"msrp_send", (cmd_function)w_msrp_send, 4,
+		fixup_spve_all, fixup_free_spve_all, ANY_ROUTE},
+	{"msrp_send_con", (cmd_function)w_msrp_send_con, 5,
+		fixup_msrp_send_con, fixup_free_msrp_send_con, ANY_ROUTE},
 
 	{0, 0, 0, 0, 0, 0}
 };
@@ -569,6 +580,106 @@ static int w_msrp_cmap_lookup(sip_msg_t *msg, char *str1, char *str2)
 /**
  *
  */
+static int ki_msrp_send_con(
+		sip_msg_t *msg, int conid, str *tpath, str *fpath, str *hdrs, str *body)
+{
+	int ret;
+	if(conid <= 0) {
+		LM_ERR("msrp.send_con requires a positive connection ID, got %d\n",
+				conid);
+		return -1;
+	}
+
+	ret = msrp_send(conid, tpath, fpath, hdrs, body);
+	if(ret == 0)
+		ret = 1;
+	return ret;
+}
+
+/**
+ *
+ */
+static int ki_msrp_send(
+		sip_msg_t *msg, str *tpath, str *fpath, str *hdrs, str *body)
+{
+	int ret = msrp_send(0, tpath, fpath, hdrs, body);
+	return (ret == 0) ? 1 : ret;
+}
+
+/**
+ *
+ */
+static int w_msrp_send(
+		sip_msg_t *msg, char *tpath, char *fpath, char *hdrs, char *body)
+{
+	return w_msrp_send_con(msg, NULL, tpath, fpath, hdrs, body);
+}
+
+/**
+ *
+ */
+static int w_msrp_send_con(sip_msg_t *msg, char *conid, char *tpath,
+		char *fpath, char *hdrs, char *body)
+{
+	int rconid = 0;
+	str rtpath = STR_NULL;
+	str rfpath = STR_NULL;
+	str rhdrs = STR_NULL;
+	str rbody = STR_NULL;
+
+	if(conid != NULL
+			&& fixup_get_ivalue(msg, (gparam_t *)conid, &rconid) != 0) {
+		LM_ERR("invalid connection id parameter\n");
+		return -1;
+	}
+	if(rconid < 0 || (conid != NULL && rconid == 0)) {
+		LM_ERR("invalid connection id %d\n", rconid);
+		return -1;
+	}
+	if(fixup_get_svalue(msg, (gparam_t *)tpath, &rtpath) != 0) {
+		LM_ERR("invalid To-Path parameter\n");
+		return -1;
+	}
+	if(fixup_get_svalue(msg, (gparam_t *)fpath, &rfpath) != 0) {
+		LM_ERR("invalid From-Path parameter\n");
+		return -1;
+	}
+	if(fixup_get_svalue(msg, (gparam_t *)hdrs, &rhdrs) != 0) {
+		LM_ERR("invalid headers parameter\n");
+		return -1;
+	}
+	if(fixup_get_svalue(msg, (gparam_t *)body, &rbody) != 0) {
+		LM_ERR("invalid body parameter\n");
+		return -1;
+	}
+	if(conid == NULL)
+		return ki_msrp_send(msg, &rtpath, &rfpath, &rhdrs, &rbody);
+	return ki_msrp_send_con(msg, rconid, &rtpath, &rfpath, &rhdrs, &rbody);
+}
+
+/**
+ *
+ */
+static int fixup_msrp_send_con(void **param, int param_no)
+{
+	if(param_no == 1)
+		return fixup_igp_null(param, 1);
+	return fixup_spve_null(param, 1);
+}
+
+/**
+ *
+ */
+static int fixup_free_msrp_send_con(void **param, int param_no)
+{
+	if(param_no == 1)
+		return fixup_free_igp_null(param, 1);
+	return fixup_free_spve_null(param, 1);
+}
+
+/**
+ *
+ */
 static int msrp_frame_received(sr_event_param_t *evp)
 {
 	tcp_event_info_t *tev;
@@ -700,6 +811,16 @@ static sr_kemi_t sr_kemi_msrp_exports[] = {
 		SR_KEMIP_INT, ki_msrp_cmap_lookup,
 		{ SR_KEMIP_NONE, SR_KEMIP_NONE, SR_KEMIP_NONE,
 			SR_KEMIP_NONE, SR_KEMIP_NONE, SR_KEMIP_NONE }
+	},
+	{ str_init("msrp"), str_init("send"),
+		SR_KEMIP_INT, ki_msrp_send,
+		{ SR_KEMIP_STR, SR_KEMIP_STR, SR_KEMIP_STR,
+			SR_KEMIP_STR, SR_KEMIP_NONE, SR_KEMIP_NONE }
+	},
+	{ str_init("msrp"), str_init("send_con"),
+		SR_KEMIP_INT, ki_msrp_send_con,
+		{ SR_KEMIP_INT, SR_KEMIP_STR, SR_KEMIP_STR,
+			SR_KEMIP_STR, SR_KEMIP_STR, SR_KEMIP_NONE }
 	},
 
 	{ {0, 0}, {0, 0}, 0, NULL, { 0, 0, 0, 0, 0, 0 } }

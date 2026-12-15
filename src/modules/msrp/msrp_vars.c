@@ -33,6 +33,7 @@
 
 #include "msrp_parser.h"
 #include "msrp_vars.h"
+#include "msrp_send.h"
 
 
 /**
@@ -91,6 +92,8 @@ int pv_parse_msrp_name(pv_spec_t *sp, str *in)
 				sp->pvp.pvn.u.isname.name.n = 13;
 			else if(strncmp(in->s, "nexthop", 7) == 0)
 				sp->pvp.pvn.u.isname.name.n = 14;
+			else if(strncmp(in->s, "sendtid", 7) == 0)
+				sp->pvp.pvn.u.isname.name.n = 22;
 			else if(strncmp(in->s, "lasthop", 7) == 0)
 				sp->pvp.pvn.u.isname.name.n = 15;
 			else if(strncmp(in->s, "srcaddr", 7) == 0)
@@ -111,7 +114,7 @@ int pv_parse_msrp_name(pv_spec_t *sp, str *in)
 				goto error;
 			break;
 		default:
-			/* max is 21 */
+			/* max is 22 */
 			goto error;
 	}
 	sp->pvp.pvn.type = PV_NAME_INTSTR;
@@ -122,6 +125,20 @@ int pv_parse_msrp_name(pv_spec_t *sp, str *in)
 error:
 	LM_ERR("unknown PV msrp name %.*s\n", in->len, in->s);
 	return -1;
+}
+
+/**
+ * the content of the frame: the body without the CRLF that ends it in front
+ * of the end-line, which belongs to the framing (RFC 4975 7.1:
+ * content-stuff = ... Content-Type 2CRLF data CRLF)
+ */
+static void msrp_frame_content(msrp_frame_t *mf, str *content)
+{
+	*content = mf->mbody;
+	if(content->len >= 2 && content->s[content->len - 2] == '\r'
+			&& content->s[content->len - 1] == '\n') {
+		content->len -= 2;
+	}
 }
 
 /**
@@ -136,8 +153,17 @@ int pv_get_msrp(sip_msg_t *msg, pv_param_t *param, pv_value_t *res)
 	str s;
 	char *p;
 
+	if(param == NULL)
+		return -1;
+	if(param->pvn.u.isname.name.n == 22) {
+		/* the last message msrp_send() sent - no frame needed */
+		if(msrp_send_last_tid()->len <= 0)
+			return pv_get_null(msg, param, res);
+		return pv_get_strval(msg, param, res, msrp_send_last_tid());
+	}
+
 	mf = msrp_get_current_frame();
-	if(mf == NULL || param == NULL)
+	if(mf == NULL)
 		return -1;
 
 	sar = NULL;
@@ -151,8 +177,7 @@ int pv_get_msrp(sip_msg_t *msg, pv_param_t *param, pv_value_t *res)
 		case 2:
 			if(mf->mbody.s == NULL)
 				return pv_get_null(msg, param, res);
-			s.s = mf->mbody.s;
-			s.len = mf->mbody.len;
+			msrp_frame_content(mf, &s);
 			return pv_get_strval(msg, param, res, &s);
 		case 3:
 			if(mf->fline.msgtypeid == MSRP_REQUEST)
@@ -199,7 +224,10 @@ int pv_get_msrp(sip_msg_t *msg, pv_param_t *param, pv_value_t *res)
 				return pv_get_null(msg, param, res);
 			return pv_get_strval(msg, param, res, &mf->fline.rtext);
 		case 10:
-			return pv_get_uintval(msg, param, res, mf->mbody.len);
+			if(mf->mbody.s == NULL)
+				return pv_get_uintval(msg, param, res, 0);
+			msrp_frame_content(mf, &s);
+			return pv_get_uintval(msg, param, res, s.len);
 		case 11:
 			s = mf->fline.transaction;
 			trim(&s);
