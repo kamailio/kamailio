@@ -674,6 +674,9 @@ int dmq_sl_send_message(dmq_peer_t *peer, str *body, dmq_node_t *node,
 	if(node->uri.port_no == 0) {
 		node->uri.port_no = SIP_PORT;
 	}
+	if(node->uri.proto == PROTO_NONE)
+		node->uri.proto == PROTO_UDP;
+
 	get_valid_proto_string(node->uri.proto, 1, 1, &sproto);
 	hostent = sip_resolvehost(&node->uri.host, &node->uri.port_no,
 			(char *)(void *)&node->uri.proto);
