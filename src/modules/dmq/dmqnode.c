@@ -252,7 +252,7 @@ int dmq_replace_node_data(dmq_node_list_t *newlist)
 		// no other thread can be checking the same table as the pointers were
 		// swapped with the lock held
 		lock_release(global_dmq_node_data_lock);
-		LM_ERR("data is still locked after %d seconds\n", i);
+		LM_NOTICE("data is still locked after %d seconds\n", i);
 		sleep_us(i * 1000000);
 		i++;
 		lock_get(global_dmq_node_data_lock);
@@ -810,10 +810,12 @@ int update_dmq_node_status(dmq_node_t *node, int status)
 			if(pending_evt)
 				dmq_peer_run_event_route(cur);
 
-			if(dmq_replace_node_data(newlist) != 0) {
-				LM_ERR("Could not replace dmq node list\n");
-				destroy_dmq_node_list(newlist, 1);
-				return -1;
+			if (oldst != cur->status) {
+				if(dmq_replace_node_data(newlist) != 0) {
+					LM_ERR("Could not replace dmq node list\n");
+					destroy_dmq_node_list(newlist, 1);
+					return -1;
+				}
 			}
 			return 1;
 		}
@@ -886,15 +888,14 @@ int update_dmq_node_status_on_timeout(
 					if(!cur->local)
 						pending_evt = DMQ_NODE_NOT_ACTIVE;
 				}
-			}
+				if(pending_evt)
+					dmq_peer_run_event_route(cur);
 
-			if(pending_evt)
-				dmq_peer_run_event_route(cur);
-
-			if(dmq_replace_node_data(newlist) != 0) {
-				LM_ERR("Could not replace dmq node list\n");
-				destroy_dmq_node_list(newlist, 1);
-				return -1;
+				if(dmq_replace_node_data(newlist) != 0) {
+					LM_ERR("Could not replace dmq node list\n");
+					destroy_dmq_node_list(newlist, 1);
+					return -1;
+				}
 			}
 			return 1;
 		}
