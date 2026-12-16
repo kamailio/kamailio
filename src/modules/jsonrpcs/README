@@ -34,12 +34,13 @@ Daniel-Constantin Mierla
               4.6. fifo_user (int or str)
               4.7. fifo_reply_dir (str)
               4.8. dgram_socket (str)
-              4.9. dgram_workers (str)
-              4.10. dgram_mode (int)
-              4.11. dgram_group (int) dgram_group (str)
-              4.12. dgram_user (int) dgram_group (str)
-              4.13. dgram_timeout (int)
-              4.14. tcp_socket (str)
+              4.9. dgram_sndbuf (int)
+              4.10. dgram_workers (str)
+              4.11. dgram_mode (int)
+              4.12. dgram_group (int) dgram_group (str)
+              4.13. dgram_user (int) dgram_group (str)
+              4.14. dgram_timeout (int)
+              4.15. tcp_socket (str)
 
         5. Functions
 
@@ -52,6 +53,7 @@ Daniel-Constantin Mierla
               7.1. JSONRPC Over HTTP
               7.2. JSONRPC Over FIFO
               7.3. JSONRPC Over DATAGRAM
+              7.4. JSONRPC Over TCP
 
    List of Examples
 
@@ -63,17 +65,19 @@ Daniel-Constantin Mierla
    1.6. Set fifo_user parameter
    1.7. Set fifo_reply_dir parameter
    1.8. Set dgram_socket parameter
-   1.9. Set dgram_workers parameter
-   1.10. Set dgram_mode parameter
-   1.11. Set dgram_group parameter
-   1.12. Set dgram_user parameter
-   1.13. Set dgram_timeout parameter
-   1.14. Set tcp_socket parameter
-   1.15. jsonrpc_dispatch usage
-   1.16. jsonrpc_exec usage
-   1.17. JSONRPC Commands - Examples
-   1.18. JSONRPC Over Fifo Command
-   1.19. JSONRPC Over Fifo Command From Terminal
+   1.9. Set dgram_sndbuf parameter
+   1.10. Set dgram_workers parameter
+   1.11. Set dgram_mode parameter
+   1.12. Set dgram_group parameter
+   1.13. Set dgram_user parameter
+   1.14. Set dgram_timeout parameter
+   1.15. Set tcp_socket parameter
+   1.16. jsonrpc_dispatch usage
+   1.17. jsonrpc_exec usage
+   1.18. JSONRPC Commands - Examples
+   1.19. JSONRPC Over Fifo Command
+   1.20. JSONRPC Over Fifo Command From Terminal
+   1.21. Receive a large JSONRPC reply with kamcmd
 
 Chapter 1. Admin Guide
 
@@ -96,12 +100,13 @@ Chapter 1. Admin Guide
         4.6. fifo_user (int or str)
         4.7. fifo_reply_dir (str)
         4.8. dgram_socket (str)
-        4.9. dgram_workers (str)
-        4.10. dgram_mode (int)
-        4.11. dgram_group (int) dgram_group (str)
-        4.12. dgram_user (int) dgram_group (str)
-        4.13. dgram_timeout (int)
-        4.14. tcp_socket (str)
+        4.9. dgram_sndbuf (int)
+        4.10. dgram_workers (str)
+        4.11. dgram_mode (int)
+        4.12. dgram_group (int) dgram_group (str)
+        4.13. dgram_user (int) dgram_group (str)
+        4.14. dgram_timeout (int)
+        4.15. tcp_socket (str)
 
    5. Functions
 
@@ -114,6 +119,7 @@ Chapter 1. Admin Guide
         7.1. JSONRPC Over HTTP
         7.2. JSONRPC Over FIFO
         7.3. JSONRPC Over DATAGRAM
+        7.4. JSONRPC Over TCP
 
 1. Overview
 
@@ -166,12 +172,13 @@ Chapter 1. Admin Guide
    4.6. fifo_user (int or str)
    4.7. fifo_reply_dir (str)
    4.8. dgram_socket (str)
-   4.9. dgram_workers (str)
-   4.10. dgram_mode (int)
-   4.11. dgram_group (int) dgram_group (str)
-   4.12. dgram_user (int) dgram_group (str)
-   4.13. dgram_timeout (int)
-   4.14. tcp_socket (str)
+   4.9. dgram_sndbuf (int)
+   4.10. dgram_workers (str)
+   4.11. dgram_mode (int)
+   4.12. dgram_group (int) dgram_group (str)
+   4.13. dgram_user (int) dgram_group (str)
+   4.14. dgram_timeout (int)
+   4.15. tcp_socket (str)
 
 4.1. pretty_format (int)
 
@@ -285,74 +292,88 @@ modparam("jsonrpcs", "dgram_socket", "/tmp/kamailio_rpc.sock")
 modparam("jsonrpcs", "dgram_socket", "udp:1.2.3.4:8090")
 ...
 
-4.9. dgram_workers (str)
+4.9. dgram_sndbuf (int)
+
+   The requested send buffer size, in bytes, for the datagram server
+   socket. The operating system may limit or adjust the actual size.
+   Larger values can allow larger replies over Unix datagram sockets, but
+   replies must still fit in one datagram.
+
+   Default value is 65536 (64 KiB).
+
+   Example 1.9. Set dgram_sndbuf parameter
+...
+modparam("jsonrpcs", "dgram_sndbuf", 262144)
+...
+
+4.10. dgram_workers (str)
 
    The number of worker processes to be created. Each worker process will
    be a datagram server.
 
    Default value is 1.
 
-   Example 1.9. Set dgram_workers parameter
+   Example 1.10. Set dgram_workers parameter
 ...
 modparam("jsonrpcs", "dgram_workers", 4)
 ...
 
-4.10. dgram_mode (int)
+4.11. dgram_mode (int)
 
    Permission to be used for creating the listening UNIX datagram socket.
    Not necessary for a UDP socket. It follows the UNIX conventions.
 
    Default value is 0660 (rw-rw----).
 
-   Example 1.10. Set dgram_mode parameter
+   Example 1.11. Set dgram_mode parameter
 ...
 modparam("jsonrpcs", "dgram_mode", 0600)
 ...
 
-4.11. dgram_group (int) dgram_group (str)
+4.12. dgram_group (int) dgram_group (str)
 
    Group to be used for creating the listening UNIX socket.
 
    Default value is the inherited one.
 
-   Example 1.11. Set dgram_group parameter
+   Example 1.12. Set dgram_group parameter
 ...
 modparam("jsonrpcs", "dgram_group", 0)
 modparam("jsonrpcs", "dgram_group", "root")
 ...
 
-4.12. dgram_user (int) dgram_group (str)
+4.13. dgram_user (int) dgram_group (str)
 
    User to be used for creating the listening UNIX socket.
 
    Default value is the inherited one.
 
-   Example 1.12. Set dgram_user parameter
+   Example 1.13. Set dgram_user parameter
 ...
 modparam("jsonrpcs", "dgram_user", 0)
 modparam("jsonrpcs", "dgram_user", "root")
 ...
 
-4.13. dgram_timeout (int)
+4.14. dgram_timeout (int)
 
    The reply will expire after trying to send it for socket_timeout
    milliseconds.
 
    Default value is 2000.
 
-   Example 1.13. Set dgram_timeout parameter
+   Example 1.14. Set dgram_timeout parameter
 ...
 modparam("jsonrpcs", "dgram_timeout", 2000)
 ...
 
-4.14. tcp_socket (str)
+4.15. tcp_socket (str)
 
    The name of tcp socket to listen on for RPC commands. Only IPv4/IPv6
    sockets are supported, unix file stream socket not yet.
 
    Default value is "".
 
-   Example 1.14. Set tcp_socket parameter
+   Example 1.15. Set tcp_socket parameter
 ...
 modparam("jsonrpcs", "tcp_socket", "tcp:1.2.3.4:5042")
 ...
@@ -366,7 +387,7 @@ modparam("jsonrpcs", "tcp_socket", "tcp:1.2.3.4:5042")
 
    Handle the JSONRPC request and generate a response.
 
-   Example 1.15. jsonrpc_dispatch usage
+   Example 1.16. jsonrpc_dispatch usage
 ...
 #!KAMAILIO
 
@@ -417,7 +438,7 @@ event_route[xhttp:request] {
    dynamic string with variables. The result of the command can be
    accessed via $jsonrpl(key) pseudo variables.
 
-   Example 1.16. jsonrpc_exec usage
+   Example 1.17. jsonrpc_exec usage
 ...
 jsonrpc_exec('{"jsonrpc": "2.0", "method": "dispatcher.reload", "id": 1}');
 xlog("jsonrpc response code: $jsonrpl(code) - the body is: $jsonrpl(body)\n");
@@ -433,7 +454,7 @@ jsonrpc_exec('{"jsonrpc": "2.0", "method": "corex.debug", "params": [ 2 ], "id":
    only the order of the values must be the one expected by Kamailio RPC
    command.
 
-   Example 1.17. JSONRPC Commands - Examples
+   Example 1.18. JSONRPC Commands - Examples
 ...
 # kamctl rpc core.psx
 
@@ -472,6 +493,7 @@ jsonrpc_exec('{"jsonrpc": "2.0", "method": "corex.debug", "params": [ 2 ], "id":
    7.1. JSONRPC Over HTTP
    7.2. JSONRPC Over FIFO
    7.3. JSONRPC Over DATAGRAM
+   7.4. JSONRPC Over TCP
 
    JSONRPC specifications do not enforce a specific transport to carry the
    JSON documents. Very common is JSONRPC over HTTP or HTTPS, and they are
@@ -508,7 +530,7 @@ jsonrpc_exec('{"jsonrpc": "2.0", "method": "corex.debug", "params": [ 2 ], "id":
    'fifo_reply_dir'. Next is an example showing a JSONRPC command to be
    sent via FIFO transport.
 
-   Example 1.18. JSONRPC Over Fifo Command
+   Example 1.19. JSONRPC Over Fifo Command
 ...
 {
  "jsonrpc": "2.0",
@@ -521,7 +543,7 @@ jsonrpc_exec('{"jsonrpc": "2.0", "method": "corex.debug", "params": [ 2 ], "id":
    Next is an example of how to test it from a terminal, assuming that the
    parameter 'fifo_name' is set to '/tmp/kamailio_jsonrpc_fifo'.
 
-   Example 1.19. JSONRPC Over Fifo Command From Terminal
+   Example 1.20. JSONRPC Over Fifo Command From Terminal
 ...
 mkfifo /tmp/kamailio_jsonrpc_reply_fifo
 cat /tmp/kamailio_jsonrpc_reply_fifo &
@@ -539,3 +561,18 @@ rm /tmp/kamailio_jsonrpc_reply_fifo
    The 'transport' parameter has to be 0 or 4.
 
    The format of the JSON document must follow the JSONRPC specifications.
+
+7.4. JSONRPC Over TCP
+
+   Set the tcp_socket parameter and enable TCP with transport set to 0 or
+   8. TCP can carry replies that exceed the size of one datagram.
+
+   Use -z to give kamcmd a response buffer large enough for the result.
+   The value is in kilobytes.
+
+   Example 1.21. Receive a large JSONRPC reply with kamcmd
+...
+modparam("jsonrpcs", "transport", 8)
+modparam("jsonrpcs", "tcp_socket", "tcp:127.0.0.1:5042")
+...
+kamcmd -j -s tcp:127.0.0.1:5042 -z 512 ul.dump
