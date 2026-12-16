@@ -38,6 +38,12 @@ use the binrpc protocol (the default).
 use the JSON-RPC protocol. With no command, enter interactive mode and load
 RPC command names for readline completion using system.listMethods.
 .TP
+.BI \-r " path"
+store the JSON-RPC response at the specified server-side path using the
+jsonrpcs module's store_path extension. The path is limited to 127 bytes and
+the file is overwritten for each command. This option is valid only with
+.BR \-j .
+.TP
 .B \-p
 pretty-print JSON-RPC responses. Raw JSON output remains the default.
 .TP
