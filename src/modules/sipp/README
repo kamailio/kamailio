@@ -524,6 +524,11 @@ kamcmd sipp.get_stats 1
    on a periodic timer (every hour). As a result, tests can remain visible
    for roughly 30 to 90 minutes depending on when the cleanup timer fires.
 
+   SIPp runs detached from Kamailio, so its exit status is not available.
+   A test whose SIPp process exits by itself is reported as completed,
+   also when SIPp exited with an error. Check the SIPp error and log files
+   of the test to tell the two apart.
+
    Parameters: None
 
    Example 1.22. sipp.running RPC example
