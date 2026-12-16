@@ -477,6 +477,60 @@ error:
 }
 
 /**
+ * Whether an incoming in-dialog request belongs to the stored dialog:
+ * the Call-ID and the From/To tag pair must match the stored values
+ * for the detected direction. Tags not known yet are not checked.
+ */
+static int tps_dialog_msg_matches(
+		sip_msg_t *msg, tps_data_t *stsd, uint32_t direction)
+{
+	str ftag;
+	str ttag;
+	str callid;
+	str scid;
+	str stag_a;
+	str stag_b;
+
+	if(parse_from_header(msg) < 0 || msg->from == NULL
+			|| parse_to_header(msg) < 0 || msg->to == NULL
+			|| get_to(msg) == NULL || msg->callid == NULL) {
+		return 0;
+	}
+	/* trim copies of both sides before comparing */
+	callid = msg->callid->body;
+	trim(&callid);
+	scid = stsd->a_callid;
+	trim(&scid);
+	if(scid.len > 0 && cmp_str(&callid, &scid) != 0) {
+		return 0;
+	}
+	ftag = get_from(msg)->tag_value;
+	trim(&ftag);
+	ttag = get_to(msg)->tag_value;
+	trim(&ttag);
+	stag_a = stsd->a_tag;
+	trim(&stag_a);
+	stag_b = stsd->b_tag;
+	trim(&stag_b);
+	if(direction == TPS_DIR_DOWNSTREAM) {
+		if(stag_a.len > 0 && cmp_str(&ftag, &stag_a) != 0) {
+			return 0;
+		}
+		if(stag_b.len > 0 && cmp_str(&ttag, &stag_b) != 0) {
+			return 0;
+		}
+	} else {
+		if(stag_b.len > 0 && cmp_str(&ftag, &stag_b) != 0) {
+			return 0;
+		}
+		if(stag_a.len > 0 && cmp_str(&ttag, &stag_a) != 0) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+/**
  *
  */
 int tps_dlg_message_update(sip_msg_t *msg, tps_data_t *ptsd, int key_location)
@@ -1252,6 +1306,17 @@ int tps_request_received(sip_msg_t *msg, int dialog)
 
 	tps_storage_lock_release(&lkey);
 
+	/* Only matching messages rewrite the R-URI from stored contacts
+	 * or update the stored dialog. */
+	if((dlg_found || use_branch)
+			&& !tps_dialog_msg_matches(msg, &stsd, direction)) {
+		LM_WARN("in-dialog %.*s does not match stored dialog "
+				"(call-id=%.*s): skipping topos processing\n",
+				get_cseq(msg)->method.len, get_cseq(msg)->method.s,
+				msg->callid->body.len, msg->callid->body.s);
+		return 0;
+	}
+
 	if(use_branch && direction == TPS_DIR_DOWNSTREAM) {
 		nuri = stsd.b_contact;
 	} else {
@@ -1537,6 +1602,8 @@ int tps_request_sent(sip_msg_t *msg, int dialog, int local)
 	str lkey;
 	str xuuid;
 	uint32_t direction = TPS_DIR_DOWNSTREAM;
+	int dlg_loaded = 0;
+	int dlg_valid = 1;
 
 	LM_DBG("handling outgoing request (%d, %d)\n", dialog, local);
 
@@ -1591,16 +1658,27 @@ int tps_request_sent(sip_msg_t *msg, int dialog, int local)
 	if(dialog != 0) {
 		if(tps_storage_load_dialog(msg, &mtsd, &stsd) == 0) {
 			ptsd = &stsd;
+			dlg_loaded = 1;
 		}
 		/* detect direction - via from-tag */
 		if(tps_dlg_detect_direction(msg, &stsd, &direction) < 0) {
 			goto error;
 		}
 		mtsd.direction = direction;
+		/* only matching messages record a branch or update the dialog */
+		if(dlg_loaded) {
+			dlg_valid = tps_dialog_msg_matches(msg, &stsd, direction);
+			if(!dlg_valid) {
+				LM_WARN("outgoing %.*s does not match stored dialog "
+						"(call-id=%.*s): skipping dialog update\n",
+						get_cseq(msg)->method.len, get_cseq(msg)->method.s,
+						msg->callid->body.len, msg->callid->body.s);
+			}
+		}
 	}
 
 	if(tps_storage_load_branch(msg, &mtsd, &btsd, 0) != 0) {
-		if(tps_storage_record(msg, &mtsd, dialog, direction) < 0) {
+		if(dlg_valid && tps_storage_record(msg, &mtsd, dialog, direction) < 0) {
 			goto error;
 		}
 	} else {
@@ -1644,7 +1722,7 @@ int tps_request_sent(sip_msg_t *msg, int dialog, int local)
 		tps_reinsert_contact(msg, ptsd, &ptsd->bs_contact);
 	}
 
-	if(dialog != 0) {
+	if(dialog != 0 && dlg_valid) {
 		tps_storage_end_dialog(msg, &mtsd, ptsd);
 		if(tps_storage_update_dialog(msg, &mtsd, &stsd,
 				   (_tps_rr_update) ? (TPS_DBU_CONTACT | TPS_DBU_ARR)
