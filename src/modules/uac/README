@@ -1038,6 +1038,22 @@ failure_route[TRUNKAUTH] {
    This function sends a SIP message from the configuration file. The
    message is built out of $uac_req(...) pseudo-variable.
 
+   When $uac_req(ftag) is set, the request belongs to the dialog given by
+   $uac_req(callid) (required then), $uac_req(ftag) as From tag,
+   $uac_req(ttag) as To tag and $uac_req(cseqno) as CSeq number (10 when
+   not set): an initial request with a From tag of its own, or a request
+   within a dialog, such as the BYE for an INVITE sent before (RFC 3261
+   12.2.1.1). The route set of the dialog is given in $uac_req(route), as
+   the comma separated values of a Route header field in their order (e.g.
+   the Record-Route values of the dialog, in the order for this side); tm
+   then builds the Request-URI, the Route header fields and the next hop
+   from it and the remote target $uac_req(ruri) as RFC 3261 12.2.1.1
+   requires, also when the first route is a strict router (no "lr"
+   parameter). A Route header in $uac_req(hdrs) with the first hop in
+   $uac_req(ouri) instead works only for a loose routing first hop.
+   $uac_req(route) is used only with $uac_req(ftag). Without
+   $uac_req(ftag), tags are generated and $uac_req(ttag) is not used.
+
    This function can be used from REQUEST_ROUTE, FAILURE_ROUTE,
    BRANCH_ROUTE, ONREPLY_ROUTE, LOCAL_ROUTE.
 
@@ -1048,6 +1064,18 @@ $uac_req(ruri)="sip:kamailio.org";
 $uac_req(furi)="sip:kamailio.org";
 $uac_req(turi)="sip:kamailio.org";
 $uac_req(callid)=$(mb{s.md5});
+uac_req_send();
+...
+# BYE within a dialog of an INVITE sent before
+$uac_req(method)="BYE";
+$uac_req(ruri)=$var(remote_target);
+$uac_req(furi)=$var(local_uri);
+$uac_req(ftag)=$var(local_tag);
+$uac_req(turi)=$var(remote_uri);
+$uac_req(ttag)=$var(remote_tag);
+$uac_req(callid)=$var(callid);
+$uac_req(cseqno)=2;
+$uac_req(route)=$var(route_set);
 uac_req_send();
 ...
 
