@@ -49,6 +49,8 @@ Alex Balashov
               4.8. msrp_reply_flags(flags)
               4.9. msrp_cmap_save()
               4.10. msrp_cmap_lookup()
+              4.11. msrp_send(tpath, fpath, hdrs, body)
+              4.12. msrp_send_con(conid, tpath, fpath, hdrs, body)
 
         5. Pseudo Variables
         6. RPC Commands
@@ -77,8 +79,10 @@ Alex Balashov
    1.15. msrp_reply_flags usage
    1.16. msrp_cmap_save usage
    1.17. msrp_cmap_lookup usage
-   1.18. Event Route (using htable for MSRP connection tracking)
-   1.19. Event Route (using msrp_cmap_ functions for connection tracking)
+   1.18. msrp_send usage
+   1.19. msrp_send_con usage
+   1.20. Event Route (using htable for MSRP connection tracking)
+   1.21. Event Route (using msrp_cmap_ functions for connection tracking)
 
 Chapter 1. Admin Guide
 
@@ -112,6 +116,8 @@ Chapter 1. Admin Guide
         4.8. msrp_reply_flags(flags)
         4.9. msrp_cmap_save()
         4.10. msrp_cmap_lookup()
+        4.11. msrp_send(tpath, fpath, hdrs, body)
+        4.12. msrp_send_con(conid, tpath, fpath, hdrs, body)
 
    5. Pseudo Variables
    6. RPC Commands
@@ -286,6 +292,8 @@ end
    4.8. msrp_reply_flags(flags)
    4.9. msrp_cmap_save()
    4.10. msrp_cmap_lookup()
+   4.11. msrp_send(tpath, fpath, hdrs, body)
+   4.12. msrp_send_con(conid, tpath, fpath, hdrs, body)
 
 4.1.  msrp_forward([tpath [, fpath]])
 
@@ -473,6 +481,78 @@ event_route[msrp:frame-in] {
 }
 ...
 
+4.11.  msrp_send(tpath, fpath, hdrs, body)
+
+   Send a message as an endpoint of an MSRP session: build SEND requests
+   (RFC 4975, section 7.1) and send them towards the first URI of tpath,
+   on a connection to it, opened if there is none (the active endpoint of
+   the session, RFC 4975, section 5.4).
+
+   The parameters are:
+     * tpath - the To-Path of the request.
+     * fpath - the From-Path of the request.
+     * hdrs - the other headers, each ending with CRLF. Each line must
+       have the form “Name: value”: the name starts with a letter,
+       followed by a colon and one space (RFC 4975, section 9). They must
+       include exactly one Message-ID header. When the body is not empty,
+       they must include a Content-Type header (it is sent as the last
+       header) and the other MIME headers of the body; without a body, no
+       MIME header is allowed. Report headers (Success-Report,
+       Failure-Report) are given here too. To-Path, From-Path and
+       Byte-Range are added by the function and must not be given.
+     * body - the message. It can be empty: a SEND without a body, such as
+       the one the active endpoint sends right after opening the
+       connection.
+
+   A message larger than 2048 octets is sent in chunks of 2048 octets,
+   each with its Byte-Range and the continuation flag '+', the last one
+   with '$', so that no chunk has to be interruptible. Each request gets a
+   new transaction identifier with 64 random bits: the first one is
+   available after the call in $msrp(sendtid), the further chunks of the
+   message use it followed by '.' and the number of the chunk (2, 3, ...).
+   The responses arrive in event_route[msrp:frame-in] and can be matched
+   on $msrp(transid).
+
+   The function returns 1 when all chunks were sent, -2 when the
+   connection is not available and -1 on any other error.
+
+   This function can be used in ANY_ROUTE.
+
+   Example 1.18. msrp_send usage
+...
+$var(hdrs) = "Message-ID: " + $var(msgid) + "\r\n"
+                + "Failure-Report: yes\r\n"
+                + "Content-Type: message/cpim\r\n";
+if(msrp_send($var(tpath), $var(fpath), $var(hdrs), $var(cpim))) {
+        xlog("sent $var(msgid) in transaction $msrp(sendtid)\n");
+}
+...
+
+4.12.  msrp_send_con(conid, tpath, fpath, hdrs, body)
+
+   Like msrp_send(), but the requests are sent only on the existing
+   connection with the id conid, for example one the peer opened to this
+   endpoint as the passive endpoint of the session (RFC 4975, section 5.4;
+   RFC 6135). The id is the value of $msrp(conid) of a frame received on
+   the connection. No new connection is opened: if the connection is gone,
+   the function returns -2.
+
+   This function can be used in ANY_ROUTE.
+
+   Example 1.19. msrp_send_con usage
+...
+event_route[msrp:frame-in] {
+        ...
+        # the peer bound its connection to the session: send it the message
+        if(msrp_is_request() && $msrp(method)=="SEND") {
+                msrp_reply("200", "OK");
+                msrp_send_con($msrp(conid), $var(tpath), $var(fpath),
+                                $var(hdrs), $var(body));
+        }
+        ...
+}
+...
+
 5. Pseudo Variables
 
    The module exports a pseudo-variable class, $msrp(key), to access the
@@ -566,7 +646,7 @@ Content-Type: text/plain
    Next is an example of configuration file with the routing block for
    MSRP frames. In this config, the SIP traffic is rejected.
 
-   Example 1.18. Event Route (using htable for MSRP connection tracking)
+   Example 1.20. Event Route (using htable for MSRP connection tracking)
 ...
 
 #!KAMAILIO
@@ -722,7 +802,7 @@ event_route[msrp:frame-in] {
 
 ...
 
-   Example 1.19. Event Route (using msrp_cmap_ functions for connection
+   Example 1.21. Event Route (using msrp_cmap_ functions for connection
    tracking)
 ...
 
