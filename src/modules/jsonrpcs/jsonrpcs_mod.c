@@ -106,6 +106,7 @@ extern int jsonrpc_fifo_destroy(void);
 extern char *jsonrpc_dgram_socket;
 extern int jsonrpc_dgram_workers;
 extern int jsonrpc_dgram_timeout;
+extern int jsonrpc_dgram_sndbuf;
 extern int jsonrpc_dgram_unix_socket_uid;
 extern char *jsonrpc_dgram_unix_socket_uid_s;
 extern int jsonrpc_dgram_unix_socket_gid;
@@ -165,6 +166,7 @@ static param_export_t params[] = {
 	{"dgram_socket", PARAM_STRING, &jsonrpc_dgram_socket},
 	{"dgram_workers", PARAM_INT, &jsonrpc_dgram_workers},
 	{"dgram_timeout", PARAM_INT, &jsonrpc_dgram_timeout},
+	{"dgram_sndbuf", PARAM_INT, &jsonrpc_dgram_sndbuf},
 	{"dgram_mode", PARAM_INT, &jsonrpc_dgram_unix_socket_mode},
 	{"dgram_group", PARAM_STRING, &jsonrpc_dgram_unix_socket_gid_s},
 	{"dgram_group", PARAM_INT, &jsonrpc_dgram_unix_socket_gid},

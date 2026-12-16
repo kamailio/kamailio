@@ -84,6 +84,7 @@ static jsonrpc_dgram_rx_tx_t jsonrpc_dgram_sockets = {-1};
 char *jsonrpc_dgram_socket = NAME "_rpc.sock";
 int jsonrpc_dgram_workers = 1;
 int jsonrpc_dgram_timeout = 2000;
+int jsonrpc_dgram_sndbuf = 64 * 1024;
 int jsonrpc_dgram_unix_socket_uid = -1;
 char *jsonrpc_dgram_unix_socket_uid_s = 0;
 int jsonrpc_dgram_unix_socket_gid = -1;
@@ -134,6 +135,10 @@ int jsonrpc_dgram_mod_init(void)
 
 	if(jsonrpc_dgram_socket == NULL || *jsonrpc_dgram_socket == 0) {
 		LM_ERR("no DATAGRAM_ socket configured\n");
+		return -1;
+	}
+	if(jsonrpc_dgram_sndbuf <= 0) {
+		LM_ERR("dgram_sndbuf must be greater than zero\n");
 		return -1;
 	}
 
@@ -409,11 +414,11 @@ int jsonrpc_dgram_init_server(jsonrpc_dgram_sockaddr_t *addr,
 			goto err_rx;
 	}
 
-	optval = 64 * 1024;
+	optval = jsonrpc_dgram_sndbuf;
 	if(setsockopt(socks->rx_sock, SOL_SOCKET, SO_SNDBUF, (void *)&optval,
 			   sizeof(optval))
 			== -1) {
-		LM_ERR("failed to increse send buffer size via setsockopt "
+		LM_ERR("failed to set send buffer size via setsockopt "
 			   " SO_SNDBUF (%d) - %d: %s\n",
 				optval, errno, strerror(errno));
 		/* continue, non-critical */
