@@ -77,6 +77,7 @@
 #define MAX_BODY_SIZE 128 * 1024
 #define MAX_BINRPC_ARGS 256
 #define KAMCMD_JSONRPC_DEFAULT_SIZE 16 * 1024
+#define KAMCMD_JSONRPC_STORE_PATH_MAX 127
 
 
 #ifndef UNIX_PATH_MAX
@@ -117,6 +118,7 @@ Options:\n\
                 substituted. To print '%v', escape it using '%': %%v.\n\
     -b          use binrpc protocol\n\
     -j          use jsonrpc protocol\n\
+    -r path     store the jsonrpc response at this server-side path\n\
     -p          pretty-print jsonrpc responses\n\
     -y          print jsonrpc responses in YAML-style form\n\
     -t timeout  timeout in seconds to wait for jsonrpc response\n\
@@ -159,6 +161,7 @@ char **rpc_methods;
 int rpc_methods_no = 0;
 unsigned int _kamcmd_jsonrpc_size = KAMCMD_JSONRPC_DEFAULT_SIZE;
 enum kamcmd_jsonrpc_output _kamcmd_jsonrpc_output = KAMCMD_JSONRPC_OUTPUT_RAW;
+char *_kamcmd_jsonrpc_store_path = NULL;
 struct id_list *_kamcmd_sock_id;
 
 #ifdef USE_CFG_VARS
@@ -2267,8 +2270,8 @@ static int jsonrpc_deadline_remaining(
 
 
 /* sends a json command and returns a malloc allocated response */
-static int execute_json_cmd(
-		int s, struct binrpc_cmd *cmd, char **response, int *response_len)
+static int execute_json_cmd(int s, struct binrpc_cmd *cmd,
+		const char *store_path, char **response, int *response_len)
 {
 	char jcbuf[KAMCMD_JSONCMDBUF_SIZE];
 	char *jrbuf = NULL;
@@ -2278,6 +2281,7 @@ static int execute_json_cmd(
 	struct iovec iov;
 	str jcmd;
 	str pbuf;
+	str spath;
 	str sval;
 	int len;
 	int i;
@@ -2361,6 +2365,28 @@ static int execute_json_cmd(
 		if(kamcmd_append_strz(&jcmd, &pbuf, "], ") < 0) {
 			goto error;
 		}
+	}
+	if(store_path != NULL) {
+		spath.s = (char *)store_path;
+		spath.len = strlen(store_path);
+		emode = 0;
+		kamcmd_json_escape_str(&spath, &sval, &emode);
+		if(sval.s == NULL) {
+			fprintf(stderr, "failed to escape jsonrpc store path\n");
+			goto error;
+		}
+		len = snprintf(pbuf.s, pbuf.len, "\"store_path\": \"%.*s\", ", sval.len,
+				sval.s);
+		if(emode == 1)
+			free(sval.s);
+		if(len < 0 || len >= pbuf.len) {
+			fprintf(stderr, "command is too long\n");
+			goto error;
+		}
+		jcmd.len += len;
+		jcmd.s[jcmd.len] = '\0';
+		pbuf.s += len;
+		pbuf.len -= len;
 	}
 
 	request_id = (rand() % 4000000) + 1;
@@ -2702,7 +2728,9 @@ static int run_json_cmd(int s, struct binrpc_cmd *cmd)
 	int response_len;
 	int ret;
 
-	if(execute_json_cmd(s, cmd, &response, &response_len) < 0)
+	if(execute_json_cmd(
+			   s, cmd, _kamcmd_jsonrpc_store_path, &response, &response_len)
+			< 0)
 		return -1;
 	if(_kamcmd_jsonrpc_output == KAMCMD_JSONRPC_OUTPUT_RAW) {
 		fwrite(response, 1, response_len, stdout);
@@ -2734,7 +2762,7 @@ static int get_jsonrpc_list(int s)
 
 	cmd.method = "system.listMethods";
 	cmd.argc = 0;
-	if(execute_json_cmd(s, &cmd, &response, &response_len) < 0)
+	if(execute_json_cmd(s, &cmd, NULL, &response, &response_len) < 0)
 		return -1;
 
 	srjson_InitDoc(&jdoc, NULL);
@@ -2858,7 +2886,7 @@ int main(int argc, char **argv)
 	sock_name = 0;
 	sock_type = UNIXS_SOCK;
 	opterr = 0;
-	while((c = getopt(argc, argv, "UVhbjpys:D:R:vf:t:z:")) != -1) {
+	while((c = getopt(argc, argv, "UVhbjpyr:s:D:R:vf:t:z:")) != -1) {
 		switch(c) {
 			case 'V':
 				printf("version: %s\n", version);
@@ -2887,6 +2915,9 @@ int main(int argc, char **argv)
 				break;
 			case 'j':
 				_kamcmd_rpc_type = KAMCMD_JSONRPC;
+				break;
+			case 'r':
+				_kamcmd_jsonrpc_store_path = optarg;
 				break;
 			case 'p':
 				_kamcmd_jsonrpc_output = KAMCMD_JSONRPC_OUTPUT_PRETTY;
@@ -2926,6 +2957,24 @@ int main(int argc, char **argv)
 				goto error;
 			default:
 				abort();
+		}
+	}
+	if(_kamcmd_jsonrpc_store_path != NULL) {
+		if(_kamcmd_rpc_type != KAMCMD_JSONRPC) {
+			fprintf(stderr,
+					"ERROR: option -r is only valid with jsonrpc mode (-j)\n");
+			goto error;
+		}
+		if(*_kamcmd_jsonrpc_store_path == '\0') {
+			fprintf(stderr, "ERROR: jsonrpc store path cannot be empty\n");
+			goto error;
+		}
+		if(strlen(_kamcmd_jsonrpc_store_path) > KAMCMD_JSONRPC_STORE_PATH_MAX) {
+			fprintf(stderr,
+					"ERROR: jsonrpc store path is too long "
+					"(maximum %d bytes)\n",
+					KAMCMD_JSONRPC_STORE_PATH_MAX);
+			goto error;
 		}
 	}
 	if(sock_name == 0) {
