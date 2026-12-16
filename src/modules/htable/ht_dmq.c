@@ -23,8 +23,14 @@
  */
 
 
+#include "../../core/globals.h"
 #include "ht_dmq.h"
 #include "ht_api.h"
+
+/* upper limit for one sync message body, as in dmq_usrloc */
+#define HT_DMQ_SYNC_MSG_SIZE_MAX 60000
+/* room left for the SIP headers of the KDMQ request */
+#define HT_DMQ_SYNC_MSG_HDR_ROOM 2048
 
 typedef struct _ht_dmq_repdata
 {
@@ -50,9 +56,10 @@ static str dmq_200_rpl = str_init("OK");
 static str dmq_400_rpl = str_init("Bad Request");
 static str dmq_500_rpl = str_init("Server Internal Error");
 static int dmq_cell_group_empty_size = 12; // {"cells":[]}
-static int dmq_cell_group_max_size = 60000;
+static int dmq_cell_group_max_size = HT_DMQ_SYNC_MSG_SIZE_MAX;
 static ht_dmq_jdoc_cell_group_t ht_dmq_jdoc_cell_group;
 extern int ht_dmq_init_sync;
+extern int ht_dmq_sync_msg_size;
 extern str ht_dmq_peer_id;
 
 dmq_api_t ht_dmqb;
@@ -106,14 +113,81 @@ static int ht_dmq_cell_group_init(void)
 	return 0;
 }
 
-static int ht_dmq_cell_group_write(str *htname, ht_cell_t *ptr)
+/**
+ * length of a string once printed as a json string value (without the
+ * quotes), following the escaping done by srjson print_string_ptr()
+ */
+static int ht_dmq_json_str_len(str *s)
+{
+	int i;
+	int len = 0;
+	unsigned char c;
+
+	for(i = 0; i < s->len; i++) {
+		c = (unsigned char)s->s[i];
+		if(c == '"' || c == '\\' || c == '\b' || c == '\f' || c == '\n'
+				|| c == '\r' || c == '\t') {
+			len += 2;
+		} else if(c < 32) {
+			len += 6; /* \u00XX */
+		} else {
+			len++;
+		}
+	}
+	return len;
+}
+
+/**
+ * size of one cell in the serialized sync document
+ */
+static int ht_dmq_cell_size(str *htname, ht_cell_t *ptr)
+{
+	str tmp;
+	uint64_t lmv;
+	int lmlen;
+	int size;
+
+	// json overhead, plus the separator from the previous cell
+	if(ptr->flags & AVP_VAL_STR) {
+		size = 54 + 1; // {"htname":"","cname":"","type":,"strval":"","expire":}
+	} else {
+		size = 52 + 1; // {"htname":"","cname":"","type":,"intval":,"expire":}
+	}
+
+	size += ht_dmq_json_str_len(htname);
+	size += ht_dmq_json_str_len(&ptr->name);
+
+	size += 1; // type
+	if(ptr->flags & AVP_VAL_STR) {
+		size += ht_dmq_json_str_len(&ptr->value.s);
+	} else {
+		tmp.s = sint2str((long)ptr->value.n, &tmp.len);
+		size += tmp.len;
+	}
+
+	tmp.s = sint2str((long)ptr->expire, &tmp.len);
+	size += tmp.len;
+
+	/* per-cell timestamp */
+	if(ptr->last_modified > 0) {
+		/* count digits without truncating the 64-bit value */
+		lmv = ptr->last_modified;
+		lmlen = 1;
+		while(lmv >= 10) {
+			lmv /= 10;
+			lmlen++;
+		}
+		size += 17 + lmlen; // ,"last_modified":
+	}
+
+	return size;
+}
+
+static int ht_dmq_cell_group_write(str *htname, ht_cell_t *ptr, int cell_size)
 {
 
 	// jsonify cell and add to array
 
-	str tmp;
-	uint64_t lmv;
-	int lmlen;
 	srjson_doc_t *jdoc = &ht_dmq_jdoc_cell_group.jdoc;
 	srjson_t *jdoc_cells = ht_dmq_jdoc_cell_group.jdoc_cells;
 	srjson_t *jdoc_cell = srjson_CreateObject(jdoc);
@@ -123,55 +197,29 @@ static int ht_dmq_cell_group_write(str *htname, ht_cell_t *ptr)
 		return -1;
 	}
 
-	// add json overhead
-	if(ptr->flags & AVP_VAL_STR) {
-		ht_dmq_jdoc_cell_group.size +=
-				54; // {"htname":"","cname":"","type":,"strval":"","expire":}
-	} else {
-		ht_dmq_jdoc_cell_group.size +=
-				52; // {"htname":"","cname":"","type":,"intval":,"expire":}
-	}
-
 	srjson_AddStrToObject(jdoc, jdoc_cell, "htname", htname->s, htname->len);
-	ht_dmq_jdoc_cell_group.size += htname->len;
-
 	srjson_AddStrToObject(jdoc, jdoc_cell, "cname", ptr->name.s, ptr->name.len);
-	ht_dmq_jdoc_cell_group.size += ptr->name.len;
 
 	if(ptr->flags & AVP_VAL_STR) {
 		srjson_AddNumberToObject(jdoc, jdoc_cell, "type", AVP_VAL_STR);
-		ht_dmq_jdoc_cell_group.size += 1;
 		srjson_AddStrToObject(
 				jdoc, jdoc_cell, "strval", ptr->value.s.s, ptr->value.s.len);
-		ht_dmq_jdoc_cell_group.size += ptr->value.s.len;
 	} else {
 		srjson_AddNumberToObject(jdoc, jdoc_cell, "type", 0);
-		ht_dmq_jdoc_cell_group.size += 1;
 		srjson_AddNumberToObject(jdoc, jdoc_cell, "intval", ptr->value.n);
-		tmp.s = sint2str((long)ptr->value.n, &tmp.len);
-		ht_dmq_jdoc_cell_group.size += tmp.len;
 	}
 
 	srjson_AddNumberToObject(jdoc, jdoc_cell, "expire", ptr->expire);
-	tmp.s = sint2str((long)ptr->expire, &tmp.len);
-	ht_dmq_jdoc_cell_group.size += tmp.len;
 
 	/* per-cell timestamp */
 	if(ptr->last_modified > 0) {
 		srjson_AddNumberToObject(
 				jdoc, jdoc_cell, "last_modified", ptr->last_modified);
-		/* count digits without truncating the 64-bit value */
-		lmv = ptr->last_modified;
-		lmlen = 1;
-		while(lmv >= 10) {
-			lmv /= 10;
-			lmlen++;
-		}
-		ht_dmq_jdoc_cell_group.size += 17 + lmlen; // ,"last_modified":
 	}
 
 	srjson_AddItemToArray(jdoc, jdoc_cells, jdoc_cell);
 
+	ht_dmq_jdoc_cell_group.size += cell_size;
 	ht_dmq_jdoc_cell_group.count++;
 
 	return 0;
@@ -240,6 +288,30 @@ static void ht_dmq_cell_group_destroy()
 int ht_dmq_initialize()
 {
 	dmq_peer_t not_peer;
+
+	/* size of the sync message body: by default derived from the core
+	 * msg_recv_max_size, so that peers using the same value accept it */
+	if(ht_dmq_sync_msg_size <= 0) {
+		dmq_cell_group_max_size =
+				ksr_msg_recv_max_size - HT_DMQ_SYNC_MSG_HDR_ROOM;
+	} else {
+		dmq_cell_group_max_size = ht_dmq_sync_msg_size;
+		if(dmq_cell_group_max_size
+				> ksr_msg_recv_max_size - HT_DMQ_SYNC_MSG_HDR_ROOM) {
+			LM_WARN("dmq_sync_msg_size [%d] is close to or above"
+					" msg_recv_max_size [%d] - peers may drop sync messages"
+					" received over UDP\n",
+					dmq_cell_group_max_size, ksr_msg_recv_max_size);
+		}
+	}
+	if(dmq_cell_group_max_size > HT_DMQ_SYNC_MSG_SIZE_MAX) {
+		dmq_cell_group_max_size = HT_DMQ_SYNC_MSG_SIZE_MAX;
+	}
+	if(dmq_cell_group_max_size <= dmq_cell_group_empty_size) {
+		/* each item is sent in its own message */
+		dmq_cell_group_max_size = dmq_cell_group_empty_size + 1;
+	}
+	LM_DBG("dmq sync message size set to [%d]\n", dmq_cell_group_max_size);
 
 	/* load the DMQ API */
 	if(dmq_load_api(&ht_dmqb) != 0) {
@@ -565,6 +637,7 @@ int ht_dmq_send_sync(dmq_node_t *node, str *htname)
 	ht_cell_t *it;
 	time_t now;
 	int i;
+	int cell_size;
 
 	ht = ht_get_root();
 	if(ht == NULL) {
@@ -599,12 +672,12 @@ int ht_dmq_send_sync(dmq_node_t *node, str *htname)
 					}
 				}
 
-				if(ht_dmq_cell_group_write(&ht->name, it) < 0) {
-					ht_slot_unlock(ht, i);
-					goto error;
-				}
+				cell_size = ht_dmq_cell_size(&ht->name, it);
 
-				if(ht_dmq_jdoc_cell_group.size >= dmq_cell_group_max_size) {
+				/* send what is grouped so far if this cell does not fit */
+				if(ht_dmq_jdoc_cell_group.count > 0
+						&& ht_dmq_jdoc_cell_group.size + cell_size
+								   > dmq_cell_group_max_size) {
 					LM_DBG("sending group count[%d]size[%d]\n",
 							ht_dmq_jdoc_cell_group.count,
 							ht_dmq_jdoc_cell_group.size);
@@ -612,6 +685,20 @@ int ht_dmq_send_sync(dmq_node_t *node, str *htname)
 						ht_slot_unlock(ht, i);
 						goto error;
 					}
+				}
+
+				if(dmq_cell_group_empty_size + cell_size
+						> dmq_cell_group_max_size) {
+					LM_WARN("item [%.*s] in table [%.*s] alone exceeds the"
+							" sync message size (%d > %d)\n",
+							it->name.len, it->name.s, ht->name.len, ht->name.s,
+							dmq_cell_group_empty_size + cell_size,
+							dmq_cell_group_max_size);
+				}
+
+				if(ht_dmq_cell_group_write(&ht->name, it, cell_size) < 0) {
+					ht_slot_unlock(ht, i);
+					goto error;
 				}
 
 				it = it->next;

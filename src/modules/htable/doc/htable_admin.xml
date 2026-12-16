@@ -785,6 +785,36 @@ modparam("htable", "dmq_init_sync", 1)
 </programlisting>
 		</example>
 	</section>
+	<section id="htable.p.dmq_sync_msg_size">
+		<title><varname>dmq_sync_msg_size</varname> (integer)</title>
+		<para>
+			Approximate maximum size in bytes of the body of one DMQ message used
+			to send table content to a node that requested synchronization (see
+			<varname>dmq_init_sync</varname>). Larger tables are sent in several
+			messages.
+		</para>
+		<para>
+			The receiving node drops any UDP message at or above the core
+			parameter <varname>msg_recv_max_size</varname>, so this value has to
+			stay below the <varname>msg_recv_max_size</varname> of all peers,
+			leaving room for the SIP headers. If set to 0, it is computed from
+			the local <varname>msg_recv_max_size</varname> minus 2048 bytes.
+			Values above 60000 are capped at 60000.
+		</para>
+		<para>
+		<emphasis>
+			Default value is 0 (computed from msg_recv_max_size).
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>dmq_sync_msg_size</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("htable", "dmq_sync_msg_size", 30000)
+...
+</programlisting>
+		</example>
+	</section>
 	<section id="htable.p.timer_procs">
 		<title><varname>timer_procs</varname> (integer)</title>
 		<para>
