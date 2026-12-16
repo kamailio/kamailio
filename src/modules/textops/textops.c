@@ -62,6 +62,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <sys/types.h> /* for regex */
 #include <regex.h>
 #include <time.h>
@@ -166,6 +167,7 @@ static int free_hname_fixup(void **param, int param_no);
 static int fixup_method(void **param, int param_no);
 static int add_header_fixup(void **param, int param_no);
 static int fixup_body_type(void **param, int param_no);
+static int fixup_free_body_type(void **param, int param_no);
 static int fixup_in_list(void **param, int param_no);
 static int fixup_in_list_prefix(void **param, int param_no);
 static int fixup_free_in_list(void **param, int param_no);
@@ -275,7 +277,8 @@ static cmd_export_t cmds[] = {
 			0, REQUEST_ROUTE | FAILURE_ROUTE | BRANCH_ROUTE},
 	{"is_method", (cmd_function)is_method_f, 1, fixup_method, 0, ANY_ROUTE},
 	{"has_body", (cmd_function)has_body_f, 0, 0, 0, ANY_ROUTE},
-	{"has_body", (cmd_function)has_body_f, 1, fixup_body_type, 0,
+	{"has_body", (cmd_function)has_body_f, 1, fixup_body_type,
+			fixup_free_body_type,
 			ANY_ROUTE},
 	{"is_privacy", (cmd_function)is_privacy_f, 1, fixup_privacy, 0,
 			ANY_ROUTE},
@@ -4102,35 +4105,88 @@ static int add_header_fixup(void **param, int param_no)
 }
 
 
+typedef struct body_type_param
+{
+	unsigned int mime;
+	str name;
+} body_type_param_t;
+
 static int fixup_body_type(void **param, int param_no)
 {
 	char *p;
 	char *r;
-	unsigned int type;
+	size_t len;
+	body_type_param_t *type;
 
 	if(param_no == 1) {
 		p = (char *)*param;
 		if(p == 0 || p[0] == 0) {
-			type = 0;
-		} else {
-			r = decode_mime_type(p, p + strlen(p), &type);
-			if(r == 0) {
-				LM_ERR("unsupported mime <%s>\n", p);
-				return E_CFG;
-			}
-			if(r != p + strlen(p)) {
-				LM_ERR("multiple mimes not supported!\n");
-				return E_CFG;
-			}
+			pkg_free(p);
+			*param = NULL;
+			return 0;
 		}
-		pkg_free(*param);
-		*param = (void *)(long)type;
+		len = strlen(p);
+		type = pkg_malloc(sizeof(*type) + len + 1);
+		if(type == NULL) {
+			PKG_MEM_ERROR;
+			return E_OUT_OF_MEM;
+		}
+		type->name.s = (char *)(type + 1);
+		type->name.len = (int)len;
+		memcpy(type->name.s, p, len);
+		type->name.s[len] = '\0';
+		r = decode_mime_type(type->name.s, type->name.s + len, &type->mime);
+		if(r == 0) {
+			LM_ERR("unsupported mime <%s>\n", p);
+			pkg_free(type);
+			return E_CFG;
+		}
+		if(r != type->name.s + len) {
+			LM_ERR("multiple mimes not supported!\n");
+			pkg_free(type);
+			return E_CFG;
+		}
+		pkg_free(p);
+		*param = type;
 	}
 	return 0;
 }
 
+static int fixup_free_body_type(void **param, int param_no)
+{
+	if(param_no == 1 && *param != NULL) {
+		pkg_free(*param);
+		*param = NULL;
+	}
+	return 0;
+}
 
-static int has_body_helper(sip_msg_t *msg, int type)
+/**
+ * compare the body type strings
+ */
+static int body_type_name_equal(const str *a, const str *b)
+{
+	const char *pa = a->s;
+	const char *pb = b->s;
+	const char *ea = a->s + a->len;
+	const char *eb = b->s + b->len;
+
+	while(pa <= ea && pb <= eb) {
+		while(pa < ea && isspace((unsigned char)*pa))
+			pa++;
+		while(pb < eb && isspace((unsigned char)*pb))
+			pb++;
+		if(pa == ea || *pa == ';' || pb == eb || *pb == ';')
+			return (pa == ea || *pa == ';') && (pb == eb || *pb == ';');
+		if(tolower((unsigned char)*pa) != tolower((unsigned char)*pb))
+			return 0;
+		pa++;
+		pb++;
+	}
+	return 0;
+}
+
+static int has_body_helper(sip_msg_t *msg, const body_type_param_t *type)
 {
 	int mime;
 
@@ -4142,19 +4198,13 @@ static int has_body_helper(sip_msg_t *msg, int type)
 
 	if(get_content_length(msg) == 0) {
 		LM_DBG("content length is zero\n");
-		/* Nothing to see here, please move on. */
+		/* nothing to see here, please move on */
 		return -1;
 	}
 
 	/* check type also? */
-	if(type == 0)
+	if(type == NULL)
 		return 1;
-
-	if((((unsigned int)type >> 16) == TYPE_UNKNOWN)
-			|| (((unsigned int)type & 0x00ff) == SUBTYPE_UNKNOWN)) {
-		LM_ERR("The searched content type is an unknown type.\n");
-		return -1;
-	}
 
 	/* the function search for and parses the Content-Type hdr */
 	mime = parse_content_type_hdr(msg);
@@ -4163,14 +4213,20 @@ static int has_body_helper(sip_msg_t *msg, int type)
 		return -1;
 	}
 	if(mime == 0) {
-		/* content type hdr not found -> according the RFC3261 we
-		 * assume APPLICATION/SDP  --bogdan */
+		/* content type not found - according to RFC3261 assume APPLICATION/SDP */
 		mime = ((TYPE_APPLICATION << 16) + SUBTYPE_SDP);
 	}
 	LM_DBG("content type is %d\n", mime);
 
-	if((unsigned int)mime != (unsigned int)type)
+	if((unsigned int)mime != type->mime)
 		return -1;
+	if((type->mime >> 16) == TYPE_UNKNOWN
+			|| (type->mime & 0x00ff) == SUBTYPE_UNKNOWN) {
+		/* unknown names share an integer code - compare the actual names */
+		if(msg->content_type == NULL
+				|| !body_type_name_equal(&type->name, &msg->content_type->body))
+			return -1;
+	}
 
 	return 1;
 }
@@ -4180,7 +4236,7 @@ static int has_body_f(struct sip_msg *msg, char *type, char *str2)
 	if(type == 0) {
 		return has_body_helper(msg, 0);
 	}
-	return has_body_helper(msg, (int)(long)type);
+	return has_body_helper(msg, (body_type_param_t *)type);
 }
 
 static int ki_has_body(sip_msg_t *msg)
@@ -4191,12 +4247,13 @@ static int ki_has_body(sip_msg_t *msg)
 static int ki_has_body_type(sip_msg_t *msg, str *ctype)
 {
 	char *r;
-	unsigned int type;
+	body_type_param_t type;
 
 	if(ctype == 0 || ctype->s == 0 || ctype->len == 0) {
-		type = 0;
+		return has_body_helper(msg, NULL);
 	} else {
-		r = decode_mime_type(ctype->s, ctype->s + ctype->len, &type);
+		type.name = *ctype;
+		r = decode_mime_type(ctype->s, ctype->s + ctype->len, &type.mime);
 		if(r == 0) {
 			LM_ERR("unsupported mime <%.*s>\n", ctype->len, ctype->s);
 			return -1;
@@ -4207,7 +4264,7 @@ static int ki_has_body_type(sip_msg_t *msg, str *ctype)
 		}
 	}
 
-	return has_body_helper(msg, (int)type);
+	return has_body_helper(msg, &type);
 }
 
 int is_privacy_f(struct sip_msg *msg, char *_privacy, char *str2)
