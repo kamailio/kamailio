@@ -566,6 +566,7 @@ static int jsonrpc_dgram_send_data(int fd, char *buf, unsigned int len,
 		const struct sockaddr *to, int tolen, int timeout)
 {
 	int n;
+	int send_errno;
 	unsigned int optlen = sizeof(int);
 	int optval = 0;
 
@@ -575,17 +576,68 @@ static int jsonrpc_dgram_send_data(int fd, char *buf, unsigned int len,
 	/*LM_DBG("destination address length is %i\n", tolen);*/
 	n = sendto(fd, buf, len, 0, to, tolen);
 	if(n != len) {
+		send_errno = errno;
 		if(getsockopt(fd, SOL_SOCKET, SO_SNDBUF, (int *)&optval, &optlen)
 				== -1) {
 			LM_ERR("getsockopt failed\n");
 		}
 		LM_ERR("failed to send the response - ret: %d, len: %d (%d),"
 			   " err: %d - %s)\n",
-				n, len, optval, errno, strerror(errno));
+				n, len, optval, send_errno, strerror(send_errno));
+		errno = send_errno;
 		return n;
 	}
 	LM_DBG("rpc response sent out\n");
 	return n;
+}
+
+/**
+ * send reply for failed large datagram errors
+ */
+static void jsonrpc_dgram_send_size_error(
+		int fd, str *request, const struct sockaddr *to, int tolen, int timeout)
+{
+	srjson_doc_t doc;
+	srjson_t *id;
+	srjson_t *reply = NULL;
+	srjson_t *error = NULL;
+	char *body = NULL;
+
+	srjson_InitDoc(&doc, NULL);
+	doc.root = srjson_Parse(&doc, request->s);
+	if(doc.root == NULL)
+		goto done;
+	id = srjson_GetObjectItem(&doc, doc.root, "id");
+	if(id == NULL)
+		goto done;
+
+	reply = srjson_CreateObject(&doc);
+	error = srjson_CreateObject(&doc);
+	if(reply == NULL || error == NULL)
+		goto done;
+	srjson_AddStringToObject(&doc, reply, "jsonrpc", "2.0");
+	srjson_AddNumberToObject(&doc, error, "code", -32000);
+	srjson_AddStringToObject(&doc, error, "message",
+			"Response too large for datagram transport");
+	srjson_AddItemToObject(&doc, reply, "error", error);
+	error = NULL;
+	srjson_AddItemReferenceToObject(&doc, reply, "id", id);
+	if(srjson_GetObjectItem(&doc, reply, "jsonrpc") == NULL
+			|| srjson_GetObjectItem(&doc, reply, "error") == NULL
+			|| srjson_GetObjectItem(&doc, reply, "id") == NULL)
+		goto done;
+	body = srjson_PrintUnformatted(&doc, reply);
+	if(body != NULL)
+		jsonrpc_dgram_send_data(fd, body, strlen(body), to, tolen, timeout);
+
+done:
+	if(body != NULL)
+		doc.free_fn(body);
+	if(error != NULL)
+		srjson_Delete(&doc, error);
+	if(reply != NULL)
+		srjson_Delete(&doc, reply);
+	srjson_DestroyDoc(&doc);
 }
 
 void jsonrpc_dgram_server(int rx_sock)
@@ -681,15 +733,19 @@ void jsonrpc_dgram_server(int rx_sock)
 				snprintf(resbuf, JSONRPC_RESPONSE_STORING_BUFSIZE,
 						JSONRPC_RESPONSE_STORING_DONE, sid);
 			}
-			jsonrpc_dgram_send_data(rx_sock, resbuf, strlen(resbuf),
+			ret = jsonrpc_dgram_send_data(rx_sock, resbuf, strlen(resbuf),
 					(struct sockaddr *)&jsonrpc_dgram_reply_addr,
 					jsonrpc_dgram_reply_addr_len, jsonrpc_dgram_timeout);
-			continue;
+		} else {
+			ret = jsonrpc_dgram_send_data(rx_sock, jr->rbody.s, jr->rbody.len,
+					(struct sockaddr *)&jsonrpc_dgram_reply_addr,
+					jsonrpc_dgram_reply_addr_len, jsonrpc_dgram_timeout);
 		}
-
-		jsonrpc_dgram_send_data(rx_sock, jr->rbody.s, jr->rbody.len,
-				(struct sockaddr *)&jsonrpc_dgram_reply_addr,
-				jsonrpc_dgram_reply_addr_len, jsonrpc_dgram_timeout);
+		if(ret < 0 && errno == EMSGSIZE) {
+			jsonrpc_dgram_send_size_error(rx_sock, &scmd,
+					(struct sockaddr *)&jsonrpc_dgram_reply_addr,
+					jsonrpc_dgram_reply_addr_len, jsonrpc_dgram_timeout);
+		}
 	}
 }
 
