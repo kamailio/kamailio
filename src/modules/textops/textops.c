@@ -3400,10 +3400,6 @@ static int ki_remove_multibody(sip_msg_t *msg, str *content_type)
 	str body;
 	str boundary = {0, 0};
 
-	if(msg->content_type == NULL) {
-		LM_ERR("no Content-Type found\n");
-		return -1;
-	}
 	body.s = get_body(msg);
 	if(body.s == 0) {
 		LM_ERR("failed to get the message body\n");
@@ -3498,10 +3494,6 @@ static int ki_get_body_part_helper(
 	str boundary = {0, 0};
 	pv_value_t val;
 
-	if(msg->content_type == NULL) {
-		LM_ERR("no Content-Type found\n");
-		return -1;
-	}
 	body.s = get_body(msg);
 	if(body.s == 0) {
 		LM_ERR("failed to get the content message body\n");
