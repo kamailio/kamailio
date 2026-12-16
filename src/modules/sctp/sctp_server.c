@@ -2083,6 +2083,16 @@ static char *sctp_paddr_change_state2s(unsigned int state)
 }
 
 
+#ifdef __OS_linux
+/* DATA chunk fragment flags, as set by the linux kernel in
+ * ssf_info.sinfo_flags of the SCTP_SEND_FAILED notification
+ * (not exported in the user space headers) */
+#define SCTP_SSF_LAST_FRAG 0x01
+#define SCTP_SSF_FIRST_FRAG 0x02
+#define SCTP_SSF_NOT_FRAG (SCTP_SSF_FIRST_FRAG | SCTP_SSF_LAST_FRAG)
+#endif /* __OS_linux */
+
+
 /* handle SCTP_SEND_FAILED notifications: if packet marked for retries
  * retry the send (with 0 assoc_id)
  * returns 0 on success, -1 on failure
@@ -2126,6 +2136,23 @@ static int sctp_handle_send_failed(struct socket_info *si,
 					(unsigned)snp->sn_send_failed.ssf_length, len);
 			goto skip_retry;
 		}
+#ifdef __OS_linux
+		/* linux sends one notification for each fragment (DATA chunk) of
+		 * the failed message. A fragment is not a valid sip message, so it
+		 * must not be sent by itself, and the fragments cannot be
+		 * put together here, because the notifications can be received by
+		 * different processes */
+		if((snp->sn_send_failed.ssf_info.sinfo_flags & SCTP_SSF_NOT_FRAG)
+				!= SCTP_SSF_NOT_FRAG) {
+			LM_WARN("cannot retry failed send to %s: message was fragmented"
+					" (fragment flags %x, %u bytes)\n",
+					su2a(su, sizeof(*su)),
+					(unsigned)snp->sn_send_failed.ssf_info.sinfo_flags,
+					(unsigned)(snp->sn_send_failed.ssf_length
+							   - sizeof(struct sctp_send_failed)));
+			goto skip_retry;
+		}
+#endif /* __OS_linux */
 		DBG("sctp: RETRY-ing (%d)\n", retries);
 		SCTP_STATS_SEND_FORCE_RETRY();
 		retries--;
