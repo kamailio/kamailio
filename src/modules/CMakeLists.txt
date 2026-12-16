@@ -132,7 +132,7 @@ function(register_module_docs module_name group_name)
   endif()
 
   # Without add_subdirectory() for building the module, this directory is not created
-  # but the text doc command redirects its output into it so create it either way.
+  # but the markdown doc command writes its output into it, so create it either way.
   file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${module_name}")
   docs_add_module("${group_name}" "${module_name}")
   set_property(GLOBAL APPEND PROPERTY ALL_MODULE_DOC_README_TARGETS "${module_name}_readme")
@@ -261,7 +261,8 @@ add_custom_target(
 add_custom_target(
   modules_readme
   DEPENDS ${SELECTED_DOC_README_TARGETS}
-  COMMENT "Generating modules readme. Note: This will overwrite REAMDEs found in source tree"
+  COMMENT
+    "Generating modules readme. Note: This will overwrite README.md files found in source tree"
 )
 
 add_custom_target(
@@ -279,20 +280,20 @@ add_custom_target(
 add_custom_target(
   modules_list_readme
   DEPENDS ${ALL_EXISTING_MODULE_DOC_README_TARGETS}
-  COMMENT "Generating README files for every module directory"
+  COMMENT "Generating README.md files for every module directory"
 )
 
 add_custom_target(
   modules_docs
   ${docs_in_all_target}
   DEPENDS modules_readme modules_html
-  COMMENT "Generating text and HTML docs for selected modules"
+  COMMENT "Generating markdown and HTML docs for selected modules"
 )
 
 add_custom_target(
   all_modules_readme
   DEPENDS ${GROUP_ALL_DOC_README_TARGETS}
-  COMMENT "Generating text docs for all modules"
+  COMMENT "Generating markdown docs for all modules"
 )
 
 add_custom_target(
@@ -304,7 +305,7 @@ add_custom_target(
 add_custom_target(
   all_modules_docs
   DEPENDS all_modules_readme all_modules_html
-  COMMENT "Generating text and HTML docs for all modules"
+  COMMENT "Generating markdown and HTML docs for all modules"
 )
 
 # No component kamailio_docs is defined after component based installation
