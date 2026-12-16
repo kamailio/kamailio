@@ -90,14 +90,15 @@ Javier Gallart
    1.23. prom_histogram_observe usage
    1.24. prom_dispatch usage
    1.25. prom_dispatch usage (more complete)
-   1.26. prom_check_uri usage
-   1.27. xhttp_prom.counter_reset usage
-   1.28. xhttp_prom.counter_inc usage
-   1.29. xhttp_prom.gauge_reset usage
-   1.30. xhttp_prom.gauge_inc usage
-   1.31. xhttp_prom.gauge_set usage
-   1.32. xhttp_prom.histogram_observe usage
-   1.33. xhttp_prom.metric_list_print usage
+   1.26. prom_dispatch error handling
+   1.27. prom_check_uri usage
+   1.28. xhttp_prom.counter_reset usage
+   1.29. xhttp_prom.counter_inc usage
+   1.30. xhttp_prom.gauge_reset usage
+   1.31. xhttp_prom.gauge_inc usage
+   1.32. xhttp_prom.gauge_set usage
+   1.33. xhttp_prom.histogram_observe usage
+   1.34. xhttp_prom.metric_list_print usage
 
 Chapter 1. Admin Guide
 
@@ -801,6 +802,12 @@ hist02_count{method="push", IP="192.168.0.1"} 1 1592574659768
 
    Handle the HTTP request and generate a response.
 
+   When the reply is sent, the function returns 0 and the script execution
+   stops. If the reply cannot be sent, for example when there is not
+   enough pkg memory to build it, the function returns -1 and the script
+   execution continues, so an error reply can be sent from the
+   configuration file (see the example below).
+
    Available via KEMI framework as xhttp_prom.dispatch
 
    Example 1.24. prom_dispatch usage
@@ -897,6 +904,19 @@ kamailio_sl_sent_replies 15 1554839325427
 kamailio_sl_xxx_replies 0 1554839325461
 ...
 
+   Example 1.26. prom_dispatch error handling
+...
+event_route[xhttp:request] {
+        if ($hu =~ "^/metrics") {
+                if (prom_dispatch() < 0) {
+                        xlog("L_ERR", "failed to send the metrics reply\n");
+                        xhttp_reply("500", "Internal Server Error", "", "");
+                }
+        }
+        ...
+}
+...
+
 4.8.  prom_check_uri()
 
    Check if path of HTTP URL equals /metrics. This avoids us to check hu
@@ -906,7 +926,7 @@ kamailio_sl_xxx_replies 0 1554839325461
 
    Available via KEMI framework as xhttp_prom.check_uri
 
-   Example 1.26. prom_check_uri usage
+   Example 1.27. prom_check_uri usage
 ...
 # Needed to use SIP frames as HTTP ones.
 tcp_accept_no_cl=yes
@@ -950,7 +970,7 @@ event_route[xhttp:request] {
      * l1: value of second label (optional)
      * l2: value of the third label (optional)
 
-   Example 1.27. xhttp_prom.counter_reset usage
+   Example 1.28. xhttp_prom.counter_reset usage
                   ...
                   kamctl rpc xhttp_prom.counter_reset "cnt01" "push" "192.168.0.
 1"
@@ -970,7 +990,7 @@ event_route[xhttp:request] {
      * l1: value of second label (optional)
      * l2: value of the third label (optional)
 
-   Example 1.28. xhttp_prom.counter_inc usage
+   Example 1.29. xhttp_prom.counter_inc usage
                   ...
                   kamctl rpc xhttp_prom.counter_inc "cnt01" 15 "push" "192.168.0
 .1"
@@ -988,7 +1008,7 @@ event_route[xhttp:request] {
      * l1: value of second label (optional)
      * l2: value of the third label (optional)
 
-   Example 1.29. xhttp_prom.gauge_reset usage
+   Example 1.30. xhttp_prom.gauge_reset usage
                   ...
                   kamctl rpc xhttp_prom.gauge_reset "gg01" "push" "192.168.0.1"
                   ...
@@ -1007,7 +1027,7 @@ event_route[xhttp:request] {
      * l1: value of second label (optional)
      * l2: value of the third label (optional)
 
-   Example 1.30. xhttp_prom.gauge_inc usage
+   Example 1.31. xhttp_prom.gauge_inc usage
                   ...
                   kamctl rpc xhttp_prom.gauge_inc "gg01" -- -5.2
                   ...
@@ -1025,7 +1045,7 @@ event_route[xhttp:request] {
      * l1: value of second label (optional)
      * l2: value of the third label (optional)
 
-   Example 1.31. xhttp_prom.gauge_set usage
+   Example 1.32. xhttp_prom.gauge_set usage
                   ...
                   kamctl rpc xhttp_prom.gauge_set "gg01" -- -5.2
                   ...
@@ -1044,7 +1064,7 @@ event_route[xhttp:request] {
      * l1: value of second label (optional)
      * l2: value of the third label (optional)
 
-   Example 1.32. xhttp_prom.histogram_observe usage
+   Example 1.33. xhttp_prom.histogram_observe usage
                   ...
                   kamctl rpc xhttp_prom.histogram_observe "hist01" -- -5.2
                   ...
@@ -1060,7 +1080,7 @@ event_route[xhttp:request] {
    NOTE:: If you list a lot of metrics you may need to increase buffer
    size of your RPC transport layer.
 
-   Example 1.33. xhttp_prom.metric_list_print usage
+   Example 1.34. xhttp_prom.metric_list_print usage
                   ...
                   kamctl rpc xhttp_prom.metric_list_print
                   ...
