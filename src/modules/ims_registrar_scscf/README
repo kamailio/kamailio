@@ -18,69 +18,77 @@ Richard Good
    1. Admin Guide
 
         1. Overview
-        2. Dependencies
+        2. GRUU Support
+        3. Dependencies
 
-              2.1. Kamailio Modules
-              2.2. External Libraries or Applications
+              3.1. Kamailio Modules
+              3.2. External Libraries or Applications
 
-        3. Parameters
+        4. Parameters
 
-              3.1. default_expires (int)
-              3.2. default_expires_range (int)
-              3.3. min_expires (int)
-              3.4. max_expires (int)
-              3.5. subscription_default_expires (int)
-              3.6. subscription_expires_range (int)
-              3.7. subscription_allow_ifc_as (int)
-              3.8. subscription_min_expires (int)
-              3.9. subscription_max_expires (int)
-              3.10. ue_unsubscribe_on_dereg (int)
-              3.11. user_data_dtd (string)
-              3.12. user_data_xsd (string)
-              3.13. support_wildcardPSI (int)
-              3.14. scscf_name (string)
-              3.15. store_profile_dereg (int)
-              3.16. sar_on_unreg_expiry (int)
-              3.17. cxdx_dest_realm (string)
-              3.18. cxdx_forced_peer (string)
-              3.19. append_branches (integer)
-              3.20. method_filtering (integer)
-              3.21. user_data_always (integer)
-              3.22. error_reply_code (int)
-              3.23. skip_multiple_bindings_on_reg_resp (int)
-              3.24. scscf_restoration_info_enabled (int)
+              4.1. default_expires (int)
+              4.2. default_expires_range (int)
+              4.3. min_expires (int)
+              4.4. max_expires (int)
+              4.5. subscription_default_expires (int)
+              4.6. subscription_expires_range (int)
+              4.7. subscription_allow_ifc_as (int)
+              4.8. subscription_min_expires (int)
+              4.9. subscription_max_expires (int)
+              4.10. ue_unsubscribe_on_dereg (int)
+              4.11. user_data_dtd (string)
+              4.12. user_data_xsd (string)
+              4.13. support_wildcardPSI (int)
+              4.14. scscf_name (string)
+              4.15. store_profile_dereg (int)
+              4.16. sar_on_unreg_expiry (int)
+              4.17. cxdx_dest_realm (string)
+              4.18. cxdx_forced_peer (string)
+              4.19. append_branches (integer)
+              4.20. method_filtering (integer)
+              4.21. user_data_always (integer)
+              4.22. error_reply_code (int)
+              4.23. skip_multiple_bindings_on_reg_resp (int)
+              4.24. scscf_restoration_info_enabled (int)
+              4.25. gruu_enabled (int)
+              4.26. gruu_secret (string)
+              4.27. gruu_imei_namespace (string)
+              4.28. temp_gruu_prefix (string)
+              4.29. temp_gruu_domain (string)
+              4.30. reginfo_max_size (int)
 
-        4. Functions
+        5. Functions
 
-              4.1. save(async_reply_route, domain, mode, flags)
-              4.2. lookup(domain)
-              4.3. lookup_path_to_contact(uri)
-              4.4. unregister(domain)
-              4.5. assign_server_unreg(aysnc_reply_route, domain,
+              5.1. save(async_reply_route, domain, mode, flags)
+              5.2. lookup(domain)
+              5.3. resolve_gruu(domain)
+              5.4. lookup_path_to_contact(uri)
+              5.5. unregister(domain)
+              5.6. assign_server_unreg(aysnc_reply_route, domain,
                       direction)
 
-              4.6. assign_server(async_reply_route, domain, direction,
+              5.7. assign_server(async_reply_route, domain, direction,
                       assignment_type)
 
-              4.7. orig_impu_has_contact(domain)
-              4.8. impu_registered(domain)
-              4.9. term_impu_registered(domain)
-              4.10. reg_fetch_contacts(domain, uri, profile)
-              4.11. reg_free_contacts(profile)
-              4.12. can_subscribe_to_reg(domain)
-              4.13. subscribe_to_reg(domain)
-              4.14. can_publish_reg(domain)
-              4.15. publish_reg(domain)
+              5.8. orig_impu_has_contact(domain)
+              5.9. impu_registered(domain)
+              5.10. term_impu_registered(domain)
+              5.11. reg_fetch_contacts(domain, uri, profile)
+              5.12. reg_free_contacts(profile)
+              5.13. can_subscribe_to_reg(domain)
+              5.14. subscribe_to_reg(domain)
+              5.15. can_publish_reg(domain)
+              5.16. publish_reg(domain)
 
-        5. RPC Commands
+        6. RPC Commands
 
-              5.1. regscscf.dereg_impu
+              6.1. regscscf.dereg_impu
 
-        6. Statistics
+        7. Statistics
 
-              6.1. registered contacts
-              6.2. impus
-              6.3. expired contacts
+              7.1. registered contacts
+              7.2. impus
+              7.3. expired contacts
 
    2. Frequently Asked Questions
 
@@ -110,88 +118,103 @@ Richard Good
    1.22. Set error_reply_code parameter
    1.23. Set skip_multiple_bindings_on_reg_resp parameter
    1.24. Set scscf_restoration_info_enabled parameter
-   1.25. save usage
-   1.26. lookup usage
-   1.27. lookup usage
-   1.28. unregister usage
-   1.29. assign_server usage
-   1.30. Originating admission after trusted-peer validation
-   1.31. KEMI Lua admission after trusted-peer validation
-   1.32. impu_registered usage
-   1.33. term_impu_registered usage
-   1.34. reg_fetch_contacts usage
-   1.35. reg_free_contacts usage
-   1.36. can_subscribe_to_reg usage
-   1.37. subscribe_to_reg usage
-   1.38. can_publish_reg usage
-   1.39. publish_reg usage
+   1.25. Set gruu_enabled parameter
+   1.26. Set gruu_secret parameter
+   1.27. Set gruu_imei_namespace parameter
+   1.28. Set temp_gruu_prefix parameter
+   1.29. Set temp_gruu_domain parameter
+   1.30. Set reginfo_max_size parameter
+   1.31. save usage
+   1.32. lookup usage
+   1.33. resolve_gruu usage
+   1.34. lookup usage
+   1.35. unregister usage
+   1.36. assign_server usage
+   1.37. Originating admission after trusted-peer validation
+   1.38. KEMI Lua admission after trusted-peer validation
+   1.39. impu_registered usage
+   1.40. term_impu_registered usage
+   1.41. reg_fetch_contacts usage
+   1.42. reg_free_contacts usage
+   1.43. can_subscribe_to_reg usage
+   1.44. subscribe_to_reg usage
+   1.45. can_publish_reg usage
+   1.46. publish_reg usage
 
 Chapter 1. Admin Guide
 
    Table of Contents
 
    1. Overview
-   2. Dependencies
+   2. GRUU Support
+   3. Dependencies
 
-        2.1. Kamailio Modules
-        2.2. External Libraries or Applications
+        3.1. Kamailio Modules
+        3.2. External Libraries or Applications
 
-   3. Parameters
+   4. Parameters
 
-        3.1. default_expires (int)
-        3.2. default_expires_range (int)
-        3.3. min_expires (int)
-        3.4. max_expires (int)
-        3.5. subscription_default_expires (int)
-        3.6. subscription_expires_range (int)
-        3.7. subscription_allow_ifc_as (int)
-        3.8. subscription_min_expires (int)
-        3.9. subscription_max_expires (int)
-        3.10. ue_unsubscribe_on_dereg (int)
-        3.11. user_data_dtd (string)
-        3.12. user_data_xsd (string)
-        3.13. support_wildcardPSI (int)
-        3.14. scscf_name (string)
-        3.15. store_profile_dereg (int)
-        3.16. sar_on_unreg_expiry (int)
-        3.17. cxdx_dest_realm (string)
-        3.18. cxdx_forced_peer (string)
-        3.19. append_branches (integer)
-        3.20. method_filtering (integer)
-        3.21. user_data_always (integer)
-        3.22. error_reply_code (int)
-        3.23. skip_multiple_bindings_on_reg_resp (int)
-        3.24. scscf_restoration_info_enabled (int)
+        4.1. default_expires (int)
+        4.2. default_expires_range (int)
+        4.3. min_expires (int)
+        4.4. max_expires (int)
+        4.5. subscription_default_expires (int)
+        4.6. subscription_expires_range (int)
+        4.7. subscription_allow_ifc_as (int)
+        4.8. subscription_min_expires (int)
+        4.9. subscription_max_expires (int)
+        4.10. ue_unsubscribe_on_dereg (int)
+        4.11. user_data_dtd (string)
+        4.12. user_data_xsd (string)
+        4.13. support_wildcardPSI (int)
+        4.14. scscf_name (string)
+        4.15. store_profile_dereg (int)
+        4.16. sar_on_unreg_expiry (int)
+        4.17. cxdx_dest_realm (string)
+        4.18. cxdx_forced_peer (string)
+        4.19. append_branches (integer)
+        4.20. method_filtering (integer)
+        4.21. user_data_always (integer)
+        4.22. error_reply_code (int)
+        4.23. skip_multiple_bindings_on_reg_resp (int)
+        4.24. scscf_restoration_info_enabled (int)
+        4.25. gruu_enabled (int)
+        4.26. gruu_secret (string)
+        4.27. gruu_imei_namespace (string)
+        4.28. temp_gruu_prefix (string)
+        4.29. temp_gruu_domain (string)
+        4.30. reginfo_max_size (int)
 
-   4. Functions
+   5. Functions
 
-        4.1. save(async_reply_route, domain, mode, flags)
-        4.2. lookup(domain)
-        4.3. lookup_path_to_contact(uri)
-        4.4. unregister(domain)
-        4.5. assign_server_unreg(aysnc_reply_route, domain, direction)
-        4.6. assign_server(async_reply_route, domain, direction,
+        5.1. save(async_reply_route, domain, mode, flags)
+        5.2. lookup(domain)
+        5.3. resolve_gruu(domain)
+        5.4. lookup_path_to_contact(uri)
+        5.5. unregister(domain)
+        5.6. assign_server_unreg(aysnc_reply_route, domain, direction)
+        5.7. assign_server(async_reply_route, domain, direction,
                 assignment_type)
 
-        4.7. orig_impu_has_contact(domain)
-        4.8. impu_registered(domain)
-        4.9. term_impu_registered(domain)
-        4.10. reg_fetch_contacts(domain, uri, profile)
-        4.11. reg_free_contacts(profile)
-        4.12. can_subscribe_to_reg(domain)
-        4.13. subscribe_to_reg(domain)
-        4.14. can_publish_reg(domain)
-        4.15. publish_reg(domain)
+        5.8. orig_impu_has_contact(domain)
+        5.9. impu_registered(domain)
+        5.10. term_impu_registered(domain)
+        5.11. reg_fetch_contacts(domain, uri, profile)
+        5.12. reg_free_contacts(profile)
+        5.13. can_subscribe_to_reg(domain)
+        5.14. subscribe_to_reg(domain)
+        5.15. can_publish_reg(domain)
+        5.16. publish_reg(domain)
 
-   5. RPC Commands
+   6. RPC Commands
 
-        5.1. regscscf.dereg_impu
+        6.1. regscscf.dereg_impu
 
-   6. Statistics
+   7. Statistics
 
-        6.1. registered contacts
-        6.2. impus
-        6.3. expired contacts
+        7.1. registered contacts
+        7.2. impus
+        7.3. expired contacts
 
 1. Overview
 
@@ -262,12 +285,83 @@ modparam("pua", "check_remote_contact", 0)
    same subscription dialog are dispatched by one worker in CSeq and
    reginfo version order; unrelated dialogs can be processed concurrently.
 
-2. Dependencies
+2. GRUU Support
 
-   2.1. Kamailio Modules
-   2.2. External Libraries or Applications
+   Globally Routable User Agent URIs (GRUU, RFC 5627) are assigned as
+   described in 3GPP TS 24.229 subclause 5.4.7A. When a REGISTER carries
+   “gruu” in a Supported header, every binding with a “+sip.instance”
+   Contact parameter gets a public and a temporary GRUU for each public
+   user identity of the implicit registration set:
+     * the 200 OK to the REGISTER carries them in the “pub-gruu” and
+       “temp-gruu” Contact parameters, for the public identity in the To
+       header, or for the default public identity if that one is barred
+       (5.4.7A.2, 5.4.7A.3);
+     * the registration event notifications carry them in the “pub-gruu”
+       and “temp-gruu” elements of RFC 5628 for every public identity; a
+       tel URI gets the GRUUs of its alias SIP URI, a SIP URI of the same
+       service profile (5.4.2.1.2);
+     * an emergency registration (a “sos” URI parameter in the Contact)
+       gets no temporary GRUU, and its public GRUU carries the “sos” URI
+       parameter (5.4.8.2).
 
-2.1. Kamailio Modules
+   The public GRUU is the public user identity with a “gr” URI parameter.
+   Its value is the instance ID, escaped as in RFC 3261, for example
+   “sip:alice@ims.example.org;gr=urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e
+   6bf6”. For an IMEI (RFC 7254) or MEID (RFC 8464) URN instance ID, it is
+   a name-based UUID (RFC 9562, SHA-1) of the TAC and SNR of the IMEI, or
+   of the manufacturer code and serial number of the MEID, in the name
+   space set with gruu_imei_namespace, so the public GRUU does not reveal
+   the IMEI. The same public identity and instance ID always give the same
+   public GRUU.
+
+   The temporary GRUU is “sip:[prefix]token@domain;gr”. The token holds
+   the public user identity and the CSeq of the REGISTER, encrypted with
+   AES-128, and a synthetic IV: an HMAC-SHA256 over the public identity,
+   the instance ID, the Call-ID, the CSeq, and values that identify this
+   registration of the binding (its creation time and the CSeq of its
+   first REGISTER). Nothing is stored for the token itself, so no database
+   schema change is needed (5.4.7A.3 allows such a stateless form). Each
+   REGISTER gets a new temporary GRUU, and all the temporary GRUUs of a
+   registration stay valid only for that registration (RFC 5627 sections
+   3.2, 5.3 and 5.4). They stop being valid when the binding is removed or
+   a new registration of the same contact starts, even with the same
+   Call-ID. The keys are derived from gruu_secret; set it to share
+   temporary GRUUs between S-CSCFs that use the same database. The
+   registration epoch is kept in memory only, so after a restart with
+   db_mode previously issued temporary GRUUs are no longer valid until the
+   next registration.
+
+   lookup() only selects the binding(s) of the instance a GRUU in the
+   Request-URI targets (5.4.3.3 step 8a). resolve_gruu() checks the
+   validity of a GRUU in the Request-URI (step 3A) and rewrites a
+   temporary GRUU to its public GRUU (step 4a), so that the public user
+   identity is in the Request-URI for the matching of the terminating
+   initial filter criteria. The I-CSCF takes the public user identity of a
+   public GRUU from the Request-URI for the location query (5.3.2.1). A
+   temporary GRUU must reach the S-CSCF that issued it without a query to
+   the HSS (5.4.7A.3): use temp_gruu_domain for a domain routed to this
+   S-CSCF, or temp_gruu_prefix with a wildcarded PSI that points to this
+   S-CSCF (5.4.7A.3 NOTE 3).
+
+   Not supported: GRUUs of RFC 6140 (the “bnc” URI parameter,
+   “temp-gruu-cookie”), the “Loose-Route Indication” of the service
+   profile, and the restoring of the original temporary GRUU when a
+   request comes back from an application server (5.4.3.3 step 3B). The
+   GRUU routing of in-dialog requests (5.4.3.2 and 5.4.3.3, a Record-Route
+   of the S-CSCF) is left to the routing script.
+
+   Whether a binding asked for GRUUs is kept in memory only. After a
+   restart with db_mode enabled, the reg-event notifications list the
+   GRUUs of a restored binding again after its next re-registration.
+   lookup() and resolve_gruu() are not affected: a public GRUU still
+   resolves, while temporary GRUUs need a new registration as above.
+
+3. Dependencies
+
+   3.1. Kamailio Modules
+   3.2. External Libraries or Applications
+
+3.1. Kamailio Modules
 
    The following modules must be loaded before this module:
      * CDP
@@ -275,41 +369,47 @@ modparam("pua", "check_remote_contact", 0)
      * TM
      * ims_usrloc_scscf
 
-2.2. External Libraries or Applications
+3.2. External Libraries or Applications
 
    The following libraries or applications must be installed before
    running Kamailio with this module loaded:
      * LibXML2 - used for parsing the XML Subscription information
        obtained from the HSS (Home Subscriber Server)
 
-3. Parameters
+4. Parameters
 
-   3.1. default_expires (int)
-   3.2. default_expires_range (int)
-   3.3. min_expires (int)
-   3.4. max_expires (int)
-   3.5. subscription_default_expires (int)
-   3.6. subscription_expires_range (int)
-   3.7. subscription_allow_ifc_as (int)
-   3.8. subscription_min_expires (int)
-   3.9. subscription_max_expires (int)
-   3.10. ue_unsubscribe_on_dereg (int)
-   3.11. user_data_dtd (string)
-   3.12. user_data_xsd (string)
-   3.13. support_wildcardPSI (int)
-   3.14. scscf_name (string)
-   3.15. store_profile_dereg (int)
-   3.16. sar_on_unreg_expiry (int)
-   3.17. cxdx_dest_realm (string)
-   3.18. cxdx_forced_peer (string)
-   3.19. append_branches (integer)
-   3.20. method_filtering (integer)
-   3.21. user_data_always (integer)
-   3.22. error_reply_code (int)
-   3.23. skip_multiple_bindings_on_reg_resp (int)
-   3.24. scscf_restoration_info_enabled (int)
+   4.1. default_expires (int)
+   4.2. default_expires_range (int)
+   4.3. min_expires (int)
+   4.4. max_expires (int)
+   4.5. subscription_default_expires (int)
+   4.6. subscription_expires_range (int)
+   4.7. subscription_allow_ifc_as (int)
+   4.8. subscription_min_expires (int)
+   4.9. subscription_max_expires (int)
+   4.10. ue_unsubscribe_on_dereg (int)
+   4.11. user_data_dtd (string)
+   4.12. user_data_xsd (string)
+   4.13. support_wildcardPSI (int)
+   4.14. scscf_name (string)
+   4.15. store_profile_dereg (int)
+   4.16. sar_on_unreg_expiry (int)
+   4.17. cxdx_dest_realm (string)
+   4.18. cxdx_forced_peer (string)
+   4.19. append_branches (integer)
+   4.20. method_filtering (integer)
+   4.21. user_data_always (integer)
+   4.22. error_reply_code (int)
+   4.23. skip_multiple_bindings_on_reg_resp (int)
+   4.24. scscf_restoration_info_enabled (int)
+   4.25. gruu_enabled (int)
+   4.26. gruu_secret (string)
+   4.27. gruu_imei_namespace (string)
+   4.28. temp_gruu_prefix (string)
+   4.29. temp_gruu_domain (string)
+   4.30. reginfo_max_size (int)
 
-3.1. default_expires (int)
+4.1. default_expires (int)
 
    If the processed message contains neither Expires HFs nor expires
    contact parameters, this value will be used for newly created S-CSCF
@@ -326,7 +426,7 @@ modparam("pua", "check_remote_contact", 0)
         modparam("ims_registrar_scscf", "default_expires", 3600)
 ...
 
-3.2. default_expires_range (int)
+4.2. default_expires_range (int)
 
    This parameter specifies that the expiry used for newly created S-CSCF
    usrloc records are not fixed(when default_expires applies), but a
@@ -346,7 +446,7 @@ modparam("pua", "check_remote_contact", 0)
 om default_expires
 ...
 
-3.3. min_expires (int)
+4.3. min_expires (int)
 
    The minimum expires value of a Contact, values lower than this minimum
    will be automatically set to the minimum. Value 0 disables the
@@ -359,7 +459,7 @@ om default_expires
         modparam("ims_registrar_scscf", "min_expires", 1800)
 ...
 
-3.4. max_expires (int)
+4.4. max_expires (int)
 
    The maximum expires value of a Contact, values higher than this maximum
    will be automatically set to the maximum. Value 0 disables the
@@ -372,7 +472,7 @@ om default_expires
         modparam("ims_registrar_scscf", "max_expires", 3600)
 ...
 
-3.5. subscription_default_expires (int)
+4.5. subscription_default_expires (int)
 
    If the processed message contains neither Expires HFs nor expires
    contact parameters, this value will be used for newly created
@@ -389,7 +489,7 @@ om default_expires
         modparam("ims_registrar_scscf", "subscription_default_expires", 3600)
 ...
 
-3.6. subscription_expires_range (int)
+4.6. subscription_expires_range (int)
 
    This parameter specifies that the expiry used for newly created
    subscriptions are not fixed(when subscription_default_expires applies),
@@ -409,7 +509,7 @@ om default_expires
 0% from subscription_expires_range
 ...
 
-3.7. subscription_allow_ifc_as (int)
+4.7. subscription_allow_ifc_as (int)
 
    If set to 1, can_subscribe_to_reg() also accepts a subscriber whose
    P-Asserted-Identity is the server name of an application server in the
@@ -427,7 +527,7 @@ om default_expires
         modparam("ims_registrar_scscf", "subscription_allow_ifc_as", 0)
 ...
 
-3.8. subscription_min_expires (int)
+4.8. subscription_min_expires (int)
 
    The minimum expires value of a subscription, values lower than this
    minimum will be automatically set to the minimum. Value 0 disables the
@@ -440,7 +540,7 @@ om default_expires
         modparam("subscription_min_expires", "min_expires", 1800)
 ...
 
-3.9. subscription_max_expires (int)
+4.9. subscription_max_expires (int)
 
    The maximum expires value of a subscription, values higher than this
    maximum will be automatically set to the maximum. Value 0 disables the
@@ -453,7 +553,7 @@ om default_expires
         modparam("ims_registrar_scscf", "subscription_max_expires", 3600)
 ...
 
-3.10. ue_unsubscribe_on_dereg (int)
+4.10. ue_unsubscribe_on_dereg (int)
 
    Many UEs do not unsubscribe on de-register, therefor if the parameter
    is set to 0, the default, any subscription of that subscriber will be
@@ -467,7 +567,7 @@ om default_expires
         modparam("ims_registrar_scscf", "ue_unsubscribe_on_dereg", 1)
 ...
 
-3.11. user_data_dtd (string)
+4.11. user_data_dtd (string)
 
    DTD to check the user data received in SAA (Server Assignment Answer).
 
@@ -479,7 +579,7 @@ om default_expires
 o/CxDataType_Rel7.dtd")
 ...
 
-3.12. user_data_xsd (string)
+4.12. user_data_xsd (string)
 
    XSD to check the user data received in SAA (Server Assignment Answer).
 
@@ -491,7 +591,7 @@ o/CxDataType_Rel7.dtd")
 o/CxDataType_Rel7.xsd")
 ...
 
-3.13. support_wildcardPSI (int)
+4.13. support_wildcardPSI (int)
 
    indicate support for wildcard PSI is subscription profile (SAA)
 
@@ -502,7 +602,7 @@ o/CxDataType_Rel7.xsd")
         modparam("ims_registrar_scscf", "support_wildcardPSI", 1)
 ...
 
-3.14. scscf_name (string)
+4.14. scscf_name (string)
 
    The name of the S-CSCF
 
@@ -514,7 +614,7 @@ o/CxDataType_Rel7.xsd")
 com:6060")
 ...
 
-3.15. store_profile_dereg (int)
+4.15. store_profile_dereg (int)
 
    Should the subscription profile be stored on de-registration
 
@@ -525,7 +625,7 @@ com:6060")
         modparam("ims_registrar_scscf", "store_profile_dereg", 1)
 ...
 
-3.16. sar_on_unreg_expiry (int)
+4.16. sar_on_unreg_expiry (int)
 
    When the S-CSCF drops the profile it stored for an unregistered
    identity (after an UNREGISTERED_USER server assignment, see
@@ -542,7 +642,7 @@ com:6060")
         modparam("ims_registrar_scscf", "sar_on_unreg_expiry", 1)
 ...
 
-3.17. cxdx_dest_realm (string)
+4.17. cxdx_dest_realm (string)
 
    Destination realm to be used in Diameter messages
 
@@ -553,7 +653,7 @@ com:6060")
         modparam("ims_registrar_scscf", "cxdx_dest_realm", "my.domain,org")
 ...
 
-3.18. cxdx_forced_peer (string)
+4.18. cxdx_forced_peer (string)
 
    FQDN of Diameter Peer (HSS) to use for communication (SAR). If you use
    this, the routing defined in your diameter xml configuration file (CDP)
@@ -568,7 +668,7 @@ com:6060")
 om")
 ...
 
-3.19. append_branches (integer)
+4.19. append_branches (integer)
 
    The parameter controls how lookup function processes multiple contacts.
    If there are multiple contacts for the given username in usrloc and
@@ -586,7 +686,7 @@ om")
         modparam("ims_registrar_scscf", "append_branches", 1)
 ...
 
-3.20. method_filtering (integer)
+4.20. method_filtering (integer)
 
    Tells if the contact filtering based on supported methods should be
    performed during lookup. It's enabled only if it has a non zero value.
@@ -598,7 +698,7 @@ om")
         modparam("ims_registrar_scscf", "method_filtering", 1)
 ...
 
-3.21. user_data_always (integer)
+4.21. user_data_always (integer)
 
    If specified this will make the S-CSCF always request user data from
    HSS.
@@ -610,7 +710,7 @@ om")
         modparam("ims_registrar_scscf", "user_data_always", 1)
 ...
 
-3.22. error_reply_code (int)
+4.22. error_reply_code (int)
 
    In certain error conditions, the S-CSCF may not be able to process the
    request (e.g. in case of database failures). Per default and according
@@ -628,7 +728,7 @@ om")
         modparam("ims_registrar_scscf", "error_reply_code", 503)
 ...
 
-3.23. skip_multiple_bindings_on_reg_resp (int)
+4.23. skip_multiple_bindings_on_reg_resp (int)
 
    If set to 1 - on Re-Registration registrar sends in 200 OK reply only
    current contact in case of multiple bindings. If set to 0 - on
@@ -642,7 +742,7 @@ om")
         modparam("ims_registrar_scscf", "skip_multiple_bindings_on_reg_resp", 1)
 ...
 
-3.24. scscf_restoration_info_enabled (int)
+4.24. scscf_restoration_info_enabled (int)
 
    If set to 1, the S-CSCF takes part in the S-CSCF restoration procedures
    of 3GPP TS 23.380 using the HSS rather than a database: every Cx
@@ -673,27 +773,113 @@ om")
 modparam("ims_registrar_scscf", "scscf_restoration_info_enabled", 1)
 ...
 
-4. Functions
+4.25. gruu_enabled (int)
 
-   4.1. save(async_reply_route, domain, mode, flags)
-   4.2. lookup(domain)
-   4.3. lookup_path_to_contact(uri)
-   4.4. unregister(domain)
-   4.5. assign_server_unreg(aysnc_reply_route, domain, direction)
-   4.6. assign_server(async_reply_route, domain, direction,
+   If set to 1, GRUUs are assigned to bindings registered with “Supported:
+   gruu” and a “+sip.instance” Contact parameter, and lookup() handles a
+   GRUU in the Request-URI. See the GRUU Support section. If set to 0,
+   GRUUs are neither assigned nor recognized.
+
+   Default value is 1 (enabled).
+
+   Example 1.25. Set gruu_enabled parameter
+...
+modparam("ims_registrar_scscf", "gruu_enabled", 0)
+...
+
+4.26. gruu_secret (string)
+
+   Secret the keys that build and check temporary GRUUs are derived from.
+   All S-CSCFs that share bindings through a database must use the same
+   value. If it is not set, a random secret is generated at startup, and
+   temporary GRUUs issued before a restart are no longer valid.
+
+   Default value is empty (random secret).
+
+   Example 1.26. Set gruu_secret parameter
+...
+modparam("ims_registrar_scscf", "gruu_secret", "a-long-random-string")
+...
+
+4.27. gruu_imei_namespace (string)
+
+   Name space UUID for the public GRUUs of IMEI and MEID based instance
+   IDs (3GPP TS 24.229 5.4.7A.2). It must be a random UUID that is the
+   same on all S-CSCFs of the domain. If it is not set, the “gr” parameter
+   of such a public GRUU carries the instance ID as it is, which reveals
+   the IMEI.
+
+   Default value is empty.
+
+   Example 1.27. Set gruu_imei_namespace parameter
+...
+modparam("ims_registrar_scscf", "gruu_imei_namespace",
+    "1e3b8e7c-7b8c-4a7c-9c1e-2f0b6c1d9a55")
+...
+
+4.28. temp_gruu_prefix (string)
+
+   Prefix of the user part of temporary GRUUs, for example to match a
+   wildcarded PSI that routes temporary GRUUs to this S-CSCF. All S-CSCFs
+   sharing gruu_secret must use the same prefix. At most 32 characters.
+
+   Default value is empty.
+
+   Example 1.28. Set temp_gruu_prefix parameter
+...
+modparam("ims_registrar_scscf", "temp_gruu_prefix", "tgruu-")
+...
+
+4.29. temp_gruu_domain (string)
+
+   Domain part of temporary GRUUs. Use it to make requests to a temporary
+   GRUU reach this S-CSCF directly. If not set, the domain of the public
+   user identity is used.
+
+   Default value is empty (domain of the public identity).
+
+   Example 1.29. Set temp_gruu_domain parameter
+...
+modparam("ims_registrar_scscf", "temp_gruu_domain", "scscf.ims.example.org")
+...
+
+4.30. reginfo_max_size (int)
+
+   Maximum size in bytes of a registration-event NOTIFY body (full or
+   partial). Raise it when large implicit registration sets with GRUU
+   elements would otherwise exceed the buffer. If a body with GRUU
+   elements still does not fit, the NOTIFY is built again without the
+   “gr:pub-gruu” and “gr:temp-gruu” elements so that it is sent.
+
+   Default value is 65536.
+
+   Example 1.30. Set reginfo_max_size parameter
+...
+modparam("ims_registrar_scscf", "reginfo_max_size", 131072)
+...
+
+5. Functions
+
+   5.1. save(async_reply_route, domain, mode, flags)
+   5.2. lookup(domain)
+   5.3. resolve_gruu(domain)
+   5.4. lookup_path_to_contact(uri)
+   5.5. unregister(domain)
+   5.6. assign_server_unreg(aysnc_reply_route, domain, direction)
+   5.7. assign_server(async_reply_route, domain, direction,
           assignment_type)
 
-   4.7. orig_impu_has_contact(domain)
-   4.8. impu_registered(domain)
-   4.9. term_impu_registered(domain)
-   4.10. reg_fetch_contacts(domain, uri, profile)
-   4.11. reg_free_contacts(profile)
-   4.12. can_subscribe_to_reg(domain)
-   4.13. subscribe_to_reg(domain)
-   4.14. can_publish_reg(domain)
-   4.15. publish_reg(domain)
+   5.8. orig_impu_has_contact(domain)
+   5.9. impu_registered(domain)
+   5.10. term_impu_registered(domain)
+   5.11. reg_fetch_contacts(domain, uri, profile)
+   5.12. reg_free_contacts(profile)
+   5.13. can_subscribe_to_reg(domain)
+   5.14. subscribe_to_reg(domain)
+   5.15. can_publish_reg(domain)
+   5.16. publish_reg(domain)
 
-4.1. save(async_reply_route, domain, mode, flags)
+5.1. save(async_reply_route, domain, mode, flags)
 
    The function processes a REGISTER message. It can add, remove or modify
    usrloc records depending on Contact and Expires HFs in the REGISTER
@@ -715,14 +901,14 @@ modparam("ims_registrar_scscf", "scscf_restoration_info_enabled", 1)
 
    This function can be used from REQUEST_ROUTE, ONREPLY_ROUTE
 
-   Example 1.25. save usage
+   Example 1.31. save usage
 ...
 if (!impu_registered("location")) {
    save("PRE_REG_SAR_REPLY","location");
 }
 ...
 
-4.2. lookup(domain)
+5.2. lookup(domain)
 
    This function extract the IMPU from the Request-URI and tries to find
    all registered contacts in usrloc. If there are no such contacts, -1 is
@@ -735,6 +921,11 @@ if (!impu_registered("location")) {
    only return contacts that support the method of the request being
    processed (see allows header)
 
+   If the Request-URI is a GRUU (see the GRUU Support section), only the
+   bindings of the instance it targets are used. A GRUU that is not valid,
+   or whose instance has no registered binding, gives -1; use
+   resolve_gruu() first to tell these apart.
+
    Meaning of the parameters is as follows:
      * domain - Logical domain within registrar.
 
@@ -746,7 +937,7 @@ if (!impu_registered("location")) {
 
    This function can be used from REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.26. lookup usage
+   Example 1.32. lookup usage
 ...
 lookup("location");
 switch ($retcode) {
@@ -760,7 +951,46 @@ switch ($retcode) {
 };
 ...
 
-4.3. lookup_path_to_contact(uri)
+5.3. resolve_gruu(domain)
+
+   Checks a GRUU in the Request-URI (3GPP TS 24.229 5.4.3.3 step 3A) and,
+   if it is a temporary GRUU, rewrites the Request-URI to the public GRUU
+   of the same public user identity and instance ID, so the public user
+   identity can be taken from it (step 4a). Call it at the start of the
+   terminating processing of an initial request, before the terminating
+   initial filter criteria are matched, and call lookup() afterwards as
+   usual.
+
+   Meaning of the parameters is as follows:
+     * domain - Logical domain within registrar.
+
+   Return codes:
+     * 1 - The Request-URI is a valid GRUU (a temporary GRUU was rewritten
+       to its public GRUU).
+     * -1 - The Request-URI is not a GRUU.
+     * -2 - The GRUU is not valid: not one this S-CSCF assigned, or its
+       public user identity is not known here. RFC 5627 asks for a 404
+       response.
+     * -3 - Error occurred internally during processing
+     * -4 - The GRUU is valid, but no binding of its instance is
+       registered. RFC 5627 asks for a 480 response.
+
+   This function can be used from REQUEST_ROUTE, FAILURE_ROUTE
+
+   Example 1.33. resolve_gruu usage
+...
+resolve_gruu("location");
+switch ($retcode) {
+    case -2:
+        sl_send_reply("404", "Not Found");
+        exit;
+    case -4:
+        sl_send_reply("480", "Temporarily Unavailable");
+        exit;
+}
+...
+
+5.4. lookup_path_to_contact(uri)
 
    This function take a URI and tries to find the contact in usrloc. If
    the contact is found and has a path set, then a path header is added to
@@ -775,12 +1005,12 @@ switch ($retcode) {
 
    This function can be used from REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.27. lookup usage
+   Example 1.34. lookup usage
 ...
 lookup_path_to_contact($ruri);
 ...
 
-4.4. unregister(domain)
+5.5. unregister(domain)
 
    This function will remove all bindings for the IMPU found in the
    Request-URI.
@@ -790,19 +1020,19 @@ lookup_path_to_contact($ruri);
 
    This function can be used in REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.28. unregister usage
+   Example 1.35. unregister usage
 ...
 unregister("location");
 ...
 
-4.5. assign_server_unreg(aysnc_reply_route, domain, direction)
+5.6. assign_server_unreg(aysnc_reply_route, domain, direction)
 
    Same as assign_server() with a Server-Assignment-Type of 3
    (UNREGISTERED_USER).
 
    used in REQUEST_ROUTE
 
-4.6. assign_server(async_reply_route, domain, direction, assignment_type)
+5.7. assign_server(async_reply_route, domain, direction, assignment_type)
 
    Sends a Cx Server-Assignment-Request on behalf of a request other than
    REGISTER, downloading the served user's profile into usrloc. The
@@ -838,7 +1068,7 @@ unregister("location");
 
    This function can be used in REQUEST_ROUTE.
 
-   Example 1.29. assign_server usage
+   Example 1.36. assign_server usage
 ...
 assign_server("ORIG_SAA", "location", "orig", 0);
 ...
@@ -851,7 +1081,7 @@ route[ORIG_SAA] {
 }
 ...
 
-4.7. orig_impu_has_contact(domain)
+5.8. orig_impu_has_contact(domain)
 
    Checks the originating identity in P-Asserted-Identity. Returns 1 only
    if an unbarred IMPU has a stored profile, registered state and a valid
@@ -865,19 +1095,19 @@ route[ORIG_SAA] {
    it during configuration fixup. The KEMI export returns the same integer
    result as the native function.
 
-   Example 1.30. Originating admission after trusted-peer validation
+   Example 1.37. Originating admission after trusted-peer validation
 if (!orig_impu_has_contact("location")) {
     send_reply("403", "Originating registration required");
     exit;
 }
 
-   Example 1.31. KEMI Lua admission after trusted-peer validation
+   Example 1.38. KEMI Lua admission after trusted-peer validation
 if KSR.ims_registrar_scscf.orig_impu_has_contact("location") < 0 then
     KSR.sl.send_reply(403, "Originating registration required")
     KSR.x.exit()
 end
 
-4.8. impu_registered(domain)
+5.9. impu_registered(domain)
 
    This function checks if the IMPU in the To header is registered in
    usrloc.
@@ -891,7 +1121,7 @@ end
 
    This function can be used in REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.32. impu_registered usage
+   Example 1.39. impu_registered usage
 ...
 impu_registered("location");
 switch ($retcode) {
@@ -903,7 +1133,7 @@ switch ($retcode) {
 };
 ...
 
-4.9. term_impu_registered(domain)
+5.10. term_impu_registered(domain)
 
    This function checks if the IMPU in the Request-URI is registered in
    usrloc.
@@ -917,7 +1147,7 @@ switch ($retcode) {
 
    This function can be used in REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.33. term_impu_registered usage
+   Example 1.40. term_impu_registered usage
 ...
 term_impu_registered("location");
 switch ($retcode) {
@@ -929,7 +1159,7 @@ switch ($retcode) {
 };
 ...
 
-4.10. reg_fetch_contacts(domain, uri, profile)
+5.11. reg_fetch_contacts(domain, uri, profile)
 
    The function fetches the contacts for 'uri' from table 'domain' to
    pseudo-variable $ulc(profile) [ulc = ims scscf ulc].
@@ -945,13 +1175,13 @@ switch ($retcode) {
 
    This function can be used in REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.34. reg_fetch_contacts usage
+   Example 1.41. reg_fetch_contacts usage
 ...
 reg_fetch_contacts("location", "$ru", "callee");
 reg_fetch_contacts("location", "sip:user@kamailio.org", "caller");
 ...
 
-4.11. reg_free_contacts(profile)
+5.12. reg_free_contacts(profile)
 
    The function frees the contacts from pseudo-variable $ulc(profile).
    Should be called to release the content of a profile. Anyhow, fetching
@@ -964,12 +1194,12 @@ reg_fetch_contacts("location", "sip:user@kamailio.org", "caller");
 
    This function can be used in REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.35. reg_free_contacts usage
+   Example 1.42. reg_free_contacts usage
 ...
 reg_free_contacts("callee");
 ...
 
-4.12. can_subscribe_to_reg(domain)
+5.13. can_subscribe_to_reg(domain)
 
    This function checks to see that a SUBSCRIBE request is authorised to
    subscribe to the particular identity. Only 3 entities can subscribe:
@@ -982,14 +1212,14 @@ reg_free_contacts("callee");
 
    This function can be used in REQUEST_ROUTE
 
-   Example 1.36. can_subscribe_to_reg usage
+   Example 1.43. can_subscribe_to_reg usage
 ...
 if (can_subscribe_to_reg("location")){
      $var(ret)= subscribe_to_reg("location");
 }
 ...
 
-4.13. subscribe_to_reg(domain)
+5.14. subscribe_to_reg(domain)
 
    Save the subscription to the REG event for the UAC or the appropriate
    P-CSCF (in the path to the UAC).
@@ -1010,14 +1240,14 @@ if (can_subscribe_to_reg("location")){
    can_subscribe_to_reg first: it returns false for a dialog without
    subscription, so the 481 would not be sent.
 
-   Example 1.37. subscribe_to_reg usage
+   Example 1.44. subscribe_to_reg usage
 ...
 if (has_totag() || can_subscribe_to_reg("location")){
      $var(ret)= subscribe_to_reg("location");
 }
 ...
 
-4.14. can_publish_reg(domain)
+5.15. can_publish_reg(domain)
 
    This function checks to see that a PUBLISH request is authorised to
    publish for a particular identity. Only 3 entities can publish:
@@ -1030,14 +1260,14 @@ if (has_totag() || can_subscribe_to_reg("location")){
 
    This function can be used in REQUEST_ROUTE
 
-   Example 1.38. can_publish_reg usage
+   Example 1.45. can_publish_reg usage
 ...
 if (can_publish_reg("location")){
     $var(ret)= publish_reg("location");
 }
 ...
 
-4.15. publish_reg(domain)
+5.16. publish_reg(domain)
 
    Save the publish to the REG event for the UAC or the appropriate P-CSCF
    (in the path to the UAC).
@@ -1047,40 +1277,40 @@ if (can_publish_reg("location")){
 
    This function can be used in REQUEST_ROUTE
 
-   Example 1.39. publish_reg usage
+   Example 1.46. publish_reg usage
 ...
 if (can_publish_reg("location")){
     $var(ret)= publish_reg("location");
 }
 ...
 
-5. RPC Commands
+6. RPC Commands
 
-   5.1. regscscf.dereg_impu
+   6.1. regscscf.dereg_impu
 
    exported RPC commands.
 
-5.1. regscscf.dereg_impu
+6.1. regscscf.dereg_impu
 
    Initiate network de-register of IMPU
 
-6. Statistics
+7. Statistics
 
-   6.1. registered contacts
-   6.2. impus
-   6.3. expired contacts
+   7.1. registered contacts
+   7.2. impus
+   7.3. expired contacts
 
    Exported statistics are listed in the next sections.
 
-6.1. registered contacts
+7.1. registered contacts
 
    Number of AOR contacts in registered state - cannot be reset.
 
-6.2. impus
+7.2. impus
 
    Number of IMPUs - cannot be reset.
 
-6.3. expired contacts
+7.3. expired contacts
 
    Number of expired contacts - can be reset.
 
