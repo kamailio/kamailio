@@ -38,6 +38,7 @@ Options:
                 substituted. To print '%v', escape it using '%': %%v.
     -b          use binrpc protocol (default)
     -j          use JSON-RPC protocol
+    -r path     store the JSON-RPC response at this server-side path
     -p          pretty-print JSON-RPC responses
     -y          print JSON-RPC responses in YAML-style form
     -t timeout  timeout in seconds to wait for a JSON-RPC response
@@ -57,6 +58,12 @@ cmd:
 arg:
      string or number; to force a number to be interpreted as string
      prefix it by "s:", e.g. s:1
+
+The -r option adds the jsonrpcs module's "store_path" field to user requests.
+The path is on the Kamailio server, is limited to 127 bytes, and is overwritten
+for each command. The server returns a short response indicating whether the
+result was stored. In interactive mode, -r applies to each user command but not
+to the internal system.listMethods request used for command completion.
 
 If no address is specified (no -s), kamcmd will use  by default
 unixs:/tmp/ser_ctl. This is also the default for the ctl module (if no
