@@ -290,6 +290,27 @@ modparam("jsonrpcs", "dgram_socket", "udp:1.2.3.4:8090")
 		</example>
 	</section>
 
+	<section id="jsonrpcs.p.dgram_sndbuf">
+		<title><varname>dgram_sndbuf</varname> (int)</title>
+		<para>
+			The requested send buffer size, in bytes, for the datagram
+			server socket. The operating system may limit or adjust the
+			actual size. Larger values can allow larger replies over Unix
+			datagram sockets, but replies must still fit in one datagram.
+		</para>
+		<para>
+			Default value is 65536 (64 KiB).
+		</para>
+		<example>
+			<title>Set <varname>dgram_sndbuf</varname> parameter</title>
+			<programlisting format="linespecific">
+...
+modparam("jsonrpcs", "dgram_sndbuf", 262144)
+...
+			</programlisting>
+		</example>
+	</section>
+
 	<section id="jsonrpcs.p.dgram_workers">
 		<title><varname>dgram_workers</varname> (str)</title>
 		<para>
