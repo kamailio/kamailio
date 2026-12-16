@@ -831,6 +831,28 @@ int jsonrpc_tcp_mod_init(void)
 
 static char jsonrpc_tcp_buf[JSONRPC_DGRAM_BUF_SIZE];
 
+static int jsonrpc_tcp_send_data(int fd, const char *buf, size_t len)
+{
+	size_t sent = 0;
+	ssize_t n;
+
+	while(sent < len) {
+		n = write(fd, buf + sent, len - sent);
+		if(n < 0) {
+			if(errno == EINTR)
+				continue;
+			LM_ERR("failed to send the response: %s\n", strerror(errno));
+			return -1;
+		}
+		if(n == 0) {
+			LM_ERR("connection closed while sending the response\n");
+			return -1;
+		}
+		sent += n;
+	}
+	return 0;
+}
+
 /**
  *
  */
@@ -950,17 +972,11 @@ int jsonrpc_tcp_process(void)
 				snprintf(resbuf, JSONRPC_RESPONSE_STORING_BUFSIZE,
 						JSONRPC_RESPONSE_STORING_DONE, sid);
 			}
-			n = write(csock, resbuf, strlen(resbuf));
-			if(n < 0) {
-				LM_ERR("failed to send the response\n");
-			}
+			jsonrpc_tcp_send_data(csock, resbuf, strlen(resbuf));
 			continue;
 		}
 
-		n = write(csock, jr->rbody.s, jr->rbody.len);
-		if(n < 0) {
-			LM_ERR("failed to send the response\n");
-		}
+		jsonrpc_tcp_send_data(csock, jr->rbody.s, jr->rbody.len);
 	}
 
 	return 0;
