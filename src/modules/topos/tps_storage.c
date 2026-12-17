@@ -43,6 +43,7 @@
 #include "../../core/parser/parse_from.h"
 #include "../../core/parser/parse_to.h"
 #include "../../core/parser/parse_expires.h"
+#include "../../core/parser/parse_methods.h"
 
 #include "../../lib/srdb1/db.h"
 #include "../../core/utils/sruid.h"
@@ -1985,7 +1986,45 @@ int tps_db_update_dialog(
 }
 
 /**
- *
+ * Method families for dialog updates: 1 = INVITE-dialog methods,
+ * 2 = SUBSCRIBE-dialog methods (SUBSCRIBE + its NOTIFYs), 0 = other.
+ * Only requests/replies of the dialog's family update its record.
+ */
+static int tps_method_family(uint32_t method_id)
+{
+	switch(method_id) {
+		case METHOD_SUBSCRIBE:
+		case METHOD_NOTIFY:
+			return 2;
+		case METHOD_INVITE:
+		case METHOD_ACK:
+		case METHOD_CANCEL:
+		case METHOD_BYE:
+		case METHOD_UPDATE:
+		case METHOD_INFO:
+		case METHOD_PRACK:
+		case METHOD_REFER:
+			return 1;
+		default:
+			return 0;
+	}
+}
+
+static int tps_dialog_method_family(str *s_method)
+{
+	enum request_method method;
+
+	if(parse_method_name(s_method, &method) != 0) {
+		return 0;
+	}
+	return tps_method_family((uint32_t)method);
+}
+
+/**
+ * Update the stored record (sd) with values from the current message (md).
+ * md:   data extracted from msg (callid/tags/contacts/method, direction set)
+ * sd:   stored dialog record loaded from storage; its uuid keys the UPDATE
+ * mode: TPS_DBU_* bitmask selecting which fields to persist
  */
 int tps_storage_update_dialog(
 		sip_msg_t *msg, tps_data_t *md, tps_data_t *sd, uint32_t mode)
@@ -2009,6 +2048,18 @@ int tps_storage_update_dialog(
 	if(msg->first_line.type == SIP_REPLY) {
 		if(msg->first_line.u.reply.statuscode < 200
 				|| msg->first_line.u.reply.statuscode >= 300) {
+			return 0;
+		}
+	}
+
+	/* skip updates from methods outside the dialog's family */
+	{
+		int dfamily = tps_dialog_method_family(&sd->s_method);
+		if(dfamily > 0 && tps_method_family(md->s_method_id) != dfamily) {
+			LM_WARN("method %.*s does not belong to stored %.*s dialog: "
+					"skipping dialog update\n",
+					get_cseq(msg)->method.len, get_cseq(msg)->method.s,
+					sd->s_method.len, ZSW(sd->s_method.s));
 			return 0;
 		}
 	}
