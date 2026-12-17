@@ -958,16 +958,16 @@ int tcp_read_headers(struct tcp_connection *c, rd_conn_flags_t *read_flags)
 				change_state_case(H_CONT_LEN4, 'E', 'e', H_CONT_LEN5);
 				change_state_case(H_CONT_LEN5, 'N', 'n', H_CONT_LEN6);
 				change_state_case(H_CONT_LEN6, 'T', 't', H_CONT_LEN7);
-				case H_CONT_LEN7:
-					/* content-length: dash form, as the parser */
-					switch(*p) {
-						case '-':
-							r->state = H_CONT_LEN8;
-							break;
+			case H_CONT_LEN7:
+				/* content-length: dash form, as the parser */
+				switch(*p) {
+					case '-':
+						r->state = H_CONT_LEN8;
+						break;
 						crlf_default_skip_case;
-					}
-					p++;
-					break;
+				}
+				p++;
+				break;
 				change_state_case(H_CONT_LEN8, 'L', 'l', H_CONT_LEN9);
 				change_state_case(H_CONT_LEN9, 'E', 'e', H_CONT_LEN10);
 				change_state_case(H_CONT_LEN10, 'N', 'n', H_CONT_LEN11);
@@ -993,6 +993,12 @@ int tcp_read_headers(struct tcp_connection *c, rd_conn_flags_t *read_flags)
 					case ' ':
 					case '\t':
 						break; /* eat space */
+					case '\r':
+						r->state = H_CONT_LEN_BODY_CR;
+						break;
+					case '\n':
+						r->state = H_CONT_LEN_BODY_LF;
+						break;
 					case '0':
 					case '1':
 					case '2':
@@ -1014,6 +1020,25 @@ int tcp_read_headers(struct tcp_connection *c, rd_conn_flags_t *read_flags)
 						r->content_len = 0;
 						r->error = TCP_REQ_BAD_LEN;
 						r->state = H_SKIP;
+				}
+				p++;
+				break;
+
+			case H_CONT_LEN_BODY_CR:
+				if(*p == '\n') {
+					r->state = H_CONT_LEN_BODY_LF;
+				} else {
+					r->error = TCP_REQ_BAD_LEN;
+				}
+				p++;
+				break;
+
+			case H_CONT_LEN_BODY_LF:
+				if(*p == ' ' || *p == '\t') {
+					r->state = H_CONT_LEN_BODY;
+				} else {
+					/* a folded value must start with whitespace */
+					r->error = TCP_REQ_BAD_LEN;
 				}
 				p++;
 				break;
@@ -1042,31 +1067,14 @@ int tcp_read_headers(struct tcp_connection *c, rd_conn_flags_t *read_flags)
 						}
 						break;
 					case '\r':
+						r->state = H_CONT_LEN_BODY_END_CR;
+						break;
 					case ' ':
 					case '\t':
-						if(r->content_len < 0) {
-							LM_ERR("bad Content-Length header value %d in"
-								   " state %d\n",
-									r->content_len, r->state);
-							r->content_len = 0;
-							r->error = TCP_REQ_BAD_LEN;
-							r->state = H_SKIP; /* skip now */
-						}
-						r->state = H_SKIP;
-						r->flags |= F_TCP_REQ_HAS_CLEN;
+						r->state = H_CONT_LEN_BODY_END_WS;
 						break;
 					case '\n':
-						/* end of line, parse successful */
-						if(r->content_len < 0) {
-							LM_ERR("bad Content-Length header value %d in"
-								   " state %d\n",
-									r->content_len, r->state);
-							r->content_len = 0;
-							r->error = TCP_REQ_BAD_LEN;
-							r->state = H_SKIP; /* skip now */
-						}
-						r->state = H_LF;
-						r->flags |= F_TCP_REQ_HAS_CLEN;
+						r->state = H_CONT_LEN_BODY_END_LF;
 						break;
 					default:
 						/* non-digit in the value: framing error */
@@ -1078,6 +1086,44 @@ int tcp_read_headers(struct tcp_connection *c, rd_conn_flags_t *read_flags)
 						r->state = H_SKIP;
 				}
 				p++;
+				break;
+
+			case H_CONT_LEN_BODY_END_WS:
+				/* only whitespace may follow the number on a folded line */
+				switch(*p) {
+					case ' ':
+					case '\t':
+						break;
+					case '\r':
+						r->state = H_CONT_LEN_BODY_END_CR;
+						break;
+					case '\n':
+						r->state = H_CONT_LEN_BODY_END_LF;
+						break;
+					default:
+						r->error = TCP_REQ_BAD_LEN;
+				}
+				p++;
+				break;
+
+			case H_CONT_LEN_BODY_END_CR:
+				if(*p == '\n') {
+					r->state = H_CONT_LEN_BODY_END_LF;
+				} else {
+					r->error = TCP_REQ_BAD_LEN;
+				}
+				p++;
+				break;
+
+			case H_CONT_LEN_BODY_END_LF:
+				if(*p == ' ' || *p == '\t') {
+					r->state = H_CONT_LEN_BODY_END_WS;
+					p++;
+				} else {
+					/* reprocess the first byte of the next header (or EOH) */
+					r->flags |= F_TCP_REQ_HAS_CLEN;
+					r->state = H_LF;
+				}
 				break;
 
 #ifdef READ_HTTP11
