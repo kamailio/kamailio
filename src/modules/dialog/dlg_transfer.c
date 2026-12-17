@@ -306,7 +306,6 @@ void dlg_bridge_tm_callback(struct cell *t, int type, struct tmcb_params *ps)
 	if(populate_leg_info(dlg, msg, t, DLG_CALLEE_LEG, &(get_to(msg)->tag_value))
 			!= 0) {
 		LM_ERR("could not add further info to the dialog\n");
-		shm_free(dlg);
 		goto error;
 	}
 
