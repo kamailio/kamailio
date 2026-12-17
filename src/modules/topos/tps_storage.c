@@ -43,6 +43,7 @@
 #include "../../core/parser/parse_from.h"
 #include "../../core/parser/parse_to.h"
 #include "../../core/parser/parse_expires.h"
+#include "../../core/parser/parse_methods.h"
 
 #include "../../lib/srdb1/db.h"
 #include "../../core/utils/sruid.h"
@@ -1985,12 +1986,16 @@ int tps_db_update_dialog(
 }
 
 /**
- *
+ * Update the stored record (sd) with values from the current message (md).
+ * md:   data extracted from msg (callid/tags/contacts/method, direction set)
+ * sd:   stored dialog record loaded from storage; its uuid keys the UPDATE
+ * mode: TPS_DBU_* bitmask selecting which fields to persist
  */
 int tps_storage_update_dialog(
 		sip_msg_t *msg, tps_data_t *md, tps_data_t *sd, uint32_t mode)
 {
 	int ret;
+	enum request_method dialog_method;
 
 	if(msg == NULL || md == NULL || sd == NULL)
 		return -1;
@@ -2011,6 +2016,19 @@ int tps_storage_update_dialog(
 				|| msg->first_line.u.reply.statuscode >= 300) {
 			return 0;
 		}
+	}
+
+	/* SUBSCRIBE must not update an INVITE dialog and vice versa */
+	dialog_method = METHOD_OTHER;
+	(void)parse_method_name(&sd->s_method, &dialog_method);
+	if((dialog_method == METHOD_INVITE && md->s_method_id == METHOD_SUBSCRIBE)
+			|| (dialog_method == METHOD_SUBSCRIBE
+					&& md->s_method_id == METHOD_INVITE)) {
+		LM_WARN("method %.*s does not belong to stored %.*s dialog: "
+				"skipping dialog update\n",
+				get_cseq(msg)->method.len, get_cseq(msg)->method.s,
+				sd->s_method.len, ZSW(sd->s_method.s));
+		return 0;
 	}
 
 	ret = tps_storage_link_msg(msg, md, md->direction);
