@@ -401,13 +401,13 @@ static int tps_unmask_refer_to(
 		return -1;
 	}
 
-	if(insert_new_lump_after(l, nuri.s, nuri.len, 0) == 0) {
+	if(insert_new_lump_after(l, vuri.s, vuri.len, 0) == 0) {
 		LM_ERR("could not insert new Refer-To uri\n");
 		pkg_free(vuri.s);
 		return -1;
 	}
 
-	LM_DBG("Refer-To uri updated to [%.*s]\n", nuri.len, nuri.s);
+	LM_DBG("Refer-To uri updated to [%.*s]\n", vuri.len, vuri.s);
 	return 0;
 }
 
