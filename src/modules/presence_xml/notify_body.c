@@ -229,10 +229,11 @@ str *get_final_notify_body(subs_t *subs, str *notify_body, xmlNodePtr rule_node)
 #define KSR_FNB_NAME_SIZE 24
 	char name[KSR_FNB_NAME_SIZE];
 	int name_len;
-	char service_uri_scheme[16];
-	int i = 0, found = 0;
+	int found = 0;
 	str *new_body = NULL;
 	char *class_cont = NULL, *occurrence_ID = NULL, *service_uri = NULL;
+	char *service_uri_colon = NULL;
+	size_t service_uri_scheme_len = 0;
 	char *deviceID = NULL;
 	char *content = NULL;
 	char all_name[KSR_FNB_NAME_SIZE + 8];
@@ -362,14 +363,14 @@ str *get_final_notify_body(subs_t *subs, str *notify_body, xmlNodePtr rule_node)
 				LM_DBG("no service_uri found\n");
 			else
 				LM_DBG("found service_uri = %s\n", service_uri);
-			i = 0;
+			service_uri_scheme_len = 0;
 			if(service_uri != NULL) {
-				while(service_uri[i] != ':') {
-					service_uri_scheme[i] = service_uri[i];
-					i++;
+				service_uri_colon = strchr(service_uri, ':');
+				if(service_uri_colon != NULL) {
+					service_uri_scheme_len = service_uri_colon - service_uri;
+					LM_DBG("service_uri_scheme: %.*s\n",
+							(int)service_uri_scheme_len, service_uri);
 				}
-				service_uri_scheme[i] = '\0';
-				LM_DBG("service_uri_scheme: %s\n", service_uri_scheme);
 			}
 
 			provide_node = node->children;
@@ -454,16 +455,17 @@ str *get_final_notify_body(subs_t *subs, str *notify_body, xmlNodePtr rule_node)
 				if(xmlStrcasecmp(provide_node->name,
 						   (unsigned char *)"service-uri-scheme")
 								== 0
-						&& i) {
+						&& service_uri_scheme_len) {
 					content = (char *)xmlNodeGetContent(provide_node);
 					LM_DBG("service_uri_scheme=%s\n", content);
-					if(content
-							&& xmlStrcasecmp((unsigned char *)content,
-									   (unsigned char *)service_uri_scheme)
+					if(content && strlen(content) == service_uri_scheme_len
+							&& xmlStrncasecmp((unsigned char *)content,
+									   (unsigned char *)service_uri,
+									   (int)service_uri_scheme_len)
 									   == 0) {
 						found = 1;
-						LM_DBG("found service_uri_scheme= %s",
-								service_uri_scheme);
+						LM_DBG("found service_uri_scheme= %.*s",
+								(int)service_uri_scheme_len, service_uri);
 						xmlFree(content);
 						break;
 					}
