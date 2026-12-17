@@ -1204,6 +1204,51 @@ static inline int update_cseqs(
 	}
 }
 
+/**
+ * check if in-dialog request precedes the last CSeq from its sender
+ * - return 1 on lower cseq
+ */
+static inline int dlg_has_lower_cseq(
+		struct dlg_cell *dlg, struct sip_msg *req, unsigned int dir)
+{
+	unsigned int req_cseq, stored_cseq, leg;
+	int lower = 0;
+	str *number;
+
+	/* ACK reuses the CSeq of its INVITE; CANCEL is handled by transaction */
+	if(req->first_line.u.request.method_value == METHOD_ACK
+			|| req->first_line.u.request.method_value == METHOD_CANCEL) {
+		return 0;
+	}
+
+	if((!req->cseq && parse_headers(req, HDR_CSEQ_F, 0) < 0) || !req->cseq
+			|| !req->cseq->parsed) {
+		LM_ERR("bad sip message or missing CSeq hdr\n");
+		return -1;
+	}
+	number = &get_cseq(req)->number;
+	if(number->len <= 0 || str2int(number, &req_cseq) < 0) {
+		LM_ERR("invalid CSeq number\n");
+		return -1;
+	}
+
+	if(dir == DLG_DIR_UPSTREAM)
+		leg = DLG_CALLEE_LEG;
+	else if(dir == DLG_DIR_DOWNSTREAM)
+		leg = DLG_CALLER_LEG;
+	else
+		return 0;
+
+	dlg_lock(d_table, &(d_table->entries[dlg->h_entry]));
+	number = &dlg->cseq[leg];
+	if(number->s != NULL && number->len > 0
+			&& str2int(number, &stored_cseq) == 0 && req_cseq < stored_cseq)
+		lower = 1;
+	dlg_unlock(d_table, &(d_table->entries[dlg->h_entry]));
+
+	return lower;
+}
+
 /*!
  * \brief Unreference a dialog from tm callback (another wrapper)
  * \param t transaction, unused
@@ -1400,6 +1445,14 @@ void dlg_onroute(struct sip_msg *req, str *route_params, void *param)
 					req->callid->body.s);
 			return;
 		}
+	}
+
+	ret = dlg_has_lower_cseq(dlg, req, dir);
+	if(ret != 0) {
+		if(ret > 0)
+			LM_DBG("skipping dialog processing for lower CSeq\n");
+		dlg_release(dlg);
+		return;
 	}
 
 	/* set current dialog - re-use ref increment from dlg_get() above */
