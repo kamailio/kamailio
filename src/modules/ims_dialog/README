@@ -829,6 +829,10 @@ dlg_terminate("all", "Insufficient QoS");
    This function can be used from BRANCH_ROUTE, REQUEST_ROUTE,
    ONREPLY_ROUTE and FAILURE_ROUTE.
 
+   The function keeps only the identifier of the dialog, no reference:
+   $dlg(...) and the dlg_*flag() functions look the dialog up again and
+   find nothing once it has ended.
+
    Example 1.24. dlg_get usage
 ...
 if(dlg_get("abcdef", "123", "456"))
