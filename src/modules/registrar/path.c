@@ -98,20 +98,19 @@ int build_path_vector(struct sip_msg *_m, str *path, str *received)
 				LM_ERR("failed to parse parameters of first hop\n");
 				goto error;
 			}
-			/* Not interested in param body - just the hooks */
-			free_params(params);
-
 			if(hooks.contact.received) {
 				uri_str.s = uri_buf;
 				uri_str.len = MAX_URI_SIZE;
 				if(unescape_user(&(hooks.contact.received->body), &uri_str)
 						< 0) {
 					LM_ERR("unescaping received failed\n");
+					free_params(params);
 					goto error;
 				}
 				*received = uri_str;
 				LM_DBG("received is <%.*s>\n", received->len, received->s);
 			}
+			free_params(params);
 		}
 		free_rr(&route);
 	}
