@@ -613,9 +613,6 @@ struct sip_msg *sip_msg_shm_clone(
 			case HDR_REQUESTDISPOSITION_T:
 			case HDR_WWW_AUTHENTICATE_T:
 			case HDR_PROXY_AUTHENTICATE_T:
-			case HDR_DATE_T:
-			case HDR_IDENTITY_T:
-			case HDR_IDENTITY_INFO_T:
 			case HDR_RETRY_AFTER_T:
 			case HDR_REASON_T:
 			case HDR_CALLINFO_T:
@@ -905,6 +902,21 @@ struct sip_msg *sip_msg_shm_clone(
 			case HDR_PRIVACY_T:
 				if(!HOOK_SET(privacy)) {
 					new_msg->privacy = new_hdr;
+				}
+				break;
+			case HDR_DATE_T:
+				if(!HOOK_SET(date)) {
+					new_msg->date = new_hdr;
+				}
+				break;
+			case HDR_IDENTITY_T:
+				if(!HOOK_SET(identity)) {
+					new_msg->identity = new_hdr;
+				}
+				break;
+			case HDR_IDENTITY_INFO_T:
+				if(!HOOK_SET(identity_info)) {
+					new_msg->identity_info = new_hdr;
 				}
 				break;
 		} /*switch*/
