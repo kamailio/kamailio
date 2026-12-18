@@ -33,7 +33,6 @@
 
 extern dmq_api_t ht_dmqb;
 extern dmq_peer_t *ht_dmq_peer;
-extern int ht_enable_dmq;
 
 typedef enum
 {
