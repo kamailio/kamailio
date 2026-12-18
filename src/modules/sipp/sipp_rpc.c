@@ -459,6 +459,9 @@ static void sipp_rpc_get_stats(rpc_t *rpc, void *ctx)
 		case SIPP_TEST_STATE_FAILED:
 			state_str = "failed";
 			break;
+		case SIPP_TEST_STATE_STOPPING:
+			state_str = "stopping";
+			break;
 		default:
 			state_str = "unknown";
 			break;
@@ -564,6 +567,9 @@ static void sipp_rpc_running(rpc_t *rpc, void *ctx)
 				break;
 			case SIPP_TEST_STATE_FAILED:
 				state_str = "failed";
+				break;
+			case SIPP_TEST_STATE_STOPPING:
+				state_str = "stopping";
 				break;
 			default:
 				state_str = "unknown";
