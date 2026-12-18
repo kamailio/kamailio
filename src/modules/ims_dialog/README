@@ -52,17 +52,19 @@ Richard Good
               5.5. timeout_avp (string)
               5.6. default_timeout (integer)
               5.7. dlg_extra_hdrs (string)
-              5.8. dlg_match_mode (integer)
-              5.9. detect_spirals (integer)
-              5.10. db_url (string)
-              5.11. db_mode (integer)
-              5.12. db_update_period (integer)
-              5.13. db_fetch_rows (integer)
-              5.14. profiles_with_value (string)
-              5.15. profiles_no_value (string)
-              5.16. bridge_controller (string)
-              5.17. dbg_list (integer)
-              5.18. initial_cbs_inscript (string)
+              5.8. timeout_reason (string)
+              5.9. rpc_reason (string)
+              5.10. dlg_match_mode (integer)
+              5.11. detect_spirals (integer)
+              5.12. db_url (string)
+              5.13. db_mode (integer)
+              5.14. db_update_period (integer)
+              5.15. db_fetch_rows (integer)
+              5.16. profiles_with_value (string)
+              5.17. profiles_no_value (string)
+              5.18. bridge_controller (string)
+              5.19. dbg_list (integer)
+              5.20. initial_cbs_inscript (string)
 
         6. Functions
 
@@ -132,24 +134,26 @@ Richard Good
    1.4. Set timeout_avp parameter
    1.5. Set default_timeout parameter
    1.6. Set dlf_extra_hdrs parameter
-   1.7. Set detect_spirals parameter
-   1.8. Set db_url parameter
-   1.9. Set db_mode parameter
-   1.10. Set db_update_period parameter
-   1.11. Set db_fetch_rows parameter
-   1.12. Set profiles_with_value parameter
-   1.13. Set profiles_no_value parameter
-   1.14. Set bridge_controller parameter
-   1.15. Set bridge_controller parameter
-   1.16. set_dlg_profile usage
-   1.17. unset_dlg_profile usage
-   1.18. is_in_profile usage
-   1.19. get_profile_size usage
-   1.20. dlg_isflagset usage
-   1.21. dlg_setflag usage
-   1.22. dlg_resetflag usage
-   1.23. dlg_terminate usage
-   1.24. dlg_get usage
+   1.7. Set timeout_reason parameter
+   1.8. Set rpc_reason parameter
+   1.9. Set detect_spirals parameter
+   1.10. Set db_url parameter
+   1.11. Set db_mode parameter
+   1.12. Set db_update_period parameter
+   1.13. Set db_fetch_rows parameter
+   1.14. Set profiles_with_value parameter
+   1.15. Set profiles_no_value parameter
+   1.16. Set bridge_controller parameter
+   1.17. Set bridge_controller parameter
+   1.18. set_dlg_profile usage
+   1.19. unset_dlg_profile usage
+   1.20. is_in_profile usage
+   1.21. get_profile_size usage
+   1.22. dlg_isflagset usage
+   1.23. dlg_setflag usage
+   1.24. dlg_resetflag usage
+   1.25. dlg_terminate usage
+   1.26. dlg_get usage
 
 Chapter 1. Admin Guide
 
@@ -172,17 +176,19 @@ Chapter 1. Admin Guide
         5.5. timeout_avp (string)
         5.6. default_timeout (integer)
         5.7. dlg_extra_hdrs (string)
-        5.8. dlg_match_mode (integer)
-        5.9. detect_spirals (integer)
-        5.10. db_url (string)
-        5.11. db_mode (integer)
-        5.12. db_update_period (integer)
-        5.13. db_fetch_rows (integer)
-        5.14. profiles_with_value (string)
-        5.15. profiles_no_value (string)
-        5.16. bridge_controller (string)
-        5.17. dbg_list (integer)
-        5.18. initial_cbs_inscript (string)
+        5.8. timeout_reason (string)
+        5.9. rpc_reason (string)
+        5.10. dlg_match_mode (integer)
+        5.11. detect_spirals (integer)
+        5.12. db_url (string)
+        5.13. db_mode (integer)
+        5.14. db_update_period (integer)
+        5.15. db_fetch_rows (integer)
+        5.16. profiles_with_value (string)
+        5.17. profiles_no_value (string)
+        5.18. bridge_controller (string)
+        5.19. dbg_list (integer)
+        5.20. initial_cbs_inscript (string)
 
    6. Functions
 
@@ -242,6 +248,21 @@ Chapter 1. Admin Guide
    The module, via an internal API, also provide the foundation to build
    on top of it more complex dialog-based functionalities via other
    Kamailio modules.
+
+   When the module terminates a session established by a forked INVITE, it
+   sends a BYE to the caller for each answered fork, identified by its
+   distinct To tag, and a BYE toward each answered callee leg. A
+   successful response from more than one fork establishes a separate
+   dialog for each response (RFC 3261 section 13.2.2.4); a proxy forwards
+   each INVITE 2xx (section 16.7 step 5). Preliminary forks that have not
+   answered are not sent a BYE.
+
+   To let this module observe a second fork's 2xx after the first has put
+   the transaction into WAIT, set the tm module's reply_matching parameter
+   to 3 on the S-CSCF. The default value 1 skips that later transaction
+   callback, so the module cannot release a fork it did not observe. Value
+   0 also matches the later 2xx, but matches replies after the transaction
+   enters agony.
 
 2. How it works
 
@@ -306,17 +327,19 @@ Chapter 1. Admin Guide
    5.5. timeout_avp (string)
    5.6. default_timeout (integer)
    5.7. dlg_extra_hdrs (string)
-   5.8. dlg_match_mode (integer)
-   5.9. detect_spirals (integer)
-   5.10. db_url (string)
-   5.11. db_mode (integer)
-   5.12. db_update_period (integer)
-   5.13. db_fetch_rows (integer)
-   5.14. profiles_with_value (string)
-   5.15. profiles_no_value (string)
-   5.16. bridge_controller (string)
-   5.17. dbg_list (integer)
-   5.18. initial_cbs_inscript (string)
+   5.8. timeout_reason (string)
+   5.9. rpc_reason (string)
+   5.10. dlg_match_mode (integer)
+   5.11. detect_spirals (integer)
+   5.12. db_url (string)
+   5.13. db_mode (integer)
+   5.14. db_update_period (integer)
+   5.15. db_fetch_rows (integer)
+   5.16. profiles_with_value (string)
+   5.17. profiles_no_value (string)
+   5.18. bridge_controller (string)
+   5.19. dbg_list (integer)
+   5.20. initial_cbs_inscript (string)
 
 5.1.  enable_stats (integer)
 
@@ -401,11 +424,42 @@ modparam("ims_dialog", "default_timeout", 21600)
 modparam("ims_dialog", "dlg_extra_hdrs", "Hint: credit expired\r\n")
 ...
 
-5.8.  dlg_match_mode (integer)
+5.8.  timeout_reason (string)
+
+   The value of the Reason header field (RFC 3326) of the BYE requests the
+   module sends when a dialog times out. 3GPP TS 24.229, subclause
+   5.4.5.1.2, asks for a Reason header field with a proper SIP response
+   code when the S-CSCF releases a session. An empty value sends the BYE
+   requests without a Reason header field.
+
+   Default value is “SIP;cause=408;text="Dialog Timeout"”.
+
+   Example 1.7. Set timeout_reason parameter
+...
+modparam("ims_dialog", "timeout_reason", "SIP;cause=408;text=\"Session Expired\"
+")
+...
+
+5.9.  rpc_reason (string)
+
+   The value of the Reason header field (RFC 3326) of the BYE requests the
+   module sends when a dialog is ended over RPC (dlg2.end_dlg,
+   dlg2.end_all_active_dlg) without extra headers in the command. An empty
+   value sends the BYE requests without a Reason header field.
+
+   Default value is “SIP;cause=503;text="Terminated by Operator"”.
+
+   Example 1.8. Set rpc_reason parameter
+...
+modparam("ims_dialog", "rpc_reason", "SIP;cause=503;text=\"Administrative Releas
+e\"")
+...
+
+5.10.  dlg_match_mode (integer)
 
    Deprecated - in the new dialog module we always match using DID ONLY
 
-5.9.  detect_spirals (integer)
+5.11.  detect_spirals (integer)
 
    Whether spirals (i.e., messages routed through the proxy multiple
    times) should be detected or not.
@@ -417,25 +471,25 @@ modparam("ims_dialog", "dlg_extra_hdrs", "Hint: credit expired\r\n")
 
    Default value is 1.
 
-   Example 1.7. Set detect_spirals parameter
+   Example 1.9. Set detect_spirals parameter
 ...
 modparam("ims_dialog", "detect_spirals", 1)
 ...
 
-5.10.  db_url (string)
+5.12.  db_url (string)
 
    In order to store information about dialogs in a database, a database
    URL must be specified.
 
    Default value is “mysql://kamailio:kamailiorw@localhost/kamailio”.
 
-   Example 1.8. Set db_url parameter
+   Example 1.10. Set db_url parameter
     ...
     modparam("ims_dialog", "db_url", "dbdriver://username:password@dbhost/dbname
 ")
     ...
 
-5.11.  db_mode (integer)
+5.13.  db_mode (integer)
 
    This is the database mode to be used for dialog persistent storage.
      * 0 - NO_DB - the memory content is not flushed into DB;
@@ -448,12 +502,20 @@ modparam("ims_dialog", "detect_spirals", 1)
 
    Default value is “0”.
 
-   Example 1.9. Set db_mode parameter
+   Only callee legs whose INVITE fork received a 2xx are saved in
+   dialog_out; all loaded legs are treated as answered. Each 2xx with a
+   distinct To tag creates its own dialog (RFC 3261 section 13.2.2.4). The
+   version 7 database schema remains unchanged. Rows written by an older
+   version may also contain preliminary forks, which cannot be
+   distinguished after a restart. Drain active dialogs before upgrading if
+   that distinction is needed.
+
+   Example 1.11. Set db_mode parameter
     ...
     modparam("ims_dialog", "db_mode", 1)
     ...
 
-5.12.  db_update_period (integer)
+5.14.  db_update_period (integer)
 
    The interval (seconds) at which to update dialogs' information, if the
    server is configured to store the dialog information at a given
@@ -463,12 +525,12 @@ modparam("ims_dialog", "detect_spirals", 1)
 
    Default value is “60” seconds.
 
-   Example 1.10. Set db_update_period parameter
+   Example 1.12. Set db_update_period parameter
     ...
     modparam("ims_dialog", "db_update_period", 120)
     ...
 
-5.13.  db_fetch_rows (integer)
+5.15.  db_fetch_rows (integer)
 
    The number of the rows to be fetched at once from database when loading
    the dialog records at startup from the database. This value can be used
@@ -479,45 +541,45 @@ modparam("ims_dialog", "detect_spirals", 1)
 
    Default value is “200”.
 
-   Example 1.11. Set db_fetch_rows parameter
+   Example 1.13. Set db_fetch_rows parameter
     ...
     modparam("ims_dialog", "db_fetch_rows", 500)
     ...
 
-5.14.  profiles_with_value (string)
+5.16.  profiles_with_value (string)
 
    List of names for profiles with values.
 
    Default value is “empty”.
 
-   Example 1.12. Set profiles_with_value parameter
+   Example 1.14. Set profiles_with_value parameter
 ...
 modparam("ims_dialog", "profiles_with_value", "caller ; my_profile")
 ...
 
-5.15.  profiles_no_value (string)
+5.17.  profiles_no_value (string)
 
    List of names for profiles without values.
 
    Default value is “empty”.
 
-   Example 1.13. Set profiles_no_value parameter
+   Example 1.15. Set profiles_no_value parameter
 ...
 modparam("ims_dialog", "profiles_no_value", "inbound ; outbound")
 ...
 
-5.16.  bridge_controller (string)
+5.18.  bridge_controller (string)
 
    SIP address to be used in From header when initiating a call bridge.
 
    Default value is “sip:controller@kamailio.org”.
 
-   Example 1.14. Set bridge_controller parameter
+   Example 1.16. Set bridge_controller parameter
 ...
 modparam("ims_dialog", "bridge_controller", "sip:ctd@kamailio.org")
 ...
 
-5.17. dbg_list (integer)
+5.19. dbg_list (integer)
 
    Print internal list of dialogs. This output is only visible at debug
    log level and should only be used for debugging. By default it iss
@@ -525,7 +587,7 @@ modparam("ims_dialog", "bridge_controller", "sip:ctd@kamailio.org")
 
    Default value is “0” (disabled).
 
-   Example 1.15. Set bridge_controller parameter
+   Example 1.17. Set bridge_controller parameter
 ... modparam("ims_dialog", "dbg_list", 1) ...
                     scscf[1125]: DEBUG: ims_dialog [dlg_handlers.c:2066]: print_
 all_dlgs(): ********************
@@ -618,7 +680,7 @@ al_print_all_dlg(): ----------------------------
                     scscf[1125]: DEBUG: ims_dialog [dlg_handlers.c:2077]: print_
 all_dlgs(): ********************
 
-5.18.  initial_cbs_inscript (string)
+5.20.  initial_cbs_inscript (string)
 
    This has been deprecated since dlg_manage has been removed.
 
@@ -654,7 +716,7 @@ all_dlgs(): ********************
    This function can be used from REQUEST_ROUTE, BRANCH_ROUTE, REPLY_ROUTE
    and FAILURE_ROUTE.
 
-   Example 1.16.  set_dlg_profile usage
+   Example 1.18.  set_dlg_profile usage
 ...
 set_dlg_profile("inbound_call");
 set_dlg_profile("caller","$fu");
@@ -673,7 +735,7 @@ set_dlg_profile("caller","$fu");
    This function can be used from BRANCH_ROUTE, REPLY_ROUTE and
    FAILURE_ROUTE.
 
-   Example 1.17.  unset_dlg_profile usage
+   Example 1.19.  unset_dlg_profile usage
 ...
 unset_dlg_profile("inbound_call");
 unset_dlg_profile("caller","$fu");
@@ -696,7 +758,7 @@ unset_dlg_profile("caller","$fu");
    This function can be used from REQUEST_ROUTE, BRANCH_ROUTE, REPLY_ROUTE
    and FAILURE_ROUTE.
 
-   Example 1.18.  is_in_profile usage
+   Example 1.20.  is_in_profile usage
 ...
 if (is_in_profile("inbound_call")) {
         log("this request belongs to an inbound call\n");
@@ -725,7 +787,7 @@ if (is_in_profile("caller","XX")) {
    This function can be used from REQUEST_ROUTE, BRANCH_ROUTE, REPLY_ROUTE
    and FAILURE_ROUTE.
 
-   Example 1.19.  get_profile_size usage
+   Example 1.21.  get_profile_size usage
 ...
 if(get_profile_size("inbound_call","$avp(size)"))
     xlog("currently there are $avp(size) inbound calls\n");
@@ -744,7 +806,7 @@ if(get_profile_size("caller","$fu","$avp(size)"))
    This function can be used from BRANCH_ROUTE, REQUEST_ROUTE,
    ONREPLY_ROUTE and FAILURE_ROUTE.
 
-   Example 1.20.  dlg_isflagset usage
+   Example 1.22.  dlg_isflagset usage
 ...
 if(dlg_isflagset("1"))
 {
@@ -762,7 +824,7 @@ if(dlg_isflagset("1"))
    This function can be used from BRANCH_ROUTE, REQUEST_ROUTE,
    ONREPLY_ROUTE and FAILURE_ROUTE.
 
-   Example 1.21.  dlg_setflag usage
+   Example 1.23.  dlg_setflag usage
 ...
 dlg_setflag("1");
 ...
@@ -777,7 +839,7 @@ dlg_setflag("1");
    This function can be used from BRANCH_ROUTE, REQUEST_ROUTE,
    ONREPLY_ROUTE and FAILURE_ROUTE.
 
-   Example 1.22.  dlg_resetflag usage
+   Example 1.24.  dlg_resetflag usage
 ...
 dlg_resetflag("1");
 ...
@@ -795,7 +857,7 @@ dlg_resetflag("1");
    This function can be used from BRANCH_ROUTE, REQUEST_ROUTE,
    ONREPLY_ROUTE and FAILURE_ROUTE.
 
-   Example 1.23.  dlg_terminate usage
+   Example 1.25.  dlg_terminate usage
 ...
 dlg_terminate("all", "Insufficient QoS");
 ...
@@ -833,7 +895,7 @@ dlg_terminate("all", "Insufficient QoS");
    $dlg(...) and the dlg_*flag() functions look the dialog up again and
    find nothing once it has ended.
 
-   Example 1.24. dlg_get usage
+   Example 1.26. dlg_get usage
 ...
 if(dlg_get("abcdef", "123", "456"))
 {

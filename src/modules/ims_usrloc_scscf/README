@@ -44,11 +44,12 @@ Yasin Caner
               3.16. contacts_hash_size (integer)
               3.17. nat_bflag (integer)
               3.18. contact_delete_delay (int)
-              3.19. support_wildcardPSI (int)
-              3.20. unreg_validity (int)
-              3.21. user_data_xsd (string)
-              3.22. realm (string)
-              3.23. skip_realm (int)
+              3.19. dialog_release_reason (string)
+              3.20. support_wildcardPSI (int)
+              3.21. unreg_validity (int)
+              3.22. user_data_xsd (string)
+              3.23. realm (string)
+              3.24. skip_realm (int)
 
         4. RPC Commands
 
@@ -78,11 +79,12 @@ Yasin Caner
    1.16. Set contacts_hash_size parameter
    1.17. Set nat_bflag parameter
    1.18. Set contact_delete_delayparameter
-   1.19. Set support_wildcardPSI parameter
-   1.20. Set unreg_validity parameter
+   1.19. Set dialog_release_reason parameter
+   1.20. Set support_wildcardPSI parameter
    1.21. Set unreg_validity parameter
-   1.22. Set realm parameter
-   1.23. Set skip_realm parameter
+   1.22. Set unreg_validity parameter
+   1.23. Set realm parameter
+   1.24. Set skip_realm parameter
 
 Chapter 1. Admin Guide
 
@@ -113,11 +115,12 @@ Chapter 1. Admin Guide
         3.16. contacts_hash_size (integer)
         3.17. nat_bflag (integer)
         3.18. contact_delete_delay (int)
-        3.19. support_wildcardPSI (int)
-        3.20. unreg_validity (int)
-        3.21. user_data_xsd (string)
-        3.22. realm (string)
-        3.23. skip_realm (int)
+        3.19. dialog_release_reason (string)
+        3.20. support_wildcardPSI (int)
+        3.21. unreg_validity (int)
+        3.22. user_data_xsd (string)
+        3.23. realm (string)
+        3.24. skip_realm (int)
 
    4. RPC Commands
 
@@ -162,11 +165,12 @@ Chapter 1. Admin Guide
    3.16. contacts_hash_size (integer)
    3.17. nat_bflag (integer)
    3.18. contact_delete_delay (int)
-   3.19. support_wildcardPSI (int)
-   3.20. unreg_validity (int)
-   3.21. user_data_xsd (string)
-   3.22. realm (string)
-   3.23. skip_realm (int)
+   3.19. dialog_release_reason (string)
+   3.20. support_wildcardPSI (int)
+   3.21. unreg_validity (int)
+   3.22. user_data_xsd (string)
+   3.23. realm (string)
+   3.24. skip_realm (int)
 
 3.1. db_url (string)
 
@@ -387,17 +391,34 @@ st/scscf")
         modparam("ims_usrloc_scscf", "contact_delete_delay", 32)
 ...
 
-3.19. support_wildcardPSI (int)
+3.19. dialog_release_reason (string)
+
+   The value of the Reason header field (RFC 3326) of the BYE requests
+   that end the sessions of a contact when the contact is removed (its
+   registration expired or ended). 3GPP TS 24.229, subclauses 5.4.5.1.2
+   and 5.4.5.1.2A, ask for a Reason header field with a proper SIP
+   response code when the S-CSCF releases a session. An empty value sends
+   the BYE requests without a Reason header field.
+
+   Default value is “SIP;cause=480;text="Contact Deregistered"”
+
+   Example 1.19. Set dialog_release_reason parameter
+...
+        modparam("ims_usrloc_scscf", "dialog_release_reason", "SIP;cause=480;tex
+t=\"Registration Expired\"")
+...
+
+3.20. support_wildcardPSI (int)
 
    Wildcard Public-Service-Identity (RFC5002). it will be actived by
    setting 1
 
    Default value is 0.(disabled)
 
-   Example 1.19. Set support_wildcardPSI parameter
+   Example 1.20. Set support_wildcardPSI parameter
         modparam("ims_usrloc_scscf", "support_wildcardPSI", 0)
 
-3.20. unreg_validity (int)
+3.21. unreg_validity (int)
 
    Validity time in seconds for an unregistered assignment to the S-CSCF.
    A cached unregistered profile without contacts or subscribers is
@@ -411,38 +432,38 @@ st/scscf")
    record is deleted. The S-CSCF registrar can use the callback to have
    the HSS clear the S-CSCF name (its sar_on_unreg_expiry parameter).
 
-   Example 1.20. Set unreg_validity parameter
+   Example 1.21. Set unreg_validity parameter
 ...
         modparam("ims_usrloc_scscf", "unreg_validity", 0)
 ...
 
-3.21. user_data_xsd (string)
+3.22. user_data_xsd (string)
 
    Default value is 1800
 
-   Example 1.21. Set unreg_validity parameter
+   Example 1.22. Set unreg_validity parameter
 ...
         modparam("ims_usrloc_scscf", "user_data_xsd", "/usr/local/etc/kamailio/C
 xDataType_Rel6.xsd")
 ...
 
-3.22. realm (string)
+3.23. realm (string)
 
    Default value is NULL
 
-   Example 1.22. Set realm parameter
+   Example 1.23. Set realm parameter
 ...
         modparam("ims_usrloc_scscf", "realm", "kamailio-ims.org")
 ...
 
-3.23. skip_realm (int)
+3.24. skip_realm (int)
 
    Skipping defined network name in the realm for NOTIFY's Message body
    reginfo tag.
 
    Default value is 0
 
-   Example 1.23. Set skip_realm parameter
+   Example 1.24. Set skip_realm parameter
 ...
         modparam("ims_usrloc_scscf", "skip_realm", 1)
 ...
