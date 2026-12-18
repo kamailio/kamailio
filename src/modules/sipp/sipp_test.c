@@ -1033,23 +1033,6 @@ int sipp_test_start(sipp_test_params_t *params, int *test_id)
 		}
 	}
 
-	/* Check max concurrent tests limit */
-	max_tests = sipp_get_max_concurrent_tests();
-	lock_get(_sipp_test_lock);
-	for(t = (_sipp_test_list != NULL) ? *_sipp_test_list : NULL; t != NULL;
-			t = t->next) {
-		if(t->state == SIPP_TEST_STATE_RUNNING) {
-			running_tests++;
-		}
-	}
-	lock_release(_sipp_test_lock);
-
-	if(running_tests >= max_tests) {
-		LM_ERR("max concurrent tests limit reached (%d/%d)\n", running_tests,
-				max_tests);
-		return -1;
-	}
-
 	/* Validate concurrent calls */
 	max_calls = sipp_get_max_concurrent_calls();
 	if(params->concurrent_calls > max_calls) {
@@ -1133,6 +1116,22 @@ int sipp_test_start(sipp_test_params_t *params, int *test_id)
 
 	/* Acquire lock and assign test ID */
 	lock_get(_sipp_test_lock);
+
+	/* check the limit under the same lock that adds the test */
+	max_tests = sipp_get_max_concurrent_tests();
+	for(t = (_sipp_test_list != NULL) ? *_sipp_test_list : NULL; t != NULL;
+			t = t->next) {
+		if(t->state == SIPP_TEST_STATE_RUNNING) {
+			running_tests++;
+		}
+	}
+	if(running_tests >= max_tests) {
+		LM_ERR("max concurrent tests limit reached (%d/%d)\n", running_tests,
+				max_tests);
+		lock_release(_sipp_test_lock);
+		shm_free(test);
+		return -1;
+	}
 	if(_sipp_test_counter == NULL) {
 		LM_ERR("test counter not initialized\n");
 		lock_release(_sipp_test_lock);
