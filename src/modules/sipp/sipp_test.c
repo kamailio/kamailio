@@ -1931,9 +1931,10 @@ int sipp_test_get_live_stats(int test_id)
 	sipp_test_t *test;
 	char stat_file[SIPP_MAX_LOG_PATH_LEN + 16];
 	FILE *f;
-	char line[SIPP_MAX_STAT_LINE_LEN];
-	char last_line[SIPP_MAX_STAT_LINE_LEN] = "";
-	char header_line[SIPP_MAX_STAT_LINE_LEN] = "";
+	char *line = NULL;
+	size_t line_size = 0;
+	char *last_line = NULL;
+	char *header_line = NULL;
 	int found_data = 0;
 
 	lock_get(_sipp_test_lock);
@@ -1968,12 +1969,15 @@ int sipp_test_get_live_stats(int test_id)
 	}
 
 	/* Read header and last data line (most recent stats) */
-	while(fgets(line, sizeof(line), f) != NULL) {
+	/* SIPp stat rows are often longer than any fixed buffer, read them whole */
+	while(getline(&line, &line_size, f) != -1) {
 		/* Capture header line */
 		if(strstr(line, "ElapsedTime") != NULL
 				|| strstr(line, "CurrentTime") != NULL) {
-			strncpy(header_line, line, sizeof(header_line) - 1);
-			header_line[sizeof(header_line) - 1] = '\0';
+			free(header_line);
+			header_line = line;
+			line = NULL;
+			line_size = 0;
 			continue;
 		}
 		/* Skip empty lines */
@@ -1981,14 +1985,18 @@ int sipp_test_get_live_stats(int test_id)
 			continue;
 		}
 		/* Save this line as potential last data line */
-		strncpy(last_line, line, sizeof(last_line) - 1);
-		last_line[sizeof(last_line) - 1] = '\0';
+		free(last_line);
+		last_line = line;
+		line = NULL;
+		line_size = 0;
 		found_data = 1;
 	}
+	free(line);
 	fclose(f);
 
 	if(!found_data) {
 		LM_DBG("no data in stat file for test %d\n", test_id);
+		free(header_line);
 		return 0;
 	}
 
@@ -2006,7 +2014,7 @@ int sipp_test_get_live_stats(int test_id)
 	int found_failed_c = 0;
 
 	/* If header is available, map indices by name */
-	if(header_line[0] != '\0') {
+	if(header_line != NULL) {
 		char *hp = header_line;
 		char *hfield;
 		int hidx = 0;
@@ -2090,6 +2098,8 @@ int sipp_test_get_live_stats(int test_id)
 			failed = failed_components_sum;
 		}
 	}
+	free(header_line);
+	free(last_line);
 
 	/* Re-acquire lock and update test */
 	lock_get(_sipp_test_lock);
