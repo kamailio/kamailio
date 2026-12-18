@@ -461,15 +461,17 @@ int tps_dlg_detect_direction(
 	}
 	ftag = get_from(msg)->tag_value;
 
-	if(ptsd->a_tag.len != ftag.len) {
+	if(ftag.len > 0 && ptsd->a_tag.len == ftag.len
+			&& memcmp(ptsd->a_tag.s, ftag.s, ftag.len) == 0) {
+		*direction = TPS_DIR_DOWNSTREAM;
+	} else if(ftag.len > 0 && ptsd->b_tag.len == ftag.len
+			  && memcmp(ptsd->b_tag.s, ftag.s, ftag.len) == 0) {
 		*direction = TPS_DIR_UPSTREAM;
 	} else {
-		if(memcmp(ptsd->a_tag.s, ftag.s, ftag.len) == 0) {
-			*direction = TPS_DIR_DOWNSTREAM;
-		} else {
-			*direction = TPS_DIR_UPSTREAM;
-		}
+		LM_ERR("failed to detect direction!\n");
+		goto error;
 	}
+
 	return 0;
 
 error:
