@@ -358,7 +358,9 @@ if (has_totag()) {
 		<function moreinfo="none">uri_param(param)</function>
 		</title>
 		<para>
-		Find if Request URI has a given parameter with no value
+		Find if Request URI has a given parameter with no value.
+		Parameter names are matched case-insensitively. If a name occurs
+		more than once, any matching occurrence succeeds.
 		</para>
 		<para>Meaning of the parameters is as follows:</para>
 		<itemizedlist>
@@ -386,7 +388,9 @@ if (uri_param("param1")) {
 		<function moreinfo="none">uri_param(param, value)</function>
 		</title>
 		<para>
-		Find if Request URI has a given parameter with matching value
+		Find if Request URI has a given parameter with matching value.
+		Parameter names and values are matched case-insensitively. If a name
+		occurs more than once, any matching occurrence succeeds.
 		</para>
 		<para>Meaning of the parameters is as follows:</para>
 		<itemizedlist>
