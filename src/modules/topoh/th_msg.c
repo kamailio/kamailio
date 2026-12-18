@@ -136,8 +136,17 @@ int th_get_uri_type(str *uri, int *mode, str *ip, str *value)
 		ret = th_get_param_value(&puri.params, &th_uparam_name, value);
 		if(ret < 0)
 			return -1; /* eroor parsing parameters */
-		if(ret == 0)
+		if(ret == 0) {
+			if(value->s == NULL || value->len <= th_uparam_prefix.len
+					|| (th_uparam_prefix.len > 0
+							&& (th_uparam_prefix.s == NULL
+									|| memcmp(value->s, th_uparam_prefix.s,
+											   th_uparam_prefix.len)
+											   != 0))) {
+				return 0; /* invalid encoded value - skip */
+			}
 			return 2; /* param found - decode */
+		}
 		if(th_mask_addr_myself == 0)
 			return 0; /* param not found - skip */
 	}

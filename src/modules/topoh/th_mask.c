@@ -136,18 +136,33 @@ char *th_mask_decode(char *in, int ilen, str *prefix, int extra, int *olen)
 	int i;
 	int j;
 	int end;
-	char c;
+	int c;
+	int prefix_len;
 
-	for(n = 0, i = ilen - 1; in[i] == _th_PD64[0]; i--)
+	*olen = 0;
+	if(in == NULL || ilen <= 0) {
+		LM_ERR("empty input string\n");
+		return NULL;
+	}
+
+	prefix_len = (prefix != NULL && prefix->len > 0) ? prefix->len : 0;
+	if(ilen <= prefix_len
+			|| (prefix_len > 0
+					&& (prefix->s == NULL
+							|| memcmp(in, prefix->s, prefix_len) != 0))) {
+		LM_ERR("invalid input prefix\n");
+		return NULL;
+	}
+
+	for(n = 0, i = ilen - 1; i >= prefix_len && in[i] == _th_PD64[0]; i--) {
 		n++;
+	}
 
-	*olen = (((ilen - ((prefix != NULL && prefix->len > 0) ? prefix->len : 0))
-					 * 6)
-					>> 3)
-			- n;
+	*olen = (((ilen - prefix_len) * 6) >> 3) - n;
 
 	if(*olen <= 0) {
 		LM_ERR("invalid olen parameter calculated, can't continue %d\n", *olen);
+		*olen = 0;
 		return NULL;
 	}
 
@@ -162,11 +177,11 @@ char *th_mask_decode(char *in, int ilen, str *prefix, int extra, int *olen)
 	memset(out, 0, (*olen + 1 + extra) * sizeof(char));
 
 	end = ilen - n;
-	i = (prefix != NULL && prefix->len > 0) ? prefix->len : 0;
+	i = prefix_len;
 	for(idx = 0; i < end; idx += 3) {
 		block = 0;
 		for(j = 0; j < 4 && i < end; j++) {
-			c = _th_DB64[(int)in[i++]];
+			c = _th_DB64[(unsigned char)in[i++]];
 			if(c < 0) {
 				LM_ERR("invalid input string\"%.*s\"\n", ilen, in);
 				pkg_free(out);
