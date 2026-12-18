@@ -415,6 +415,11 @@ int ht_dmq_replicate_action(ht_dmq_action_t action, str *htname, str *cname,
 
 	LM_DBG("replicating action to dmq peers...\n");
 
+	if(ht_enable_dmq != 1) {
+		LM_INFO("dmq replication not activated, skipping action\n");
+		return 0;
+	}
+
 	srjson_InitDoc(&jdoc, NULL);
 
 	jdoc.root = srjson_CreateObject(&jdoc);
@@ -578,7 +583,7 @@ int ht_dmq_send_sync(dmq_node_t *node, str *htname)
 	now = time(NULL);
 
 	while(ht != NULL) {
-		if(!ht->dmqreplicate)
+		if(!ht->dmqreplicate && !ht_enable_dmq)
 			goto skip;
 
 		if(htname != NULL && htname->len > 0) {

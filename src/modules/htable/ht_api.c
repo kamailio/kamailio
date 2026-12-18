@@ -509,7 +509,7 @@ static int ht_set_cell_core(ht_t *ht, str *name, int type, int_str *val,
 	unsigned int idx;
 	unsigned int hid;
 	uint64_t newlm = 0;
-	int dolm = (ht != NULL && ht->dmqreplicate > 0
+	int dolm = (ht != NULL && ht->dmqreplicate > 0 && ht_enable_dmq == 1
 				&& (setlm > 0 || outlm != NULL));
 	ht_cell_t *it, *prev, *cell;
 	time_t now;
@@ -893,7 +893,7 @@ static ht_cell_t *ht_cell_value_add_mode(
 					it->expire = now + ht->htexpire;
 				/* timestamp the inc/dec so replication converges by LWW */
 				/* stamp only on replicated tables */
-				if(ht->dmqreplicate > 0) {
+				if(ht->dmqreplicate > 0 && ht_enable_dmq == 1) {
 					newlm = ht_now_ms();
 					if(newlm <= it->last_modified)
 						newlm = it->last_modified + 1;
@@ -939,7 +939,7 @@ static ht_cell_t *ht_cell_value_add_mode(
 		return NULL;
 	}
 	/* stamp only on replicated tables */
-	if(ht->dmqreplicate > 0)
+	if(ht->dmqreplicate > 0 && ht_enable_dmq == 1)
 		it->last_modified = ht_now_ms();
 	it->expire = now + ht->htexpire;
 	if(prev == NULL) {
