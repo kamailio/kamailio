@@ -363,6 +363,187 @@ modparam("pua", "check_remote_contact", 0)
       </example>
     </section>
 
+    <section id="ims_registrar_scscf.p.caller_preferences">
+      <title>caller_preferences (int)</title>
+
+      <para>If set to 1, lookup() applies the caller preferences of a
+      request (Accept-Contact and Reject-Contact, RFC 3841) to the contacts
+      registered for the user, as 3GPP TS 24.229 5.4.3.3 has the S-CSCF do
+      for a request terminated at the served user. A contact is not used
+      when a Reject-Contact predicate matches it explicitly (RFC 3841
+      7.2.3), or when an Accept-Contact predicate with the "require"
+      parameter does not match it, or does not match it explicitly while
+      the predicate also has "explicit" (RFC 3841 7.2.4). An IMS request
+      that names its service in an Accept-Contact header field with
+      ";require;explicit", such as an SMS over IP or a CPM (RCS chat)
+      request, selects contacts that registered that service when they
+      advertised feature parameters. RFC 3841 7.2.3 leaves a contact
+      without feature parameters immune to caller preference filtering;
+      +sip.instance is a feature parameter (RFC 5626), so an application
+      server can address an individual client with an Accept-Contact
+      predicate on it (GSMA RCC.07, addressing of individual clients). A
+      request without Accept-Contact and Reject-Contact has the implicit
+      preferences of RFC 3841 7.2.2: only contacts that do not exclude its
+      method (the "methods" feature parameter) and, for a SUBSCRIBE, its
+      event package ("events") are used; when that leaves no contact, all
+      contacts are used (RFC 3841 7.2.4), so that the UA can answer 405
+      or 489.
+      For a GRUU target (3GPP TS 24.229 5.4.7A; RFC 5627 section 6),
+      only bindings matching that GRUU are eligible. Caller preference
+      filtering and ranking operate on those bindings; the implicit
+      fallback does not include bindings of another instance.
+      When no contact is left, lookup() returns -1, as for a user with no
+      contact, and the request is answered with 480. The contacts left are
+      forked as before unless caller_preferences_rank is set. Numeric
+      predicates are compared with single numeric contact values; contact
+      range values are not matched. A malformed Accept-Contact or
+      Reject-Contact header, or more predicates than caller_preferences_max,
+      makes lookup() return -4, which the routing script should answer
+      with 400 Bad Request.</para>
+
+      <para><emphasis> Default value is 0. </emphasis> Set to 1 to enable
+      caller preference filtering. The default retains lookup()'s previous
+      contact selection behavior.</para>
+
+      <example>
+        <title>Set <varname>caller_preferences</varname> parameter</title>
+
+        <programlisting format="linespecific">...
+        modparam("ims_registrar_scscf", "caller_preferences", 1)
+...</programlisting>
+      </example>
+    </section>
+
+    <section id="ims_registrar_scscf.p.caller_preferences_rank">
+      <title>caller_preferences_rank (int)</title>
+
+      <para>If set to 1, lookup() orders the contacts left by
+      caller_preferences by the q value the callee registered and, for the
+      same q value, by how well they match the Accept-Contact predicates of
+      the request (Qa, RFC 3841 7.2.4), as 3GPP TS 24.229 5.4.3.3 step 9
+      allows ("may remove entries and reorder the target set"). A contact
+      without feature parameters (RFC 3841 7.2.3), and every contact of a
+      request without Accept-Contact, has Qa 1. RFC 3841 does not define Qa
+      for a contact that matches none of the predicates; such a contact is
+      ranked last (Qa 0). The R-URI and the branches get q values in this
+      order, higher first, so that the tm functions t_load_contacts() and
+      t_next_contacts() try the best matching contacts first; contacts equal
+      in q value and Qa share a q value and are forked in parallel.</para>
+      <para>For a contact registered without a q value, 3GPP TS 24.229
+      5.4.3.3 step 10a leaves the selection to local policy. lookup() ranks
+      it as q value 1.0, the value RFC 3841 7.2.3 gives it in the caller
+      preference algorithm. To rank such contacts otherwise, set default_q,
+      which is stored with the contact at registration.</para>
+      <para>Requires caller_preferences; Kamailio does not start with
+      caller_preferences_rank set and caller_preferences not set.</para>
+
+      <para><emphasis> Default value is 0. </emphasis> The contacts keep
+      their registered q values and order.</para>
+
+      <example>
+        <title>Set <varname>caller_preferences_rank</varname> parameter</title>
+
+        <programlisting format="linespecific">...
+modparam("tm", "contacts_avp", "tm_contacts")
+modparam("ims_registrar_scscf", "caller_preferences", 1)
+modparam("ims_registrar_scscf", "caller_preferences_rank", 1)
+...
+if (lookup("location")) {
+    t_load_contacts();
+    t_next_contacts();
+    t_relay();
+}
+...</programlisting>
+      </example>
+    </section>
+
+    <section id="ims_registrar_scscf.p.caller_preferences_max">
+      <title>caller_preferences_max (int)</title>
+
+      <para>The most Accept-Contact and Reject-Contact predicates a request
+      may have when caller_preferences is set. A request with more is
+      rejected (lookup() returns -4, to be answered with 400 Bad Request),
+      as RFC 3841 section 11 asks of a server against requests with too
+      many preference rules; RFC 3841 suggests about 20. The predicates are
+      counted while they are parsed, and parsing stops at the first one
+      above the limit. 0 accepts any number of predicates: it removes this
+      protection and is not recommended.</para>
+
+      <para><emphasis> Default value is 20. </emphasis></para>
+
+      <example>
+        <title>Set <varname>caller_preferences_max</varname> parameter</title>
+
+        <programlisting format="linespecific">...
+modparam("ims_registrar_scscf", "caller_preferences_max", 30)
+...</programlisting>
+      </example>
+    </section>
+
+    <section id="ims_registrar_scscf.p.request_disposition">
+      <title>request_disposition (int)</title>
+
+      <para>If set to 1, lookup() applies the fork-directive and the
+      parallel-directive of the Request-Disposition header field (RFC 3841
+      9.1), as 3GPP TS 24.229 5.4.3.3 step 10a describes: "no-fork" selects
+      the best contact only (highest q value, then Qa with
+      caller_preferences_rank) and appends no branch; "parallel" gives all
+      contacts the same q value, so they are forked at once; "sequential"
+      gives each contact its own q value, so t_load_contacts() and
+      t_next_contacts() try them one after the other. The highest q value
+      counts a contact registered without one as 1.0, as for
+      caller_preferences_rank. The
+      other directives of RFC 3841 9.1 are not about the selection of
+      contacts and are left to the routing script, which can read the
+      header field: proxy or redirect (whether to answer with 3xx and the
+      contacts instead of forwarding), cancel or no-cancel (whether to
+      CANCEL the other branches on a 2xx), recurse or no-recurse (whether to
+      follow 3xx responses) and queue or no-queue (whether to queue the
+      request when the callee is busy).</para>
+
+      <para><emphasis> Default value is 0. </emphasis> Request-Disposition
+      is not looked at.</para>
+
+      <example>
+        <title>Set <varname>request_disposition</varname> parameter</title>
+
+        <programlisting format="linespecific">...
+modparam("ims_registrar_scscf", "request_disposition", 1)
+...</programlisting>
+      </example>
+    </section>
+
+    <section id="ims_registrar_scscf.p.contact_instance">
+      <title>contact_instance (int)</title>
+
+      <para>If set to 1, lookup() sets the instance ID (+sip.instance) and
+      reg-id of each contact (RFC 5626) for the R-URI and the branches. The
+      tm function t_next_contacts() then puts only one contact of an
+      instance into the target set at a time and keeps the others for
+      t_next_contact_flow(), which tries another flow of the instance after
+      a 430 (Flow Failed) response (RFC 5626 5.3; 3GPP TS 24.229 5.4.3.3
+      step 10a). The order and q values of the contacts do not
+      change.</para>
+
+      <para><emphasis> Default value is 0. </emphasis> The branches carry no
+      instance ID.</para>
+
+      <example>
+        <title>Set <varname>contact_instance</varname> parameter</title>
+
+        <programlisting format="linespecific">...
+modparam("tm", "contacts_avp", "tm_contacts")
+modparam("tm", "contact_flows_avp", "tm_contact_flows")
+modparam("ims_registrar_scscf", "contact_instance", 1)
+...
+event_route[tm:branch-failure:flow] {
+    if (t_check_status("430") &amp;&amp; t_next_contact_flow())
+        t_relay();
+}
+...</programlisting>
+      </example>
+    </section>
+
     <section>
       <title>subscription_min_expires (int)</title>
 
@@ -922,6 +1103,12 @@ if (!impu_registered("location")) {
           <listitem>
             <para>-3 - Error occurred internally during processing</para>
           </listitem>
+
+          <listitem>
+            <para>-4 - Malformed Accept-Contact or Reject-Contact header when
+            caller preference filtering is enabled. Reply with 400 Bad
+            Request (RFC 3261 section 21.4.1).</para>
+          </listitem>
         </itemizedlist></para>
 
       <para>This function can be used from REQUEST_ROUTE, FAILURE_ROUTE</para>
@@ -938,6 +1125,9 @@ switch ($retcode) {
         exit;
     case -2:
         sl_send_reply("405", "Not Found");
+        exit;
+    case -4:
+        sl_send_reply("400", "Bad Request");
         exit;
 };
 ...

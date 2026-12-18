@@ -102,6 +102,11 @@ extern avp_name_t reg_callid_avp_name;
 
 extern str rcv_param;
 extern int method_filtering;
+extern int caller_preferences;
+extern int caller_preferences_rank;
+extern int caller_preferences_max;
+extern int request_disposition;
+extern int contact_instance;
 extern int path_enabled;
 extern int path_mode;
 extern int path_use_params;
