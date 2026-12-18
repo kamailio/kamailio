@@ -527,7 +527,9 @@ if (has_totag()) {
 
 4.4.  uri_param(param)
 
-   Find if Request URI has a given parameter with no value
+   Find if Request URI has a given parameter with no value. Parameter
+   names are matched case-insensitively. If a name occurs more than once,
+   any matching occurrence succeeds.
 
    Meaning of the parameters is as follows:
      * param - parameter name to look for.
@@ -543,7 +545,9 @@ if (uri_param("param1")) {
 
 4.5.  uri_param(param, value)
 
-   Find if Request URI has a given parameter with matching value
+   Find if Request URI has a given parameter with matching value.
+   Parameter names and values are matched case-insensitively. If a name
+   occurs more than once, any matching occurrence succeeds.
 
    Meaning of the parameters is as follows:
      * param - parameter name to look for.
