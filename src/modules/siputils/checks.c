@@ -263,6 +263,12 @@ int is_user(struct sip_msg *_m, char *_user, char *_str2)
 	return ki_is_user(_m, &suser);
 }
 
+static inline str siputils_uri_params(sip_uri_t *uri)
+{
+	/* with user=phone, params contains the embedded tel URI parameters */
+	return (uri->flags & URI_SIP_USER_PHONE) ? uri->sip_params : uri->params;
+}
+
 /*
  * Find if Request URI has a given parameter with no value
  */
@@ -309,10 +315,7 @@ int ki_uri_param_value(sip_msg_t *_msg, str *sparam, str *svalue)
 		return -1;
 	}
 
-	/* with user=phone, params contains the embedded tel URI parameters */
-	t = (_msg->parsed_uri.flags & URI_SIP_USER_PHONE)
-				? _msg->parsed_uri.sip_params
-				: _msg->parsed_uri.params;
+	t = siputils_uri_params(&_msg->parsed_uri);
 
 	if(parse_params(&t, CLASS_ANY, &hooks, &params) < 0) {
 		LM_ERR("ruri parameter parsing failed\n");
@@ -378,8 +381,7 @@ int ki_uri_param_any(sip_msg_t *msg, str *sparam)
 		LM_ERR("failed to parse r-uri [%.*s]\n", ouri.len, ouri.s);
 		return -1;
 	}
-	/* with user=phone, params contains the embedded tel URI parameters */
-	t = (puri.flags & URI_SIP_USER_PHONE) ? puri.sip_params : puri.params;
+	t = siputils_uri_params(&puri);
 	if(t.len <= 0) {
 		LM_DBG("no uri params [%.*s]\n", ouri.len, ouri.s);
 		return -1;
@@ -425,7 +427,7 @@ int ki_add_uri_param(struct sip_msg *_msg, str *param)
 {
 	str *cur_uri, new_uri;
 	struct sip_uri *parsed_uri;
-	char *at;
+	int prefix_len;
 
 	if(param == NULL || param->len == 0) {
 		return 1;
@@ -437,41 +439,13 @@ int ki_add_uri_param(struct sip_msg *_msg, str *param)
 	}
 
 	parsed_uri = &(_msg->parsed_uri);
-
-	/* if current ruri has no headers, pad param at the end */
-	if(parsed_uri->headers.len == 0) {
-		cur_uri = GET_RURI(_msg);
-		new_uri.len = cur_uri->len + param->len + 1;
-		if(new_uri.len > MAX_URI_SIZE) {
-			LM_ERR("new ruri too long\n");
-			return -1;
-		}
-		new_uri.s = pkg_malloc(new_uri.len);
-		if(new_uri.s == 0) {
-			PKG_MEM_ERROR;
-			return -1;
-		}
-		memcpy(new_uri.s, cur_uri->s, cur_uri->len);
-		*(new_uri.s + cur_uri->len) = ';';
-		memcpy(new_uri.s + cur_uri->len + 1, param->s, param->len);
-		if(rewrite_uri(_msg, &new_uri) == 1) {
-			goto ok;
-		} else {
-			goto nok;
-		}
-	}
-
-	/* otherwise take the long path */
-	new_uri.len = 4 + (parsed_uri->user.len ? parsed_uri->user.len + 1 : 0)
-				  + (parsed_uri->passwd.len ? parsed_uri->passwd.len + 1 : 0)
-				  + parsed_uri->host.len
-				  + (parsed_uri->port.len ? parsed_uri->port.len + 1 : 0)
-				  + parsed_uri->params.len + param->len + 1
-				  + parsed_uri->headers.len + 1;
-	if(new_uri.len > MAX_URI_SIZE) {
+	cur_uri = GET_RURI(_msg);
+	if(cur_uri->len >= MAX_URI_SIZE
+			|| param->len > MAX_URI_SIZE - cur_uri->len - 1) {
 		LM_ERR("new ruri too long\n");
 		return -1;
 	}
+	new_uri.len = cur_uri->len + param->len + 1;
 
 	new_uri.s = pkg_malloc(new_uri.len);
 	if(new_uri.s == 0) {
@@ -479,37 +453,15 @@ int ki_add_uri_param(struct sip_msg *_msg, str *param)
 		return -1;
 	}
 
-	at = new_uri.s;
-	memcpy(at, "sip:", 4);
-	at = at + 4;
-	if(parsed_uri->user.len) {
-		memcpy(at, parsed_uri->user.s, parsed_uri->user.len);
-		if(parsed_uri->passwd.len) {
-			*at = ':';
-			at = at + 1;
-			memcpy(at, parsed_uri->passwd.s, parsed_uri->passwd.len);
-			at = at + parsed_uri->passwd.len;
-		};
-		*at = '@';
-		at = at + 1;
-	}
-	memcpy(at, parsed_uri->host.s, parsed_uri->host.len);
-	at = at + parsed_uri->host.len;
-	if(parsed_uri->port.len) {
-		*at = ':';
-		at = at + 1;
-		memcpy(at, parsed_uri->port.s, parsed_uri->port.len);
-		at = at + parsed_uri->port.len;
-	}
-	memcpy(at, parsed_uri->params.s, parsed_uri->params.len);
-	at = at + parsed_uri->params.len;
-	*at = ';';
-	at = at + 1;
-	memcpy(at, param->s, param->len);
-	at = at + param->len;
-	*at = '?';
-	at = at + 1;
-	memcpy(at, parsed_uri->headers.s, parsed_uri->headers.len);
+	/* insert before URI headers without rebuilding or normalizing the URI */
+	prefix_len = parsed_uri->headers.s
+						 ? (int)(parsed_uri->headers.s - cur_uri->s - 1)
+						 : cur_uri->len;
+	memcpy(new_uri.s, cur_uri->s, prefix_len);
+	new_uri.s[prefix_len] = ';';
+	memcpy(new_uri.s + prefix_len + 1, param->s, param->len);
+	memcpy(new_uri.s + prefix_len + param->len + 1, cur_uri->s + prefix_len,
+			cur_uri->len - prefix_len);
 
 	if(rewrite_uri(_msg, &new_uri) == 1) {
 		goto ok;
@@ -563,11 +515,8 @@ int ki_uri_param_rm(sip_msg_t *msg, str *sparam)
 		LM_ERR("failed to parse r-uri [%.*s]\n", ouri.len, ouri.s);
 		return -1;
 	}
-	if(puri.sip_params.len > 0) {
-		t = puri.sip_params;
-	} else if(puri.params.len > 0) {
-		t = puri.params;
-	} else {
+	t = siputils_uri_params(&puri);
+	if(t.len <= 0) {
 		LM_DBG("no uri params [%.*s]\n", ouri.len, ouri.s);
 		return 1;
 	}
@@ -1259,7 +1208,7 @@ int get_uri_param(struct sip_msg *_msg, char *_param, char *_value)
 		return -1;
 	}
 
-	t = _msg->parsed_uri.params;
+	t = siputils_uri_params(&_msg->parsed_uri);
 
 	if(parse_params(&t, CLASS_ANY, &hooks, &plist) < 0) {
 		LM_ERR("ruri parameter parsing failed\n");
@@ -1269,7 +1218,7 @@ int get_uri_param(struct sip_msg *_msg, char *_param, char *_value)
 	params = plist;
 	while(params) {
 		if((params->name.len == param->len)
-				&& (strncmp(params->name.s, param->s, param->len) == 0)) {
+				&& (strncasecmp(params->name.s, param->s, param->len) == 0)) {
 			memset(&val, 0, sizeof(pv_value_t));
 			val.rs.s = params->body.s;
 			val.rs.len = params->body.len;
