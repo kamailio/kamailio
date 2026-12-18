@@ -32,6 +32,7 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <netdb.h>
 #include <signal.h>
 #include <errno.h>
 #include <time.h>
@@ -173,10 +174,51 @@ int sipp_validate_scenario_name(const char *scenario, int len)
  * @param port Port number to check
  * @return 0 if available, -1 if in use or error
  */
+/* fill ss from a numeric IPv4 or IPv6 address, brackets allowed */
+static int sipp_fill_sockaddr(
+		const char *ip, int port, struct sockaddr_storage *ss, socklen_t *len)
+{
+	struct addrinfo hints;
+	struct addrinfo *res = NULL;
+	char host[SIPP_MAX_IP_LEN];
+	char sport[8];
+	size_t hlen;
+
+	if(ip == NULL || port <= 0 || port > 65535) {
+		return -1;
+	}
+
+	hlen = strlen(ip);
+	if(hlen >= 2 && ip[0] == '[' && ip[hlen - 1] == ']') {
+		ip++;
+		hlen -= 2;
+	}
+	if(hlen == 0 || hlen >= sizeof(host)) {
+		return -1;
+	}
+	memcpy(host, ip, hlen);
+	host[hlen] = '\0';
+	snprintf(sport, sizeof(sport), "%d", port);
+
+	memset(&hints, 0, sizeof(hints));
+	hints.ai_family = AF_UNSPEC;
+	hints.ai_socktype = SOCK_DGRAM;
+	hints.ai_flags = AI_NUMERICHOST | AI_NUMERICSERV;
+	if(getaddrinfo(host, sport, &hints, &res) != 0 || res == NULL) {
+		return -1;
+	}
+	memcpy(ss, res->ai_addr, res->ai_addrlen);
+	*len = res->ai_addrlen;
+	freeaddrinfo(res);
+	return 0;
+}
+
+
 static int sipp_check_port_available(const char *ip, int port)
 {
 	int sock;
-	struct sockaddr_in addr;
+	struct sockaddr_storage addr;
+	socklen_t addr_len;
 	int ret;
 	int reuse = 1;
 
@@ -184,7 +226,17 @@ static int sipp_check_port_available(const char *ip, int port)
 		return -1;
 	}
 
-	sock = socket(AF_INET, SOCK_DGRAM, 0);
+	if(sipp_fill_sockaddr(ip, port, &addr, &addr_len) < 0) {
+		/* If IP parsing fails, try binding to INADDR_ANY */
+		struct sockaddr_in *sin = (struct sockaddr_in *)&addr;
+		memset(&addr, 0, sizeof(addr));
+		sin->sin_family = AF_INET;
+		sin->sin_port = htons(port);
+		sin->sin_addr.s_addr = INADDR_ANY;
+		addr_len = sizeof(*sin);
+	}
+
+	sock = socket(addr.ss_family, SOCK_DGRAM, 0);
 	if(sock < 0) {
 		LM_WARN("failed to create socket for port check: %s\n",
 				strerror(errno));
@@ -194,15 +246,7 @@ static int sipp_check_port_available(const char *ip, int port)
 	/* Allow reuse to avoid TIME_WAIT issues */
 	setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
 
-	memset(&addr, 0, sizeof(addr));
-	addr.sin_family = AF_INET;
-	addr.sin_port = htons(port);
-	if(inet_pton(AF_INET, ip, &addr.sin_addr) <= 0) {
-		/* If IP parsing fails, try binding to INADDR_ANY */
-		addr.sin_addr.s_addr = INADDR_ANY;
-	}
-
-	ret = bind(sock, (struct sockaddr *)&addr, sizeof(addr));
+	ret = bind(sock, (struct sockaddr *)&addr, addr_len);
 	close(sock);
 
 	if(ret < 0) {
@@ -1847,7 +1891,8 @@ void sipp_test_cleanup(void)
 /* new socket per command: fds are per-process, test list is shared */
 static int sipp_control_send(const char *ip, int port, char cmd)
 {
-	struct sockaddr_in addr;
+	struct sockaddr_storage addr;
+	socklen_t addr_len;
 	int sock;
 	ssize_t sent;
 
@@ -1855,21 +1900,18 @@ static int sipp_control_send(const char *ip, int port, char cmd)
 		return -1; /* Remote control not enabled */
 	}
 
-	memset(&addr, 0, sizeof(addr));
-	addr.sin_family = AF_INET;
-	addr.sin_port = htons(port);
-	if(inet_pton(AF_INET, ip, &addr.sin_addr) <= 0) {
+	if(sipp_fill_sockaddr(ip, port, &addr, &addr_len) < 0) {
 		LM_ERR("invalid local IP address: %s\n", ip);
 		return -1;
 	}
 
-	sock = socket(AF_INET, SOCK_DGRAM, 0);
+	sock = socket(addr.ss_family, SOCK_DGRAM, 0);
 	if(sock < 0) {
 		LM_ERR("failed to create UDP control socket: %s\n", strerror(errno));
 		return -1;
 	}
 
-	sent = sendto(sock, &cmd, 1, 0, (struct sockaddr *)&addr, sizeof(addr));
+	sent = sendto(sock, &cmd, 1, 0, (struct sockaddr *)&addr, addr_len);
 	if(sent != 1) {
 		LM_ERR("failed to send control command to %s:%d: %s\n", ip, port,
 				strerror(errno));
