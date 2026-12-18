@@ -309,7 +309,10 @@ int ki_uri_param_value(sip_msg_t *_msg, str *sparam, str *svalue)
 		return -1;
 	}
 
-	t = _msg->parsed_uri.params;
+	/* with user=phone, params contains the embedded tel URI parameters */
+	t = (_msg->parsed_uri.flags & URI_SIP_USER_PHONE)
+				? _msg->parsed_uri.sip_params
+				: _msg->parsed_uri.params;
 
 	if(parse_params(&t, CLASS_ANY, &hooks, &params) < 0) {
 		LM_ERR("ruri parameter parsing failed\n");
@@ -379,11 +382,9 @@ int ki_uri_param_any(sip_msg_t *msg, str *sparam)
 		LM_ERR("failed to parse r-uri [%.*s]\n", ouri.len, ouri.s);
 		return -1;
 	}
-	if(puri.sip_params.len > 0) {
-		t = puri.sip_params;
-	} else if(puri.params.len > 0) {
-		t = puri.params;
-	} else {
+	/* with user=phone, params contains the embedded tel URI parameters */
+	t = (puri.flags & URI_SIP_USER_PHONE) ? puri.sip_params : puri.params;
+	if(t.len <= 0) {
 		LM_DBG("no uri params [%.*s]\n", ouri.len, ouri.s);
 		return -1;
 	}
