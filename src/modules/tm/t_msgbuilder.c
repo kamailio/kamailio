@@ -328,7 +328,7 @@ char *build_local_reparse(tm_cell_t *Trans, unsigned int branch,
 	char *invite_buf, *invite_buf_end;
 	char *cancel_buf;
 	char *s, *s1, *d; /* source and destination buffers */
-	short invite_len;
+	int invite_len;
 	enum _hdr_types_t hf_type;
 	int first_via, to_len;
 	int cancel_buf_len;
@@ -342,7 +342,7 @@ char *build_local_reparse(tm_cell_t *Trans, unsigned int branch,
 	invite_buf = Trans->uac[branch].request.buffer;
 	invite_len = Trans->uac[branch].request.buffer_len;
 
-	if(!invite_buf || invite_len <= 0) {
+	if(!invite_buf || invite_len <= 7) {
 		LM_ERR("INVITE is missing\n");
 		goto error;
 	}
