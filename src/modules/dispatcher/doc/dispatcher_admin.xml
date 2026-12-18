@@ -3275,6 +3275,31 @@ event_route[dispatcher:dst-up] {
 ...
 </programlisting>
     </section>
+        <section>
+            <title>
+            <function moreinfo="none">tm:local-request</function>
+            </title>
+            <para>
+			The keepalive requests are sent by the tm module, therefore
+			event_route[tm:local-request] is executed for them. Inside it,
+			$dsv(uri), $dsv(setid) and $dsv(attrs) return the URI, the set id
+			and the attributes of the destination being probed. This allows
+			to tell apart destinations sharing the same address, for example
+			to add a different header for each of them. The same variables
+			are also available in event_route[dispatcher:dst-down] and
+			event_route[dispatcher:dst-up].
+            </para>
+        <programlisting  format="linespecific">
+...
+event_route[tm:local-request] {
+    if(is_method("OPTIONS") &amp;&amp; $dsv(attrs) != $null) {
+        xinfo("probing $dsv(uri) in set $dsv(setid)"
+              " - peerid: $(dsv(attrs){param.value,peerid})\n");
+    }
+}
+...
+</programlisting>
+    </section>
     </section>
 
 </chapter>

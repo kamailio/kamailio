@@ -5187,6 +5187,9 @@ int ds_update_state(sip_msg_t *msg, int group, str *address, str *iuid,
 				}
 			}
 
+			if(rctx != NULL) {
+				rctx->attrs = idx->dlist[i].attrs.body;
+			}
 
 			if((ds_event_callback_mode == DS_EVRTMODE_RUNTIME)
 					|| ((ds_event_callback_mode & DS_EVRTMODE_OPTIONS) == 0)
@@ -5267,6 +5270,7 @@ static void ds_run_route(sip_msg_t *msg, str *uri, char *route, ds_rctx_t *rctx)
 	sip_msg_t *fmsg = NULL;
 	sr_kemi_eng_t *keng = NULL;
 	str evname;
+	ds_rctx_t *backup_rctx;
 
 	if(route == NULL) {
 		LM_ERR("bad route\n");
@@ -5302,6 +5306,7 @@ static void ds_run_route(sip_msg_t *msg, str *uri, char *route, ds_rctx_t *rctx)
 	}
 
 	if(rt >= 0 || ds_event_callback.len > 0) {
+		backup_rctx = _ds_rctx;
 		_ds_rctx = rctx;
 		backup_rt = get_route_type();
 		set_route_type(REQUEST_ROUTE);
@@ -5320,7 +5325,7 @@ static void ds_run_route(sip_msg_t *msg, str *uri, char *route, ds_rctx_t *rctx)
 			}
 		}
 		set_route_type(backup_rt);
-		_ds_rctx = NULL;
+		_ds_rctx = backup_rctx;
 	}
 	reset_uri(fmsg);
 }
@@ -6141,10 +6146,13 @@ void ds_ping_set(ds_set_t *node)
 {
 	uac_req_t uac_r;
 	int i, j;
+	int rc;
 	str ping_from;
 	str obproxy;
 	int state;
 	ds_rctx_t rctx;
+	ds_rctx_t prctx;
+	ds_rctx_t *backup_rctx;
 	char ftbuf[64];
 	str ftag;
 
@@ -6231,9 +6239,19 @@ void ds_ping_set(ds_set_t *node)
 
 			gettimeofday(&node->dlist[j].latency_stats.start, NULL);
 
-			if(tmb.t_request(&uac_r, &node->dlist[j].uri, &node->dlist[j].uri,
-					   &ping_from, &obproxy)
-					< 0) {
+			memset(&prctx, 0, sizeof(ds_rctx_t));
+			prctx.uri = node->dlist[j].uri;
+			prctx.setid = node->id;
+			prctx.attrs = node->dlist[j].attrs.body;
+			backup_rctx = _ds_rctx;
+			_ds_rctx = &prctx;
+
+			rc = tmb.t_request(&uac_r, &node->dlist[j].uri, &node->dlist[j].uri,
+					&ping_from, &obproxy);
+
+			_ds_rctx = backup_rctx;
+
+			if(rc < 0) {
 				LM_ERR("unable to ping [%.*s] in group [%d]\n",
 						node->dlist[j].uri.len, node->dlist[j].uri.s, node->id);
 				state = DS_TRYING_DST;
