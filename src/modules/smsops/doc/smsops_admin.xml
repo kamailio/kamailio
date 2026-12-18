@@ -93,6 +93,114 @@ smsdump();
 </programlisting>
 		</example>
 		</section>
+		<section id="smsops.f.cpim_parse">
+		<title><function moreinfo="none">cpim_parse(text)</function></title>
+		<para>Gives <emphasis>$cpim</emphasis> a Message/CPIM document
+		(RFC 3862) to read instead of the body of the SIP message: the
+		content of an MSRP SEND (RFC 4975) or a message kept in a
+		database, for example. It holds while the same SIP message (or
+		the same event of a route without one) is processed; with the
+		next one <emphasis>$cpim</emphasis> reads the SIP body again.</para>
+		<para>Returns 1 when the text is a well-formed Message/CPIM, else
+		-1; <emphasis>$cpim</emphasis> is null then.</para>
+		<para>The parameter can contain variables.</para>
+		<para>This function can be used from ANY_ROUTE.</para>
+		<para>Also available in KEMI as
+		<emphasis>smsops.cpim_parse(text)</emphasis>, with the same return
+		values and source lifetime.</para>
+		<example>
+		<title><function>cpim_parse()</function> usage</title>
+		<programlisting format="linespecific">
+...
+event_route[msrp:frame-in] {
+	if (cpim_parse("$msrp(body)") &amp;&amp; $cpim(content_type) =~ "^message/imdn") {
+		xlog("notification for $cpim(h=imdn.Message-ID)\n");
+	}
+}
+...
+</programlisting>
+		</example>
+		</section>
+		<section id="smsops.f.cpim_build">
+		<title><function moreinfo="none">cpim_build(var, from, to, imdn, ctype, body)</function></title>
+		<para>Writes a Message/CPIM document (RFC 3862) to the variable
+		<emphasis>var</emphasis>, with CR LF line ends and the
+		Content-Length of the content in octets:</para>
+		<itemizedlist>
+		<listitem><para><emphasis>from</emphasis>,
+		<emphasis>to</emphasis> - the From and To headers (RFC 3862 3.3):
+		a URI, written in angle brackets, or a name-addr as it is. Both
+		are needed.</para></listitem>
+		<listitem><para><emphasis>imdn</emphasis> -
+		"[id][;disposition[;datetime]]": the imdn.Message-ID and
+		imdn.Disposition-Notification headers (RFC 5438 6.2, 6.3), with an
+		NS header for the namespace urn:ietf:params:imdn; a disposition
+		needs an ID. The DateTime header (RFC 3862 3.3.4) is datetime,
+		else the current time (UTC). Empty: no IMDN headers.</para></listitem>
+		<listitem><para><emphasis>ctype</emphasis> - the Content-Type of
+		the content. For message/imdn+xml the header Content-Disposition:
+		notification is added (RFC 5438 7.2.1.1).</para></listitem>
+		<listitem><para><emphasis>body</emphasis> - the content, which can
+		be empty.</para></listitem>
+		</itemizedlist>
+		<para>A header value with a line end is refused. Returns 1, or -1
+		on error.</para>
+		<para>All parameters but the first can contain variables.</para>
+		<para>This function can be used from ANY_ROUTE.</para>
+		<para>Also available in KEMI as
+		<emphasis>smsops.cpim_build()</emphasis>, with the same arguments and
+		return values. The first argument is a string containing the name
+		of the writable destination variable, for example
+		<quote>$var(result)</quote>.</para>
+		<example>
+		<title><function>cpim_build()</function> usage</title>
+		<programlisting format="linespecific">
+...
+# a short message as chat message, asking for a delivery notification
+cpim_build("$var(cpim)", "tel:$var(from)", "tel:$var(to)",
+		"sms$var(id);positive-delivery", "text/plain;charset=UTF-8",
+		"$var(text)");
+...
+</programlisting>
+		</example>
+		</section>
+		<section id="smsops.f.imdn_build">
+		<title><function moreinfo="none">imdn_build(var, id, datetime, status)</function></title>
+		<para>Writes an IMDN document (RFC 5438 7.2.1.1, content type
+		message/imdn+xml) to the variable <emphasis>var</emphasis>:</para>
+		<itemizedlist>
+		<listitem><para><emphasis>id</emphasis> - the imdn.Message-ID of
+		the message notified on, written with XML entities.</para></listitem>
+		<listitem><para><emphasis>datetime</emphasis> - the DateTime
+		header of the original message (RFC 5438 11.1.2); required so
+		the notification identifies the original sending time.</para></listitem>
+		<listitem><para><emphasis>status</emphasis> - "delivered",
+		"failed" (delivery notification), "displayed" (display
+		notification), "processed", "stored" (processing notification),
+		or "kind:status" with kind delivery, display or processing, for
+		example "display:forbidden".</para></listitem>
+		</itemizedlist>
+		<para>Returns 1, or -1 on error.</para>
+		<para>All parameters but the first can contain variables.</para>
+		<para>This function can be used from ANY_ROUTE.</para>
+		<para>Also available in KEMI as
+		<emphasis>smsops.imdn_build()</emphasis>, with the same arguments and
+		return values. The first argument is a string containing the name
+		of the writable destination variable, for example
+		<quote>$var(result)</quote>.</para>
+		<example>
+		<title><function>imdn_build()</function> usage</title>
+		<programlisting format="linespecific">
+...
+# the delivery notification for an instant message sent on as short
+# message (3GPP TS 29.311 6.1.5.5.2)
+imdn_build("$var(xml)", "$var(mid)", "$var(sent)", "delivered");
+cpim_build("$var(cpim)", "tel:$var(to)", "tel:$var(from)",
+		"$var(own_id)", "message/imdn+xml", "$var(xml)");
+...
+</programlisting>
+		</example>
+		</section>
 	</section><!-- end of functions -->
 
 	<section>
@@ -105,6 +213,8 @@ smsdump();
 		<para><emphasis>$smsbody</emphasis></para>
 		<para><emphasis>$rpdata(key)</emphasis></para>
 		<para><emphasis>$tpdu(key)</emphasis></para>
+		<para><emphasis>$smsparts</emphasis></para>
+		<para><emphasis>$cpim(key)</emphasis></para>
 	</listitem>
 	</itemizedlist>
 	<para>The text in <emphasis>$tpdu(payload)</emphasis> is UTF-8. It is
@@ -230,6 +340,96 @@ smsdump();
 		"received" or 70 "validity period expired".</para>
 	</listitem>
 	</itemizedlist>
+	<para><emphasis>$cpim(key)</emphasis> reads the body of a SIP MESSAGE
+	of type message/cpim (RFC 3862), the format of an instant message that
+	a gateway interworks with short messages (3GPP TS 29.311), or the text
+	given to <emphasis>cpim_parse()</emphasis>. It is null when the SIP
+	body is not of type message/cpim, when it or the text cannot be parsed,
+	or when it does not have the header. It extracts the supported fields; it does
+	not validate every CPIM extension or the encapsulated content. Namespace
+	declarations are scanned within the message header block without a
+	fixed prefix-count limit.</para>
+	<itemizedlist>
+	<listitem>
+		<para><emphasis>$cpim(from)</emphasis>,
+		<emphasis>$cpim(to)</emphasis> - the URI of the From and of the
+		first To header. <emphasis>$cpim(datetime)</emphasis> - the
+		DateTime header.</para>
+	</listitem>
+	<listitem>
+		<para><emphasis>$cpim(message_id)</emphasis> - the Message-ID
+		header of the namespace urn:ietf:params:imdn (RFC 5438), whatever
+		prefix the NS header of the message gives that namespace.
+		<emphasis>$cpim(message_id_xml)</emphasis> - the same with the
+		characters &amp; &lt; &gt; written as XML entities, for the
+		&lt;message-id&gt; element of a notification. An empty Message-ID is
+		refused.</para>
+	</listitem>
+	<listitem>
+		<para><emphasis>$cpim(disposition)</emphasis> - the
+		Disposition-Notification header as received.
+		<emphasis>$cpim(notify)</emphasis> - the notifications it asks for
+		as a number: 1 positive-delivery, 2 negative-delivery, 4 display,
+		8 processing, added up; 0 for none.</para>
+	</listitem>
+	<listitem>
+		<para><emphasis>$cpim(content_type)</emphasis>,
+		<emphasis>$cpim(content_disposition)</emphasis>,
+		<emphasis>$cpim(encoding)</emphasis> - the Content-Type,
+		Content-Disposition and Content-Transfer-Encoding headers of the
+		content, with MIME continuation lines unfolded.
+		<emphasis>$cpim(body)</emphasis> - the raw content. Transfer encoding
+		and character set conversion are not performed; handle these before
+		using the content as a UTF-8 SMS payload. A notification has the content type
+		message/imdn+xml and the content disposition "notification".</para>
+	</listitem>
+	<listitem>
+		<para><emphasis>$cpim(h=name)</emphasis> - the first message
+		header with that name, as it is. A name with a prefix,
+		"prefix.Name", is found by its namespace (RFC 3862 3.4): the prefix
+		"imdn" stands for urn:ietf:params:imdn (RFC 5438), whatever prefix
+		the document gives it; another prefix is the namespace the
+		document declares for it. A name without a prefix is a header of
+		the default namespace (From, To, cc, DateTime, Subject). Message
+		header names are case sensitive (RFC 3862 3.1).
+		<emphasis>$cpim(ch=name)</emphasis> - the first header of the
+		content with that name, for example Content-Length, with MIME
+		continuation lines unfolded; these names are compared without
+		case.</para>
+	</listitem>
+	</itemizedlist>
+	<para>Unfolded MIME fields and XML-escaped Message-IDs use the core PV
+	buffer, configured by <emphasis>pv_buffer_size</emphasis>. Their output
+	including a terminating NUL must fit; otherwise the result is null and
+	a debug message records the limit. The raw body is bounded by the SIP
+	Content-Length when present. For datagram transports such as UDP, an
+	absent Content-Length means the body ends at the datagram boundary
+	(RFC 3261 section 18.3). Stream transports require Content-Length;
+	framing is handled by the core. The raw body is not copied into the PV
+	buffer. An empty encapsulated body and a
+	notification mask of zero are valid.</para>
+	<example>
+	<title>An instant message sent on as short message</title>
+	<programlisting format="linespecific">
+...
+# This example accepts UTF-8 text with no transfer encoding,
+# or with an identity encoding. Handle other formats separately.
+if (is_method("MESSAGE") &amp;&amp; $cT =~ "^message/cpim"
+		&amp;&amp; $cpim(content_type) =~ "^text/plain;[ \t]*charset=utf-8$"
+		&amp;&amp; ($cpim(encoding) == $null
+			|| $cpim(encoding) =~ "^(7bit|8bit|binary)$")) {
+	$tpdu(auto_alphabet) = 1;
+	$tpdu(payload) = $cpim(body);
+	$var(delivery) = $cpim(notify) &amp; 3;
+	if ($var(delivery) != 0) {
+		# TP-SRI: the sender asked for a delivery notification
+		$tpdu(flags) = 32;
+	}
+	...
+}
+...
+</programlisting>
+	</example>
 	</section>
 
 </chapter>
