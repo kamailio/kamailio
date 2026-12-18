@@ -1396,6 +1396,11 @@ static int pv_get_dsv(sip_msg_t *msg, pv_param_t *param, pv_value_t *res)
 			return pv_get_null(msg, param, res);
 		case 4:
 			return pv_get_sintval(msg, param, res, rctx->setid);
+		case 5:
+			if(rctx->attrs.s != NULL && rctx->attrs.len > 0) {
+				return pv_get_strval(msg, param, res, &rctx->attrs);
+			}
+			return pv_get_null(msg, param, res);
 		default:
 			return pv_get_null(msg, param, res);
 	}
@@ -1425,6 +1430,8 @@ static int pv_parse_dsv(pv_spec_p sp, str *in)
 		case 5:
 			if(strncmp(in->s, "flags", 5) == 0)
 				sp->pvp.pvn.u.isname.name.n = 2;
+			else if(strncmp(in->s, "attrs", 5) == 0)
+				sp->pvp.pvn.u.isname.name.n = 5;
 			else if(strncmp(in->s, "setid", 5) == 0)
 				sp->pvp.pvn.u.isname.name.n = 4;
 			else if(strncmp(in->s, "group", 5) == 0)
