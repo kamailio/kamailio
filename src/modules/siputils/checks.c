@@ -321,25 +321,21 @@ int ki_uri_param_value(sip_msg_t *_msg, str *sparam, str *svalue)
 
 	for(pit = params; pit; pit = pit->next) {
 		if((pit->name.len == sparam->len)
-				&& (strncmp(pit->name.s, sparam->s, sparam->len) == 0)) {
+				&& (strncasecmp(pit->name.s, sparam->s, sparam->len) == 0)) {
 			if(svalue) {
 				if((svalue->len == pit->body.len)
-						&& strncmp(svalue->s, pit->body.s, svalue->len) == 0) {
+						&& strncasecmp(svalue->s, pit->body.s, svalue->len)
+								   == 0) {
 					goto ok;
-				} else {
-					goto nok;
 				}
 			} else {
-				if(pit->body.len > 0) {
-					goto nok;
-				} else {
+				if(pit->body.len == 0) {
 					goto ok;
 				}
 			}
 		}
 	}
 
-nok:
 	free_params(params);
 	return -1;
 
