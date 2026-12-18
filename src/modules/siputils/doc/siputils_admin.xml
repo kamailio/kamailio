@@ -477,7 +477,10 @@ add_uri_param("nat=yes");
 		<function moreinfo="none">get_uri_param(name, var)</function>
 		</title>
 		<para>
-		Get the value of RURI parameter.
+		Get the value of a Request URI parameter. For a SIP URI with
+		user=phone, this reads the SIP URI parameters, not the embedded
+		telephone parameters in the userpart. Parameter names are matched
+		case-insensitively.
 		</para>
 		<para>Meaning of the parameters is as follows:</para>
 		<itemizedlist>
@@ -506,7 +509,9 @@ get_uri_param("nat", "$var(nat)");
 		<function moreinfo="none">uri_param_rm(param)</function>
 		</title>
 		<para>
-		Remove parameter from Request URI.
+		Remove a parameter from the Request URI. For a SIP URI with
+		user=phone, this removes a SIP URI parameter, not an embedded
+		telephone parameter in the userpart.
 		</para>
 		<para>Meaning of the parameters is as follows:</para>
 		<itemizedlist>
