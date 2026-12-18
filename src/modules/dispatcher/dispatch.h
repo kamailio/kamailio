@@ -106,6 +106,7 @@ typedef struct ds_rctx
 	str reason;
 	str uri;
 	int setid;
+	str attrs;
 } ds_rctx_t;
 
 /** result of a hashing operation */
