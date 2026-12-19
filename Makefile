@@ -64,7 +64,21 @@ cleanall pureall:
 # Archive settings; use values from the configured CMake build.
 TAR ?= tar
 CMAKE ?= cmake
-BUILD_DIR ?= build
+BUILD_DIR ?= $(if $(filter Darwin,$(shell uname -s)),buildmac,build)
+ifneq ($(origin build),undefined)
+BUILD_DIR := $(build)
+endif
+
+# Prefer prefix over PREFIX when both are supplied.
+CFG_PREFIX = $(if $(filter undefined,$(origin prefix)),$(PREFIX),$(prefix))
+CFG_ARGS = $(if $(CFG_PREFIX),"-DCMAKE_INSTALL_PREFIX=$(CFG_PREFIX)") \
+	$(if $(filter-out undefined,$(origin include_modules)),"-DINCLUDE_MODULES=$(include_modules)") \
+	$(if $(filter-out undefined,$(origin exclude_modules)),"-DEXCLUDE_MODULES=$(exclude_modules)") \
+	$(if $(filter-out undefined,$(origin verbose)),"-DVERBOSE=$(verbose)")
+
+.PHONY: cfg
+cfg:
+	$(CMAKE) -S . -B "$(BUILD_DIR)" $(CFG_ARGS)
 
 GET_CMAKE_VAR = get_cmake_var() { \
 	output=$$(varname="$$1" $(CMAKE) --build "$(BUILD_DIR)" \
