@@ -110,6 +110,8 @@ extern struct tm_binds tmb;
 /* if set - delete unused tunnels before every registration */
 #define IPSEC_CREATE_DELETE_UNUSED_TUNNELS 0x01
 
+#define IPSEC_CK_IK_HEX_LEN 32
+
 int bind_ipsec_pcscf(ipsec_pcscf_api_t *api)
 {
 	if(!api) {
@@ -437,14 +439,14 @@ static int get_ck_ik(const struct sip_msg *m, str *ck, str *ik)
 	www_auth = cscf_get_authenticate((sip_msg_t *)m, &www_auth_hdr);
 
 	*ck = get_www_auth_param("ck", www_auth);
-	if(ck->len == 0) {
-		LM_ERR("Error getting CK\n");
+	if(ck->len != IPSEC_CK_IK_HEX_LEN) {
+		LM_ERR("Error getting CK, length %d\n", ck->len);
 		return -1;
 	}
 
 	*ik = get_www_auth_param("ik", www_auth);
-	if(ik->len == 0) {
-		LM_ERR("Error getting IK\n");
+	if(ik->len != IPSEC_CK_IK_HEX_LEN) {
+		LM_ERR("Error getting IK, length %d\n", ik->len);
 		return -1;
 	}
 
