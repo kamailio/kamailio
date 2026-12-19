@@ -800,6 +800,11 @@ int add_security_server_header(struct sip_msg *m, ipsec_t *s)
 			"d;alg=%.*s;ealg=%.*s\r\n",
 			s->spi_pc, s->spi_ps, s->port_pc, s->port_ps, s->r_alg.len,
 			s->r_alg.s, s->r_ealg.len, s->r_ealg.s);
+	if(sec_header->len < 0 || sec_header->len >= (int)sizeof(sec_hdr_buf) - 1) {
+		LM_ERR("Error building security header (len %d)\n", sec_header->len);
+		pkg_free(sec_header);
+		return -1;
+	}
 
 	// copy to the header and add
 	if((sec_header->s = pkg_malloc(sec_header->len)) == NULL) {
