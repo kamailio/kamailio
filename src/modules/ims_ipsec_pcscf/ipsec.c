@@ -434,7 +434,8 @@ int add_sa(struct mnl_socket *nl_sock, const struct ip_addr *src_addr_param,
 	}
 
 	mnl_attr_put(l_nlh, XFRMA_ALG_AUTH,
-			sizeof(struct xfrm_algo) + l_auth_algo->alg_key_len, l_auth_algo);
+			sizeof(struct xfrm_algo) + (l_auth_algo->alg_key_len + 7) / 8,
+			l_auth_algo);
 
 	// add encription algorithm for this SA
 	l_enc_algo = (struct xfrm_algo *)l_enc_algo_buf;
@@ -466,7 +467,8 @@ int add_sa(struct mnl_socket *nl_sock, const struct ip_addr *src_addr_param,
 	}
 
 	mnl_attr_put(l_nlh, XFRMA_ALG_CRYPT,
-			sizeof(struct xfrm_algo) + l_enc_algo->alg_key_len, l_enc_algo);
+			sizeof(struct xfrm_algo) + (l_enc_algo->alg_key_len + 7) / 8,
+			l_enc_algo);
 
 send:
 	// Start the outbound sequence number somewhere other than 1: an SA put
