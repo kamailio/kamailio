@@ -80,6 +80,48 @@ CFG_ARGS = $(if $(CFG_PREFIX),"-DCMAKE_INSTALL_PREFIX=$(CFG_PREFIX)") \
 cfg:
 	$(CMAKE) -S . -B "$(BUILD_DIR)" $(CFG_ARGS)
 
+.PHONY: modules
+modules: export REQUESTED_MODULE := $(strip $(modules))
+modules:
+	@set -e; \
+		module=$$REQUESTED_MODULE; \
+		if [ -n "$$module" ]; then \
+			module=$${module#src/modules/}; \
+			case "$$module" in ''|*[!A-Za-z0-9_-]*) \
+				echo "invalid module name: $$module" >&2; exit 1;; \
+			esac; \
+			test -f "src/modules/$$module/CMakeLists.txt" || \
+				{ echo "unknown module: $$module" >&2; exit 1; }; \
+		fi; \
+		if [ ! -f "$(BUILD_DIR)/CMakeCache.txt" ]; then $(MAKE) cfg; fi; \
+		if [ -z "$$module" ]; then \
+			$(CMAKE) --build "$(BUILD_DIR)" --target modules; \
+		else \
+			target_exists() { \
+				printf '%s\n' "$$help_output" | awk -v target="$$module" \
+					'($$1 == "..." && $$2 == target) || $$1 == (target ":") \
+					{ found = 1 } END { exit !found }'; \
+			}; \
+			help_output=$$($(CMAKE) --build "$(BUILD_DIR)" --target help); \
+			if ! target_exists; then \
+				included=$$(sed -n 's/^INCLUDE_MODULES:STRING=//p' "$(BUILD_DIR)/CMakeCache.txt"); \
+				excluded=$$(sed -n 's/^EXCLUDE_MODULES:STRING=//p' "$(BUILD_DIR)/CMakeCache.txt"); \
+				case " $$included " in *" $$module "*) ;; \
+					*) included="$${included:+$$included }$$module";; \
+				esac; \
+				new_excluded=; \
+				for item in $$excluded; do \
+					if [ "$$item" != "$$module" ]; then \
+						new_excluded="$${new_excluded:+$$new_excluded }$$item"; \
+					fi; \
+				done; \
+				$(MAKE) cfg "include_modules=$$included" "exclude_modules=$$new_excluded"; \
+				help_output=$$($(CMAKE) --build "$(BUILD_DIR)" --target help); \
+				target_exists || { echo "module target unavailable: $$module" >&2; exit 1; }; \
+			fi; \
+			$(CMAKE) --build "$(BUILD_DIR)" --target "$$module"; \
+		fi
+
 GET_CMAKE_VAR = get_cmake_var() { \
 	output=$$(varname="$$1" $(CMAKE) --build "$(BUILD_DIR)" \
 		--target print-var 2>&1) || \
