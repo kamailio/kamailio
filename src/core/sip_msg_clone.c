@@ -1038,7 +1038,7 @@ int sip_msg_copy(sip_msg_t *imsg, sip_msg_t *omsg, unsigned int flags)
 	omsg->set_global_address = imsg->set_global_address;
 	omsg->set_global_port = imsg->set_global_port;
 	omsg->flags = imsg->flags;
-	omsg->msg_flags = imsg->msg_flags;
+	omsg->msg_flags = imsg->msg_flags & ~FL_SHM_CLONE;
 	memcpy(omsg->xflags, imsg->xflags, KSR_XFLAGS_SIZE * sizeof(flag_t));
 	omsg->hash_index = imsg->hash_index;
 	omsg->force_send_socket = imsg->force_send_socket;
