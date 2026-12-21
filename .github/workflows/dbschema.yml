@@ -30,7 +30,7 @@ jobs:
           .github/scripts/dbschema.sh
         shell: bash
       - name: Commit and push changes
-        uses: devops-infra/action-commit-push@v1.5.0
+        uses: devops-infra/action-commit-push@v1.5.1
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           commit_message: "kamctl: regenerate db table definitions [skip ci]"
