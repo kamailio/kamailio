@@ -37,7 +37,7 @@ jobs:
           user_name: "Kamailio Dev"
           user_email: "kamailio.dev@kamailio.org"
       - name: Create pull request
-        uses: devops-infra/action-pull-request@v1.4.0
+        uses: devops-infra/action-pull-request@v1.4.1
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           title: "kamctl: regenerate db table definitions"
