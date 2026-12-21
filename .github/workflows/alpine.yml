@@ -141,7 +141,6 @@ jobs:
             export use_testing=true
           fi
 
-          make cfg
           make -C pkg/kamailio apk
           abuild -C pkg/kamailio/alpine -r
           doas mkdir -p /mnt/context/${apkArch}/apk_files
