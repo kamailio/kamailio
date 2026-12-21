@@ -27,6 +27,7 @@
 #ifdef EXTRA_DEBUG
 #include <assert.h>
 #endif
+#include <stdint.h>
 #include "../../core/comp_defs.h"
 #include "../../core/hash_func.h"
 #include "../../core/globals.h"
@@ -330,10 +331,12 @@ char *build_local_reparse(tm_cell_t *Trans, unsigned int branch,
 	char *invite_buf, *invite_buf_end;
 	char *cancel_buf;
 	char *s, *s1, *d; /* source and destination buffers */
+	char *scan, *next;
 	int invite_len;
 	enum _hdr_types_t hf_type;
 	int first_via, to_len;
 	int cancel_buf_len;
+	uint64_t required_len;
 	int reason_len, code_len;
 	struct hdr_field *reas1, *reas_last, *hdr;
 	int hadded = 0;
@@ -390,16 +393,39 @@ char *build_local_reparse(tm_cell_t *Trans, unsigned int branch,
 	invite_buf_end = invite_buf + invite_len;
 	s = invite_buf;
 
-	/* Allocate memory for the new message.
-	The new request will be smaller than the INVITE, so the same size is enough.
-	I just extend it with the length of new To HF to be sure.
-	Ugly, but we avoid lots of checks and memory allocations this way */
+	/* The INVITE length covers copied headers. Account for Content-Length
+	 * headers whose replacement (name + ": 0" + CRLF) is longer than the
+	 * original line, notably compact "l:0" headers. */
 	to_len = to ? to->len : 0;
-	cancel_buf_len = invite_len + to_len + reason_len;
+	if(to_len < 0 || reason_len < 0) {
+		LM_ERR("invalid reparsed request length\n");
+		goto error;
+	}
+	required_len = (uint64_t)invite_len + to_len + reason_len;
+	scan = eat_line(invite_buf, invite_len);
+	while(scan < invite_buf_end && *scan != '\r' && *scan != '\n') {
+		s1 = scan;
+		scan = lw_get_hf_name(scan, invite_buf_end, &hf_type);
+		next = lw_next_line(scan, invite_buf_end);
+		if(next <= s1) {
+			LM_ERR("invalid INVITE header line\n");
+			goto error;
+		}
+		if(hf_type == HDR_CONTENTLENGTH_T
+				&& (scan - s1) + 3 + CRLF_LEN > next - s1) {
+			required_len += (scan - s1) + 3 + CRLF_LEN - (next - s1);
+		}
+		scan = next;
+	}
 
 	if((imsg != NULL) && (tm_headers_mode & TM_CANCEL_HEADERS_COPY)) {
-		cancel_buf_len += imsg->len;
+		required_len += imsg->len;
 	}
+	if(required_len >= BUF_SIZE) {
+		LM_ERR("reparsed request too large\n");
+		goto error;
+	}
+	cancel_buf_len = (int)required_len;
 	cancel_buf = shm_malloc(sizeof(char) * cancel_buf_len);
 	if(!cancel_buf) {
 		SHM_MEM_ERROR;
