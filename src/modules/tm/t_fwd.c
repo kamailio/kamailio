@@ -354,22 +354,17 @@ static int prepare_new_uac(struct cell *t, struct sip_msg *i_req, int branch,
 		send_socket_map = i_req->force_send_socket_map;
 	}
 
-	/* ... we calculate branch ... */
-	if(!t_calc_branch(
-			   t, branch, i_req->add_to_branch_s, &i_req->add_to_branch_len)) {
-		LM_ERR("branch computation failed\n");
-		ret = E_UNSPEC;
-		goto error00;
-	}
-
 	/* dup lumps
 	 * TODO: clone lumps only if needed */
 	/* lumps can be set outside of the lock, make sure that we read
 	 * the up-to-date values */
 	membar_depends();
 
+	/* a DNS fallback can pass the transaction's shared request here. Route
+	 * actions and message building may parse or modify it, leaving pkg
+	 * pointers in shared memory for another worker to dereference */
 	if((ksr_msg_apply_changes_mode == 1)
-			|| (i_req->msg_flags & FL_MSG_APPLY_CHANGES)) {
+			|| (i_req->msg_flags & (FL_MSG_APPLY_CHANGES | FL_SHM_CLONE))) {
 		l_copy = 1;
 	}
 	if(l_copy == 1) {
@@ -388,6 +383,13 @@ static int prepare_new_uac(struct cell *t, struct sip_msg *i_req, int branch,
 			goto error00;
 		}
 		b_req = i_req;
+	}
+	/* calculate the branch on the private copy when the request is shared */
+	if(!t_calc_branch(
+			   t, branch, b_req->add_to_branch_s, &b_req->add_to_branch_len)) {
+		LM_ERR("branch computation failed\n");
+		ret = E_UNSPEC;
+		goto error03;
 	}
 
 	if(unlikely(branch_route || has_tran_tmcbs(t, TMCB_REQUEST_FWDED))) {
