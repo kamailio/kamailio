@@ -1018,7 +1018,7 @@ int sip_msg_copy(sip_msg_t *imsg, sip_msg_t *omsg, unsigned int flags)
 		return -1;
 	}
 
-	if(omsg->buf == NULL || imsg->buf_size > omsg->buf_size) {
+	if(omsg->buf == NULL || imsg->len >= omsg->buf_size) {
 		LM_ERR("invalid output buffer\n");
 		return -1;
 	}
