@@ -250,7 +250,8 @@ xmlNodePtr xmlNodeGetChildByName(xmlNodePtr node, const char *name)
 {
 	xmlNodePtr cur = node->children;
 	while(cur) {
-		if(xmlStrcasecmp(cur->name, (unsigned char *)name) == 0)
+		if(cur->type == XML_ELEMENT_NODE
+				&& xmlStrcasecmp(cur->name, (unsigned char *)name) == 0)
 			return cur;
 		cur = cur->next;
 	}
@@ -2138,7 +2139,8 @@ xmlNodePtr xmlNodeGetNodeByName(
 	xmlNodePtr cur = node;
 	while(cur) {
 		xmlNodePtr match = NULL;
-		if(xmlStrcasecmp(cur->name, (unsigned char *)name) == 0) {
+		if(cur->type == XML_ELEMENT_NODE
+				&& xmlStrcasecmp(cur->name, (unsigned char *)name) == 0) {
 			if(!ns
 					|| (cur->ns
 							&& xmlStrcasecmp(
