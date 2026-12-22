@@ -766,7 +766,7 @@ void save_peer_applications(peer *p, AAAMessage *msg)
 	int supported_vendor_id_avp_cnt = 0;
 	AAA_AVP *avp, *avp_vendor, *avp2;
 	AAA_AVP_LIST group;
-	int id, vendor;
+	int id, vendor, done = 0;
 
 	if(p->applications) {
 		shm_free(p->applications);
@@ -783,8 +783,7 @@ void save_peer_applications(peer *p, AAAMessage *msg)
 		supported_vendor_id_avp_cnt = 1;
 	}
 
-	for(avp = msg->avpList.head; avp; avp = avp->next)
-
+	for(avp = msg->avpList.head; avp; avp = avp->next) {
 		switch(avp->code) {
 			case AVP_Auth_Application_Id:
 				total_cnt += supported_vendor_id_avp_cnt;
@@ -796,6 +795,7 @@ void save_peer_applications(peer *p, AAAMessage *msg)
 				total_cnt += 6; /* wasteful, but let's skip decoding */
 				break;
 		}
+	}
 	LM_DBG("Total count of applications is %d\n", total_cnt);
 
 	p->applications_cnt = 0;
@@ -813,43 +813,57 @@ void save_peer_applications(peer *p, AAAMessage *msg)
 			case AVP_Auth_Application_Id:
 				if(avp->data.len >= 4) {
 					id = get_4bytes(avp->data.s);
-					add_peer_application(p, id, 0, DP_AUTHORIZATION);
+					done = 0;
 					avp_vendor = AAAFindMatchingAVP(
 							msg, 0, AVP_Supported_Vendor_Id, 0, 0);
 					while(avp_vendor) {
 						if(avp_vendor->data.len >= 4) {
 							vendor = get_4bytes(avp_vendor->data.s);
-							LM_DBG("Found Supported Vendor for Application %i: "
-								   "%i\n",
-									DP_AUTHORIZATION, vendor);
+							LM_DBG("Authorization Application Id: %i, "
+								   "Supported Vendor: %i\n",
+									id, vendor);
 							add_peer_application(
 									p, id, vendor, DP_AUTHORIZATION);
+							done = 1;
 						}
 						if(!avp_vendor->next)
 							break;
 						avp_vendor = AAAFindMatchingAVP(msg, avp_vendor->next,
 								AVP_Supported_Vendor_Id, 0, AAA_FORWARD_SEARCH);
 					}
+					if(!done) {
+						LM_DBG("Authorization Application Id: %i, No Supported "
+							   "Vendor, using 0\n",
+								id);
+						add_peer_application(p, id, 0, DP_AUTHORIZATION);
+					}
 				}
 				break;
 			case AVP_Acct_Application_Id:
 				if(avp->data.len >= 4) {
 					id = get_4bytes(avp->data.s);
-					add_peer_application(p, id, 0, DP_ACCOUNTING);
+					done = 0;
 					avp_vendor = AAAFindMatchingAVP(
 							msg, 0, AVP_Supported_Vendor_Id, 0, 0);
 					while(avp_vendor) {
 						if(avp_vendor->data.len >= 4) {
 							vendor = get_4bytes(avp_vendor->data.s);
-							LM_DBG("Found Supported Vendor for Application %i: "
-								   "%i\n",
-									DP_ACCOUNTING, vendor);
+							LM_DBG("Accounting Application Id: %i, Supported "
+								   "Vendor: %i\n",
+									id, vendor);
 							add_peer_application(p, id, vendor, DP_ACCOUNTING);
+							done = 1;
 						}
 						if(!avp_vendor->next)
 							break;
 						avp_vendor = AAAFindMatchingAVP(msg, avp_vendor->next,
 								AVP_Supported_Vendor_Id, 0, AAA_FORWARD_SEARCH);
+					}
+					if(!done) {
+						LM_DBG("Accounting Application Id: %i, No Supported "
+							   "Vendor, using 0\n",
+								id);
+						add_peer_application(p, id, 0, DP_ACCOUNTING);
 					}
 				}
 				break;
@@ -864,6 +878,9 @@ void save_peer_applications(peer *p, AAAMessage *msg)
 					vendor = get_4bytes(avp_vendor->data.s);
 					id = get_4bytes(avp2->data.s);
 					add_peer_application(p, id, vendor, DP_AUTHORIZATION);
+					LM_DBG("Vendor Specific Authorization Application Id: %i, "
+						   "Vendor: %i\n",
+							id, vendor);
 				}
 				avp2 = AAAFindMatchingAVPList(group, group.head,
 						AVP_Acct_Application_Id, 0, AAA_FORWARD_SEARCH);
@@ -872,6 +889,9 @@ void save_peer_applications(peer *p, AAAMessage *msg)
 					vendor = get_4bytes(avp_vendor->data.s);
 					id = get_4bytes(avp2->data.s);
 					add_peer_application(p, id, vendor, DP_ACCOUNTING);
+					LM_DBG("Vendor Specific Accounting Application Id: %i, "
+						   "Vendor: %i\n",
+							id, vendor);
 				}
 				AAAFreeAVPList(&group);
 				break;
