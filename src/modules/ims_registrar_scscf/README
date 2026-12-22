@@ -33,29 +33,34 @@ Richard Good
               4.5. subscription_default_expires (int)
               4.6. subscription_expires_range (int)
               4.7. subscription_allow_ifc_as (int)
-              4.8. subscription_min_expires (int)
-              4.9. subscription_max_expires (int)
-              4.10. ue_unsubscribe_on_dereg (int)
-              4.11. user_data_dtd (string)
-              4.12. user_data_xsd (string)
-              4.13. support_wildcardPSI (int)
-              4.14. scscf_name (string)
-              4.15. store_profile_dereg (int)
-              4.16. sar_on_unreg_expiry (int)
-              4.17. cxdx_dest_realm (string)
-              4.18. cxdx_forced_peer (string)
-              4.19. append_branches (integer)
-              4.20. method_filtering (integer)
-              4.21. user_data_always (integer)
-              4.22. error_reply_code (int)
-              4.23. skip_multiple_bindings_on_reg_resp (int)
-              4.24. scscf_restoration_info_enabled (int)
-              4.25. gruu_enabled (int)
-              4.26. gruu_secret (string)
-              4.27. gruu_imei_namespace (string)
-              4.28. temp_gruu_prefix (string)
-              4.29. temp_gruu_domain (string)
-              4.30. reginfo_max_size (int)
+              4.8. caller_preferences (int)
+              4.9. caller_preferences_rank (int)
+              4.10. caller_preferences_max (int)
+              4.11. request_disposition (int)
+              4.12. contact_instance (int)
+              4.13. subscription_min_expires (int)
+              4.14. subscription_max_expires (int)
+              4.15. ue_unsubscribe_on_dereg (int)
+              4.16. user_data_dtd (string)
+              4.17. user_data_xsd (string)
+              4.18. support_wildcardPSI (int)
+              4.19. scscf_name (string)
+              4.20. store_profile_dereg (int)
+              4.21. sar_on_unreg_expiry (int)
+              4.22. cxdx_dest_realm (string)
+              4.23. cxdx_forced_peer (string)
+              4.24. append_branches (integer)
+              4.25. method_filtering (integer)
+              4.26. user_data_always (integer)
+              4.27. error_reply_code (int)
+              4.28. skip_multiple_bindings_on_reg_resp (int)
+              4.29. scscf_restoration_info_enabled (int)
+              4.30. gruu_enabled (int)
+              4.31. gruu_secret (string)
+              4.32. gruu_imei_namespace (string)
+              4.33. temp_gruu_prefix (string)
+              4.34. temp_gruu_domain (string)
+              4.35. reginfo_max_size (int)
 
         5. Functions
 
@@ -101,45 +106,50 @@ Richard Good
    1.5. Set subscription_default_expires parameter
    1.6. Set subscription_expires_range parameter
    1.7. Set subscription_allow_ifc_as parameter
-   1.8. Set subscription_min_expiresparameter
-   1.9. Set subscription_max_expiresparameter
-   1.10. Set user_data_dtdparameter
-   1.11. Set user_data_dtdparameter
-   1.12. Set user_data_xsdparameter
-   1.13. Set support_wildcardPSIparameter
-   1.14. Set scscf_nameparameter
-   1.15. Set store_profile_deregparameter
-   1.16. Set sar_on_unreg_expiryparameter
-   1.17. Set cxdx_dest_realmparameter
-   1.18. Set cxdx_forced_peerparameter
-   1.19. Set cxdx_forced_peerparameter
-   1.20. Set cxdx_forced_peerparameter
-   1.21. Set user_data_alwaysparameter
-   1.22. Set error_reply_code parameter
-   1.23. Set skip_multiple_bindings_on_reg_resp parameter
-   1.24. Set scscf_restoration_info_enabled parameter
-   1.25. Set gruu_enabled parameter
-   1.26. Set gruu_secret parameter
-   1.27. Set gruu_imei_namespace parameter
-   1.28. Set temp_gruu_prefix parameter
-   1.29. Set temp_gruu_domain parameter
-   1.30. Set reginfo_max_size parameter
-   1.31. save usage
-   1.32. lookup usage
-   1.33. resolve_gruu usage
-   1.34. lookup usage
-   1.35. unregister usage
-   1.36. assign_server usage
-   1.37. Originating admission after trusted-peer validation
-   1.38. KEMI Lua admission after trusted-peer validation
-   1.39. impu_registered usage
-   1.40. term_impu_registered usage
-   1.41. reg_fetch_contacts usage
-   1.42. reg_free_contacts usage
-   1.43. can_subscribe_to_reg usage
-   1.44. subscribe_to_reg usage
-   1.45. can_publish_reg usage
-   1.46. publish_reg usage
+   1.8. Set caller_preferences parameter
+   1.9. Set caller_preferences_rank parameter
+   1.10. Set caller_preferences_max parameter
+   1.11. Set request_disposition parameter
+   1.12. Set contact_instance parameter
+   1.13. Set subscription_min_expiresparameter
+   1.14. Set subscription_max_expiresparameter
+   1.15. Set user_data_dtdparameter
+   1.16. Set user_data_dtdparameter
+   1.17. Set user_data_xsdparameter
+   1.18. Set support_wildcardPSIparameter
+   1.19. Set scscf_nameparameter
+   1.20. Set store_profile_deregparameter
+   1.21. Set sar_on_unreg_expiryparameter
+   1.22. Set cxdx_dest_realmparameter
+   1.23. Set cxdx_forced_peerparameter
+   1.24. Set cxdx_forced_peerparameter
+   1.25. Set cxdx_forced_peerparameter
+   1.26. Set user_data_alwaysparameter
+   1.27. Set error_reply_code parameter
+   1.28. Set skip_multiple_bindings_on_reg_resp parameter
+   1.29. Set scscf_restoration_info_enabled parameter
+   1.30. Set gruu_enabled parameter
+   1.31. Set gruu_secret parameter
+   1.32. Set gruu_imei_namespace parameter
+   1.33. Set temp_gruu_prefix parameter
+   1.34. Set temp_gruu_domain parameter
+   1.35. Set reginfo_max_size parameter
+   1.36. save usage
+   1.37. lookup usage
+   1.38. resolve_gruu usage
+   1.39. lookup usage
+   1.40. unregister usage
+   1.41. assign_server usage
+   1.42. Originating admission after trusted-peer validation
+   1.43. KEMI Lua admission after trusted-peer validation
+   1.44. impu_registered usage
+   1.45. term_impu_registered usage
+   1.46. reg_fetch_contacts usage
+   1.47. reg_free_contacts usage
+   1.48. can_subscribe_to_reg usage
+   1.49. subscribe_to_reg usage
+   1.50. can_publish_reg usage
+   1.51. publish_reg usage
 
 Chapter 1. Admin Guide
 
@@ -161,29 +171,34 @@ Chapter 1. Admin Guide
         4.5. subscription_default_expires (int)
         4.6. subscription_expires_range (int)
         4.7. subscription_allow_ifc_as (int)
-        4.8. subscription_min_expires (int)
-        4.9. subscription_max_expires (int)
-        4.10. ue_unsubscribe_on_dereg (int)
-        4.11. user_data_dtd (string)
-        4.12. user_data_xsd (string)
-        4.13. support_wildcardPSI (int)
-        4.14. scscf_name (string)
-        4.15. store_profile_dereg (int)
-        4.16. sar_on_unreg_expiry (int)
-        4.17. cxdx_dest_realm (string)
-        4.18. cxdx_forced_peer (string)
-        4.19. append_branches (integer)
-        4.20. method_filtering (integer)
-        4.21. user_data_always (integer)
-        4.22. error_reply_code (int)
-        4.23. skip_multiple_bindings_on_reg_resp (int)
-        4.24. scscf_restoration_info_enabled (int)
-        4.25. gruu_enabled (int)
-        4.26. gruu_secret (string)
-        4.27. gruu_imei_namespace (string)
-        4.28. temp_gruu_prefix (string)
-        4.29. temp_gruu_domain (string)
-        4.30. reginfo_max_size (int)
+        4.8. caller_preferences (int)
+        4.9. caller_preferences_rank (int)
+        4.10. caller_preferences_max (int)
+        4.11. request_disposition (int)
+        4.12. contact_instance (int)
+        4.13. subscription_min_expires (int)
+        4.14. subscription_max_expires (int)
+        4.15. ue_unsubscribe_on_dereg (int)
+        4.16. user_data_dtd (string)
+        4.17. user_data_xsd (string)
+        4.18. support_wildcardPSI (int)
+        4.19. scscf_name (string)
+        4.20. store_profile_dereg (int)
+        4.21. sar_on_unreg_expiry (int)
+        4.22. cxdx_dest_realm (string)
+        4.23. cxdx_forced_peer (string)
+        4.24. append_branches (integer)
+        4.25. method_filtering (integer)
+        4.26. user_data_always (integer)
+        4.27. error_reply_code (int)
+        4.28. skip_multiple_bindings_on_reg_resp (int)
+        4.29. scscf_restoration_info_enabled (int)
+        4.30. gruu_enabled (int)
+        4.31. gruu_secret (string)
+        4.32. gruu_imei_namespace (string)
+        4.33. temp_gruu_prefix (string)
+        4.34. temp_gruu_domain (string)
+        4.35. reginfo_max_size (int)
 
    5. Functions
 
@@ -385,29 +400,34 @@ modparam("pua", "check_remote_contact", 0)
    4.5. subscription_default_expires (int)
    4.6. subscription_expires_range (int)
    4.7. subscription_allow_ifc_as (int)
-   4.8. subscription_min_expires (int)
-   4.9. subscription_max_expires (int)
-   4.10. ue_unsubscribe_on_dereg (int)
-   4.11. user_data_dtd (string)
-   4.12. user_data_xsd (string)
-   4.13. support_wildcardPSI (int)
-   4.14. scscf_name (string)
-   4.15. store_profile_dereg (int)
-   4.16. sar_on_unreg_expiry (int)
-   4.17. cxdx_dest_realm (string)
-   4.18. cxdx_forced_peer (string)
-   4.19. append_branches (integer)
-   4.20. method_filtering (integer)
-   4.21. user_data_always (integer)
-   4.22. error_reply_code (int)
-   4.23. skip_multiple_bindings_on_reg_resp (int)
-   4.24. scscf_restoration_info_enabled (int)
-   4.25. gruu_enabled (int)
-   4.26. gruu_secret (string)
-   4.27. gruu_imei_namespace (string)
-   4.28. temp_gruu_prefix (string)
-   4.29. temp_gruu_domain (string)
-   4.30. reginfo_max_size (int)
+   4.8. caller_preferences (int)
+   4.9. caller_preferences_rank (int)
+   4.10. caller_preferences_max (int)
+   4.11. request_disposition (int)
+   4.12. contact_instance (int)
+   4.13. subscription_min_expires (int)
+   4.14. subscription_max_expires (int)
+   4.15. ue_unsubscribe_on_dereg (int)
+   4.16. user_data_dtd (string)
+   4.17. user_data_xsd (string)
+   4.18. support_wildcardPSI (int)
+   4.19. scscf_name (string)
+   4.20. store_profile_dereg (int)
+   4.21. sar_on_unreg_expiry (int)
+   4.22. cxdx_dest_realm (string)
+   4.23. cxdx_forced_peer (string)
+   4.24. append_branches (integer)
+   4.25. method_filtering (integer)
+   4.26. user_data_always (integer)
+   4.27. error_reply_code (int)
+   4.28. skip_multiple_bindings_on_reg_resp (int)
+   4.29. scscf_restoration_info_enabled (int)
+   4.30. gruu_enabled (int)
+   4.31. gruu_secret (string)
+   4.32. gruu_imei_namespace (string)
+   4.33. temp_gruu_prefix (string)
+   4.34. temp_gruu_domain (string)
+   4.35. reginfo_max_size (int)
 
 4.1. default_expires (int)
 
@@ -527,7 +547,157 @@ om default_expires
         modparam("ims_registrar_scscf", "subscription_allow_ifc_as", 0)
 ...
 
-4.8. subscription_min_expires (int)
+4.8. caller_preferences (int)
+
+   If set to 1, lookup() applies the caller preferences of a request
+   (Accept-Contact and Reject-Contact, RFC 3841) to the contacts
+   registered for the user, as 3GPP TS 24.229 5.4.3.3 has the S-CSCF do
+   for a request terminated at the served user. A contact is not used when
+   a Reject-Contact predicate matches it explicitly (RFC 3841 7.2.3), or
+   when an Accept-Contact predicate with the "require" parameter does not
+   match it, or does not match it explicitly while the predicate also has
+   "explicit" (RFC 3841 7.2.4). An IMS request that names its service in
+   an Accept-Contact header field with ";require;explicit", such as an SMS
+   over IP or a CPM (RCS chat) request, selects contacts that registered
+   that service when they advertised feature parameters. RFC 3841 7.2.3
+   leaves a contact without feature parameters immune to caller preference
+   filtering; +sip.instance is a feature parameter (RFC 5626), so an
+   application server can address an individual client with an
+   Accept-Contact predicate on it (GSMA RCC.07, addressing of individual
+   clients). A request without Accept-Contact and Reject-Contact has the
+   implicit preferences of RFC 3841 7.2.2: only contacts that do not
+   exclude its method (the "methods" feature parameter) and, for a
+   SUBSCRIBE, its event package ("events") are used; when that leaves no
+   contact, all contacts are used (RFC 3841 7.2.4), so that the UA can
+   answer 405 or 489. For a GRUU target (3GPP TS 24.229 5.4.7A; RFC 5627
+   section 6), only bindings matching that GRUU are eligible. Caller
+   preference filtering and ranking operate on those bindings; the
+   implicit fallback does not include bindings of another instance. When
+   no contact is left, lookup() returns -1, as for a user with no contact,
+   and the request is answered with 480. The contacts left are forked as
+   before unless caller_preferences_rank is set. Numeric predicates are
+   compared with single numeric contact values; contact range values are
+   not matched. A malformed Accept-Contact or Reject-Contact header, or
+   more predicates than caller_preferences_max, makes lookup() return -4,
+   which the routing script should answer with 400 Bad Request.
+
+   Default value is 0. Set to 1 to enable caller preference filtering. The
+   default retains lookup()'s previous contact selection behavior.
+
+   Example 1.8. Set caller_preferences parameter
+...
+        modparam("ims_registrar_scscf", "caller_preferences", 1)
+...
+
+4.9. caller_preferences_rank (int)
+
+   If set to 1, lookup() orders the contacts left by caller_preferences by
+   the q value the callee registered and, for the same q value, by how
+   well they match the Accept-Contact predicates of the request (Qa, RFC
+   3841 7.2.4), as 3GPP TS 24.229 5.4.3.3 step 9 allows ("may remove
+   entries and reorder the target set"). A contact without feature
+   parameters (RFC 3841 7.2.3), and every contact of a request without
+   Accept-Contact, has Qa 1. RFC 3841 does not define Qa for a contact
+   that matches none of the predicates; such a contact is ranked last (Qa
+   0). The R-URI and the branches get q values in this order, higher
+   first, so that the tm functions t_load_contacts() and t_next_contacts()
+   try the best matching contacts first; contacts equal in q value and Qa
+   share a q value and are forked in parallel.
+
+   For a contact registered without a q value, 3GPP TS 24.229 5.4.3.3 step
+   10a leaves the selection to local policy. lookup() ranks it as q value
+   1.0, the value RFC 3841 7.2.3 gives it in the caller preference
+   algorithm. To rank such contacts otherwise, set default_q, which is
+   stored with the contact at registration.
+
+   Requires caller_preferences; Kamailio does not start with
+   caller_preferences_rank set and caller_preferences not set.
+
+   Default value is 0. The contacts keep their registered q values and
+   order.
+
+   Example 1.9. Set caller_preferences_rank parameter
+...
+modparam("tm", "contacts_avp", "tm_contacts")
+modparam("ims_registrar_scscf", "caller_preferences", 1)
+modparam("ims_registrar_scscf", "caller_preferences_rank", 1)
+...
+if (lookup("location")) {
+    t_load_contacts();
+    t_next_contacts();
+    t_relay();
+}
+...
+
+4.10. caller_preferences_max (int)
+
+   The most Accept-Contact and Reject-Contact predicates a request may
+   have when caller_preferences is set. A request with more is rejected
+   (lookup() returns -4, to be answered with 400 Bad Request), as RFC 3841
+   section 11 asks of a server against requests with too many preference
+   rules; RFC 3841 suggests about 20. The predicates are counted while
+   they are parsed, and parsing stops at the first one above the limit. 0
+   accepts any number of predicates: it removes this protection and is not
+   recommended.
+
+   Default value is 20.
+
+   Example 1.10. Set caller_preferences_max parameter
+...
+modparam("ims_registrar_scscf", "caller_preferences_max", 30)
+...
+
+4.11. request_disposition (int)
+
+   If set to 1, lookup() applies the fork-directive and the
+   parallel-directive of the Request-Disposition header field (RFC 3841
+   9.1), as 3GPP TS 24.229 5.4.3.3 step 10a describes: "no-fork" selects
+   the best contact only (highest q value, then Qa with
+   caller_preferences_rank) and appends no branch; "parallel" gives all
+   contacts the same q value, so they are forked at once; "sequential"
+   gives each contact its own q value, so t_load_contacts() and
+   t_next_contacts() try them one after the other. The highest q value
+   counts a contact registered without one as 1.0, as for
+   caller_preferences_rank. The other directives of RFC 3841 9.1 are not
+   about the selection of contacts and are left to the routing script,
+   which can read the header field: proxy or redirect (whether to answer
+   with 3xx and the contacts instead of forwarding), cancel or no-cancel
+   (whether to CANCEL the other branches on a 2xx), recurse or no-recurse
+   (whether to follow 3xx responses) and queue or no-queue (whether to
+   queue the request when the callee is busy).
+
+   Default value is 0. Request-Disposition is not looked at.
+
+   Example 1.11. Set request_disposition parameter
+...
+modparam("ims_registrar_scscf", "request_disposition", 1)
+...
+
+4.12. contact_instance (int)
+
+   If set to 1, lookup() sets the instance ID (+sip.instance) and reg-id
+   of each contact (RFC 5626) for the R-URI and the branches. The tm
+   function t_next_contacts() then puts only one contact of an instance
+   into the target set at a time and keeps the others for
+   t_next_contact_flow(), which tries another flow of the instance after a
+   430 (Flow Failed) response (RFC 5626 5.3; 3GPP TS 24.229 5.4.3.3 step
+   10a). The order and q values of the contacts do not change.
+
+   Default value is 0. The branches carry no instance ID.
+
+   Example 1.12. Set contact_instance parameter
+...
+modparam("tm", "contacts_avp", "tm_contacts")
+modparam("tm", "contact_flows_avp", "tm_contact_flows")
+modparam("ims_registrar_scscf", "contact_instance", 1)
+...
+event_route[tm:branch-failure:flow] {
+    if (t_check_status("430") && t_next_contact_flow())
+        t_relay();
+}
+...
+
+4.13. subscription_min_expires (int)
 
    The minimum expires value of a subscription, values lower than this
    minimum will be automatically set to the minimum. Value 0 disables the
@@ -535,12 +705,12 @@ om default_expires
 
    Default value is 10.
 
-   Example 1.8. Set subscription_min_expiresparameter
+   Example 1.13. Set subscription_min_expiresparameter
 ...
         modparam("subscription_min_expires", "min_expires", 1800)
 ...
 
-4.9. subscription_max_expires (int)
+4.14. subscription_max_expires (int)
 
    The maximum expires value of a subscription, values higher than this
    maximum will be automatically set to the maximum. Value 0 disables the
@@ -548,12 +718,12 @@ om default_expires
 
    Default value is 1000000.
 
-   Example 1.9. Set subscription_max_expiresparameter
+   Example 1.14. Set subscription_max_expiresparameter
 ...
         modparam("ims_registrar_scscf", "subscription_max_expires", 3600)
 ...
 
-4.10. ue_unsubscribe_on_dereg (int)
+4.15. ue_unsubscribe_on_dereg (int)
 
    Many UEs do not unsubscribe on de-register, therefor if the parameter
    is set to 0, the default, any subscription of that subscriber will be
@@ -562,70 +732,70 @@ om default_expires
 
    Default value is 0 (disabled)
 
-   Example 1.10. Set user_data_dtdparameter
+   Example 1.15. Set user_data_dtdparameter
 ...
         modparam("ims_registrar_scscf", "ue_unsubscribe_on_dereg", 1)
 ...
 
-4.11. user_data_dtd (string)
+4.16. user_data_dtd (string)
 
    DTD to check the user data received in SAA (Server Assignment Answer).
 
    Default value is NULL (none).
 
-   Example 1.11. Set user_data_dtdparameter
+   Example 1.16. Set user_data_dtdparameter
 ...
         modparam("ims_registrar_scscf", "user_data_dtd", "/usr/local/etc/kamaili
 o/CxDataType_Rel7.dtd")
 ...
 
-4.12. user_data_xsd (string)
+4.17. user_data_xsd (string)
 
    XSD to check the user data received in SAA (Server Assignment Answer).
 
    Default value is NULL (none).
 
-   Example 1.12. Set user_data_xsdparameter
+   Example 1.17. Set user_data_xsdparameter
 ...
         modparam("ims_registrar_scscf", "user_data_xsd", "/usr/local/etc/kamaili
 o/CxDataType_Rel7.xsd")
 ...
 
-4.13. support_wildcardPSI (int)
+4.18. support_wildcardPSI (int)
 
    indicate support for wildcard PSI is subscription profile (SAA)
 
    Default value is 0.
 
-   Example 1.13. Set support_wildcardPSIparameter
+   Example 1.18. Set support_wildcardPSIparameter
 ...
         modparam("ims_registrar_scscf", "support_wildcardPSI", 1)
 ...
 
-4.14. scscf_name (string)
+4.19. scscf_name (string)
 
    The name of the S-CSCF
 
    Default value is sip:scscf.ims.smilecoms.com:6060.
 
-   Example 1.14. Set scscf_nameparameter
+   Example 1.19. Set scscf_nameparameter
 ...
         modparam("ims_registrar_scscf", "scscf_name", "sip:scscf2.ims.smilecoms.
 com:6060")
 ...
 
-4.15. store_profile_dereg (int)
+4.20. store_profile_dereg (int)
 
    Should the subscription profile be stored on de-registration
 
    Default value 0.
 
-   Example 1.15. Set store_profile_deregparameter
+   Example 1.20. Set store_profile_deregparameter
 ...
         modparam("ims_registrar_scscf", "store_profile_dereg", 1)
 ...
 
-4.16. sar_on_unreg_expiry (int)
+4.21. sar_on_unreg_expiry (int)
 
    When the S-CSCF drops the profile it stored for an unregistered
    identity (after an UNREGISTERED_USER server assignment, see
@@ -637,23 +807,23 @@ com:6060")
 
    Default value 0.
 
-   Example 1.16. Set sar_on_unreg_expiryparameter
+   Example 1.21. Set sar_on_unreg_expiryparameter
 ...
         modparam("ims_registrar_scscf", "sar_on_unreg_expiry", 1)
 ...
 
-4.17. cxdx_dest_realm (string)
+4.22. cxdx_dest_realm (string)
 
    Destination realm to be used in Diameter messages
 
    Default value "ims.smilecoms.com"
 
-   Example 1.17. Set cxdx_dest_realmparameter
+   Example 1.22. Set cxdx_dest_realmparameter
 ...
         modparam("ims_registrar_scscf", "cxdx_dest_realm", "my.domain,org")
 ...
 
-4.18. cxdx_forced_peer (string)
+4.23. cxdx_forced_peer (string)
 
    FQDN of Diameter Peer (HSS) to use for communication (SAR). If you use
    this, the routing defined in your diameter xml configuration file (CDP)
@@ -662,13 +832,13 @@ com:6060")
 
    Default value NULL (none)
 
-   Example 1.18. Set cxdx_forced_peerparameter
+   Example 1.23. Set cxdx_forced_peerparameter
 ...
         modparam("ims_registrar_scscf", "cxdx_forced_peer", "hss.ims.smilecoms.c
 om")
 ...
 
-4.19. append_branches (integer)
+4.24. append_branches (integer)
 
    The parameter controls how lookup function processes multiple contacts.
    If there are multiple contacts for the given username in usrloc and
@@ -681,36 +851,36 @@ om")
 
    Default value is 0 (disabled)
 
-   Example 1.19. Set cxdx_forced_peerparameter
+   Example 1.24. Set cxdx_forced_peerparameter
 ...
         modparam("ims_registrar_scscf", "append_branches", 1)
 ...
 
-4.20. method_filtering (integer)
+4.25. method_filtering (integer)
 
    Tells if the contact filtering based on supported methods should be
    performed during lookup. It's enabled only if it has a non zero value.
 
    Default value is 0 (disabled)
 
-   Example 1.20. Set cxdx_forced_peerparameter
+   Example 1.25. Set cxdx_forced_peerparameter
 ...
         modparam("ims_registrar_scscf", "method_filtering", 1)
 ...
 
-4.21. user_data_always (integer)
+4.26. user_data_always (integer)
 
    If specified this will make the S-CSCF always request user data from
    HSS.
 
    Default value is 0 (disabled)
 
-   Example 1.21. Set user_data_alwaysparameter
+   Example 1.26. Set user_data_alwaysparameter
 ...
         modparam("ims_registrar_scscf", "user_data_always", 1)
 ...
 
-4.22. error_reply_code (int)
+4.27. error_reply_code (int)
 
    In certain error conditions, the S-CSCF may not be able to process the
    request (e.g. in case of database failures). Per default and according
@@ -723,12 +893,12 @@ om")
 
    Default value is 500.
 
-   Example 1.22. Set error_reply_code parameter
+   Example 1.27. Set error_reply_code parameter
 ...
         modparam("ims_registrar_scscf", "error_reply_code", 503)
 ...
 
-4.23. skip_multiple_bindings_on_reg_resp (int)
+4.28. skip_multiple_bindings_on_reg_resp (int)
 
    If set to 1 - on Re-Registration registrar sends in 200 OK reply only
    current contact in case of multiple bindings. If set to 0 - on
@@ -737,12 +907,12 @@ om")
 
    Default value is 0.
 
-   Example 1.23. Set skip_multiple_bindings_on_reg_resp parameter
+   Example 1.28. Set skip_multiple_bindings_on_reg_resp parameter
 ...
         modparam("ims_registrar_scscf", "skip_multiple_bindings_on_reg_resp", 1)
 ...
 
-4.24. scscf_restoration_info_enabled (int)
+4.29. scscf_restoration_info_enabled (int)
 
    If set to 1, the S-CSCF takes part in the S-CSCF restoration procedures
    of 3GPP TS 23.380 using the HSS rather than a database: every Cx
@@ -768,12 +938,12 @@ om")
 
    Default value is 0 (disabled).
 
-   Example 1.24. Set scscf_restoration_info_enabled parameter
+   Example 1.29. Set scscf_restoration_info_enabled parameter
 ...
 modparam("ims_registrar_scscf", "scscf_restoration_info_enabled", 1)
 ...
 
-4.25. gruu_enabled (int)
+4.30. gruu_enabled (int)
 
    If set to 1, GRUUs are assigned to bindings registered with “Supported:
    gruu” and a “+sip.instance” Contact parameter, and lookup() handles a
@@ -782,12 +952,12 @@ modparam("ims_registrar_scscf", "scscf_restoration_info_enabled", 1)
 
    Default value is 1 (enabled).
 
-   Example 1.25. Set gruu_enabled parameter
+   Example 1.30. Set gruu_enabled parameter
 ...
 modparam("ims_registrar_scscf", "gruu_enabled", 0)
 ...
 
-4.26. gruu_secret (string)
+4.31. gruu_secret (string)
 
    Secret the keys that build and check temporary GRUUs are derived from.
    All S-CSCFs that share bindings through a database must use the same
@@ -796,12 +966,12 @@ modparam("ims_registrar_scscf", "gruu_enabled", 0)
 
    Default value is empty (random secret).
 
-   Example 1.26. Set gruu_secret parameter
+   Example 1.31. Set gruu_secret parameter
 ...
 modparam("ims_registrar_scscf", "gruu_secret", "a-long-random-string")
 ...
 
-4.27. gruu_imei_namespace (string)
+4.32. gruu_imei_namespace (string)
 
    Name space UUID for the public GRUUs of IMEI and MEID based instance
    IDs (3GPP TS 24.229 5.4.7A.2). It must be a random UUID that is the
@@ -811,13 +981,13 @@ modparam("ims_registrar_scscf", "gruu_secret", "a-long-random-string")
 
    Default value is empty.
 
-   Example 1.27. Set gruu_imei_namespace parameter
+   Example 1.32. Set gruu_imei_namespace parameter
 ...
 modparam("ims_registrar_scscf", "gruu_imei_namespace",
     "1e3b8e7c-7b8c-4a7c-9c1e-2f0b6c1d9a55")
 ...
 
-4.28. temp_gruu_prefix (string)
+4.33. temp_gruu_prefix (string)
 
    Prefix of the user part of temporary GRUUs, for example to match a
    wildcarded PSI that routes temporary GRUUs to this S-CSCF. All S-CSCFs
@@ -825,12 +995,12 @@ modparam("ims_registrar_scscf", "gruu_imei_namespace",
 
    Default value is empty.
 
-   Example 1.28. Set temp_gruu_prefix parameter
+   Example 1.33. Set temp_gruu_prefix parameter
 ...
 modparam("ims_registrar_scscf", "temp_gruu_prefix", "tgruu-")
 ...
 
-4.29. temp_gruu_domain (string)
+4.34. temp_gruu_domain (string)
 
    Domain part of temporary GRUUs. Use it to make requests to a temporary
    GRUU reach this S-CSCF directly. If not set, the domain of the public
@@ -838,12 +1008,12 @@ modparam("ims_registrar_scscf", "temp_gruu_prefix", "tgruu-")
 
    Default value is empty (domain of the public identity).
 
-   Example 1.29. Set temp_gruu_domain parameter
+   Example 1.34. Set temp_gruu_domain parameter
 ...
 modparam("ims_registrar_scscf", "temp_gruu_domain", "scscf.ims.example.org")
 ...
 
-4.30. reginfo_max_size (int)
+4.35. reginfo_max_size (int)
 
    Maximum size in bytes of a registration-event NOTIFY body (full or
    partial). Raise it when large implicit registration sets with GRUU
@@ -853,7 +1023,7 @@ modparam("ims_registrar_scscf", "temp_gruu_domain", "scscf.ims.example.org")
 
    Default value is 65536.
 
-   Example 1.30. Set reginfo_max_size parameter
+   Example 1.35. Set reginfo_max_size parameter
 ...
 modparam("ims_registrar_scscf", "reginfo_max_size", 131072)
 ...
@@ -901,7 +1071,7 @@ modparam("ims_registrar_scscf", "reginfo_max_size", 131072)
 
    This function can be used from REQUEST_ROUTE, ONREPLY_ROUTE
 
-   Example 1.31. save usage
+   Example 1.36. save usage
 ...
 if (!impu_registered("location")) {
    save("PRE_REG_SAR_REPLY","location");
@@ -934,10 +1104,13 @@ if (!impu_registered("location")) {
      * -2 - Found, but method not allowed (check Allows header for INVITE,
        MESSAGE, etc).
      * -3 - Error occurred internally during processing
+     * -4 - Malformed Accept-Contact or Reject-Contact header when caller
+       preference filtering is enabled. Reply with 400 Bad Request (RFC
+       3261 section 21.4.1).
 
    This function can be used from REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.32. lookup usage
+   Example 1.37. lookup usage
 ...
 lookup("location");
 switch ($retcode) {
@@ -947,6 +1120,9 @@ switch ($retcode) {
         exit;
     case -2:
         sl_send_reply("405", "Not Found");
+        exit;
+    case -4:
+        sl_send_reply("400", "Bad Request");
         exit;
 };
 ...
@@ -977,7 +1153,7 @@ switch ($retcode) {
 
    This function can be used from REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.33. resolve_gruu usage
+   Example 1.38. resolve_gruu usage
 ...
 resolve_gruu("location");
 switch ($retcode) {
@@ -1005,7 +1181,7 @@ switch ($retcode) {
 
    This function can be used from REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.34. lookup usage
+   Example 1.39. lookup usage
 ...
 lookup_path_to_contact($ruri);
 ...
@@ -1020,7 +1196,7 @@ lookup_path_to_contact($ruri);
 
    This function can be used in REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.35. unregister usage
+   Example 1.40. unregister usage
 ...
 unregister("location");
 ...
@@ -1068,7 +1244,7 @@ unregister("location");
 
    This function can be used in REQUEST_ROUTE.
 
-   Example 1.36. assign_server usage
+   Example 1.41. assign_server usage
 ...
 assign_server("ORIG_SAA", "location", "orig", 0);
 ...
@@ -1095,13 +1271,13 @@ route[ORIG_SAA] {
    it during configuration fixup. The KEMI export returns the same integer
    result as the native function.
 
-   Example 1.37. Originating admission after trusted-peer validation
+   Example 1.42. Originating admission after trusted-peer validation
 if (!orig_impu_has_contact("location")) {
     send_reply("403", "Originating registration required");
     exit;
 }
 
-   Example 1.38. KEMI Lua admission after trusted-peer validation
+   Example 1.43. KEMI Lua admission after trusted-peer validation
 if KSR.ims_registrar_scscf.orig_impu_has_contact("location") < 0 then
     KSR.sl.send_reply(403, "Originating registration required")
     KSR.x.exit()
@@ -1121,7 +1297,7 @@ end
 
    This function can be used in REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.39. impu_registered usage
+   Example 1.44. impu_registered usage
 ...
 impu_registered("location");
 switch ($retcode) {
@@ -1147,7 +1323,7 @@ switch ($retcode) {
 
    This function can be used in REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.40. term_impu_registered usage
+   Example 1.45. term_impu_registered usage
 ...
 term_impu_registered("location");
 switch ($retcode) {
@@ -1175,7 +1351,7 @@ switch ($retcode) {
 
    This function can be used in REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.41. reg_fetch_contacts usage
+   Example 1.46. reg_fetch_contacts usage
 ...
 reg_fetch_contacts("location", "$ru", "callee");
 reg_fetch_contacts("location", "sip:user@kamailio.org", "caller");
@@ -1194,7 +1370,7 @@ reg_fetch_contacts("location", "sip:user@kamailio.org", "caller");
 
    This function can be used in REQUEST_ROUTE, FAILURE_ROUTE
 
-   Example 1.42. reg_free_contacts usage
+   Example 1.47. reg_free_contacts usage
 ...
 reg_free_contacts("callee");
 ...
@@ -1212,7 +1388,7 @@ reg_free_contacts("callee");
 
    This function can be used in REQUEST_ROUTE
 
-   Example 1.43. can_subscribe_to_reg usage
+   Example 1.48. can_subscribe_to_reg usage
 ...
 if (can_subscribe_to_reg("location")){
      $var(ret)= subscribe_to_reg("location");
@@ -1240,7 +1416,7 @@ if (can_subscribe_to_reg("location")){
    can_subscribe_to_reg first: it returns false for a dialog without
    subscription, so the 481 would not be sent.
 
-   Example 1.44. subscribe_to_reg usage
+   Example 1.49. subscribe_to_reg usage
 ...
 if (has_totag() || can_subscribe_to_reg("location")){
      $var(ret)= subscribe_to_reg("location");
@@ -1260,7 +1436,7 @@ if (has_totag() || can_subscribe_to_reg("location")){
 
    This function can be used in REQUEST_ROUTE
 
-   Example 1.45. can_publish_reg usage
+   Example 1.50. can_publish_reg usage
 ...
 if (can_publish_reg("location")){
     $var(ret)= publish_reg("location");
@@ -1277,7 +1453,7 @@ if (can_publish_reg("location")){
 
    This function can be used in REQUEST_ROUTE
 
-   Example 1.46. publish_reg usage
+   Example 1.51. publish_reg usage
 ...
 if (can_publish_reg("location")){
     $var(ret)= publish_reg("location");
