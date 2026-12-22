@@ -122,7 +122,7 @@ typedef struct _peer_t
 	int R_sock;			/**< socket used as receiver */
 
 	time_t activity;	  /**< timestamp of last activity */
-	time_t last_selected; /**< timestamp this peer was last selected for routing - used in least recently used load balancing across metric */
+	time_t last_selected; /**< timestamp, in microseconds, this peer was last selected for routing - used in least recently used load balancing across metric */
 	int is_dynamic; /**< whether this peer was accepted although it was not initially configured */
 	int disabled; /**< administratively enable/disable a peer - ie remove/re-add from service dynamically */
 	int waitingDWA; /**< if a Diameter Watch-dog Request was sent out and waiting for an answer */
@@ -142,5 +142,6 @@ peer *new_peer(str fqdn, str realm, int port, str src_addr, str proto, str vrf);
 void free_peer(peer *x, int locked);
 
 void touch_peer(peer *p);
+void touch_peer_selected(peer *p);
 
 #endif

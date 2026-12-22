@@ -47,6 +47,7 @@
 
 #include "peer.h"
 #include "diameter.h"
+#include "../../core/ut.h"
 
 /**
  * Create a new peer.
@@ -128,4 +129,18 @@ void free_peer(peer *x, int locked)
 void touch_peer(peer *p)
 {
 	p->activity = time(0);
+}
+
+/**
+ * Marks the peer as just selected for routing. The time is in microseconds, as
+ * the load balancing picks the least recently selected peer and seconds would
+ * not tell apart the peers selected within the same one.
+ * @param p - which peer was selected
+ */
+void touch_peer_selected(peer *p)
+{
+	struct timespec ts;
+
+	ksr_clock_gettime(&ts);
+	p->last_selected = ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
 }

@@ -424,7 +424,8 @@ dp_config *parse_dp_config(xmlDocPtr doc)
 				//Application
 				xc = xmlGetProp(child, (xmlChar *)"id");
 				if(xc) {
-					x->applications[x->applications_cnt].id = atoi((char *)xc);
+					x->applications[x->applications_cnt].id =
+							(int)strtoul((char *)xc, 0, 10);
 					xmlFree(xc);
 				}
 				xc = xmlGetProp(child, (xmlChar *)"vendor");

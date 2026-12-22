@@ -1068,6 +1068,25 @@ void R_Reject(peer *p, int sock)
 }
 
 /**
+ * Counts the applications of our configuration with this id and type. The
+ * Vendor-Id an application is advertised with does not count (RFC 6733 5.3).
+ * The Relay application is common with every other (RFC 6733 2.4), whatever
+ * its type, so a relay peer has all of ours, and as a relay we have all of
+ * the peer's.
+ */
+static int count_config_applications(int id, int type)
+{
+	int i, cnt = 0;
+
+	for(i = 0; i < config->applications_cnt; i++)
+		if(id == RELAY_APP_ID || config->applications[i].id == RELAY_APP_ID
+				|| (id == config->applications[i].id
+						&& config->applications[i].type == type))
+			cnt++;
+	return cnt;
+}
+
+/**
  * Process a Capabilities Exchange Request.
  * Checks whether there are common applications.
  * \note Must be called with a lock on the peer.
@@ -1080,61 +1099,36 @@ int Process_CER(peer *p, AAAMessage *cer)
 	int common_app = 0;
 	AAA_AVP *avp, *avp_vendor, *avp2;
 	AAA_AVP_LIST group;
-	int i, id, vendor;
 	for(avp = cer->avpList.head; avp; avp = avp->next) {
 		switch(avp->code) {
 			case AVP_Auth_Application_Id:
-				if(avp->data.len >= 4) {
-					id = get_4bytes(avp->data.s);
-					for(i = 0; i < config->applications_cnt; i++)
-						if(id == config->applications[i].id
-								&& config->applications[i].vendor == 0
-								&& config->applications[i].type
-										   == DP_AUTHORIZATION)
-							common_app++;
-				}
+				if(avp->data.len >= 4)
+					common_app += count_config_applications(
+							get_4bytes(avp->data.s), DP_AUTHORIZATION);
 				break;
 			case AVP_Acct_Application_Id:
-				if(avp->data.len >= 4) {
-					id = get_4bytes(avp->data.s);
-					for(i = 0; i < config->applications_cnt; i++)
-						if(id == config->applications[i].id
-								&& config->applications[i].vendor == 0
-								&& config->applications[i].type
-										   == DP_ACCOUNTING)
-							common_app++;
-				}
+				if(avp->data.len >= 4)
+					common_app += count_config_applications(
+							get_4bytes(avp->data.s), DP_ACCOUNTING);
 				break;
 			case AVP_Vendor_Specific_Application_Id:
 				group = AAAUngroupAVPS(avp->data);
+				/* the Vendor-Id has to be there (RFC 6733 6.11), but its
+				 * value does not count */
 				avp_vendor = AAAFindMatchingAVPList(
 						group, group.head, AVP_Vendor_Id, 0, 0);
 				avp2 = AAAFindMatchingAVPList(
 						group, group.head, AVP_Auth_Application_Id, 0, 0);
 				if(avp_vendor && avp_vendor->data.len >= 4 && avp2
-						&& avp2->data.len >= 4) {
-					vendor = get_4bytes(avp_vendor->data.s);
-					id = get_4bytes(avp2->data.s);
-					for(i = 0; i < config->applications_cnt; i++)
-						if(id == config->applications[i].id
-								&& config->applications[i].vendor == vendor
-								&& config->applications[i].type
-										   == DP_AUTHORIZATION)
-							common_app++;
-				}
+						&& avp2->data.len >= 4)
+					common_app += count_config_applications(
+							get_4bytes(avp2->data.s), DP_AUTHORIZATION);
 				avp2 = AAAFindMatchingAVPList(
 						group, group.head, AVP_Acct_Application_Id, 0, 0);
 				if(avp_vendor && avp_vendor->data.len >= 4 && avp2
-						&& avp2->data.len >= 4) {
-					vendor = get_4bytes(avp_vendor->data.s);
-					id = get_4bytes(avp2->data.s);
-					for(i = 0; i < config->applications_cnt; i++)
-						if(id == config->applications[i].id
-								&& config->applications[i].vendor == vendor
-								&& config->applications[i].type
-										   == DP_ACCOUNTING)
-							common_app++;
-				}
+						&& avp2->data.len >= 4)
+					common_app += count_config_applications(
+							get_4bytes(avp2->data.s), DP_ACCOUNTING);
 				AAAFreeAVPList(&group);
 				break;
 		}
