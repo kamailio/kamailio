@@ -790,6 +790,10 @@ int update_dmq_node_status(dmq_node_t *node, int status)
 	newlist = shm_dup_node_list(ndata->list);
 	release_dmq_node_data(ndata);
 
+	if (!newlist) {
+		LM_ERR("could not copy list\n");
+		return -1;
+	}
 	cur = newlist->nodes;
 	while(cur) {
 		if(cmp_dmq_node(cur, node)) {
@@ -815,8 +819,11 @@ int update_dmq_node_status(dmq_node_t *node, int status)
 					LM_ERR("Could not replace dmq node list\n");
 					destroy_dmq_node_list(newlist, 1);
 					return -1;
+				} else {
+					return 1;
 				}
 			}
+			destroy_dmq_node_list(newlist, 1);
 			return 1;
 		}
 		cur = cur->next;
@@ -846,6 +853,10 @@ int update_dmq_node_status_on_timeout(
 	newlist = shm_dup_node_list(ndata->list);
 	release_dmq_node_data(ndata);
 
+	if (!newlist) {
+		LM_ERR("could not copy list\n");
+		return -1;
+	}
 	cur = newlist->nodes;
 	while(cur) {
 		if(cmp_dmq_node(cur, node)) {
@@ -895,8 +906,11 @@ int update_dmq_node_status_on_timeout(
 					LM_ERR("Could not replace dmq node list\n");
 					destroy_dmq_node_list(newlist, 1);
 					return -1;
+				} else {
+					return 1;
 				}
 			}
+			destroy_dmq_node_list(newlist, 1);
 			return 1;
 		}
 		cur = cur->next;
