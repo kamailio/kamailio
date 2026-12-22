@@ -215,7 +215,7 @@ static int add_authinfo_resp_hdr(struct sip_msg *msg, char *next_nonce,
 	LM_DBG("authinfo hdr built: %.*s", authinfo_hdr.len, authinfo_hdr.s);
 	if(add_lump_rpl(msg, authinfo_hdr.s, authinfo_hdr.len, LUMP_RPL_HDR) != 0) {
 		LM_DBG("authinfo hdr added");
-		authinfo_hdr.s = NULL;
+		pkg_free(authinfo_hdr.s);
 		return 1;
 	}
 error:
