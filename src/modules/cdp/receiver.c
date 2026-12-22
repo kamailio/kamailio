@@ -255,6 +255,14 @@ static void disconnect_serviced_peer(serviced_peer_t *sp, int locked)
 			lock_release(sp->p->lock);
 	}
 	sp->tcp_socket = -1;
+	/* free a partly read message and reset the receive state */
+	if(sp->msg) {
+		shm_free(sp->msg);
+		sp->msg = 0;
+	}
+	sp->msg_len = 0;
+	sp->buf_len = 0;
+	sp->state = Receiver_Waiting;
 	close_send_pipe(sp);
 }
 
@@ -681,13 +689,7 @@ static inline int do_receive(serviced_peer_t *sp)
 	}
 	return 1;
 error_and_reset:
-	if(sp->msg) {
-		shm_free(sp->msg);
-		sp->msg = 0;
-		sp->msg_len = 0;
-		sp->buf_len = 0;
-		sp->state = Receiver_Waiting;
-	}
+	/* the caller drops the peer, disconnect_serviced_peer() resets the state */
 	return 0;
 }
 
