@@ -379,6 +379,18 @@ int usrloc_dmq_send(str *body, dmq_node_t *node)
 	return 0;
 }
 
+static inline int usrloc_dmq_json_get_str(
+		srjson_t *it, str *out, const char *fname)
+{
+	if(it == NULL || it->type != srjson_String || it->valuestring == NULL) {
+		LM_ERR("missing string value for json field [%s]\n", fname);
+		return -1;
+	}
+	out->s = it->valuestring;
+	out->len = strlen(out->s);
+	return 0;
+}
+
 static int usrloc_dmq_execute_action(srjson_t *jdoc_action, dmq_node_t *node)
 {
 	static ucontact_info_t ci;
@@ -387,7 +399,7 @@ static int usrloc_dmq_execute_action(srjson_t *jdoc_action, dmq_node_t *node)
 	unsigned int action, expires, cseq, flags, cflags, q, last_modified,
 			methods, reg_id, server_id, port, proto;
 	str aor = STR_NULL, ruid = STR_NULL, received = STR_NULL,
-		instance = STR_NULL, sockname = STR_NULL;
+		instance = STR_NULL, sockname = STR_NULL, sock_str = STR_NULL;
 	static str host = STR_NULL, c = STR_NULL, callid = STR_NULL,
 			   path = STR_NULL, user_agent = STR_NULL;
 
@@ -403,52 +415,54 @@ static int usrloc_dmq_execute_action(srjson_t *jdoc_action, dmq_node_t *node)
 		if(strcmp(it->string, "action") == 0) {
 			action = SRJSON_GET_UINT(it);
 		} else if(strcmp(it->string, "aor") == 0) {
-			aor.s = it->valuestring;
-			aor.len = strlen(aor.s);
+			if(usrloc_dmq_json_get_str(it, &aor, "aor") < 0)
+				goto invalid;
 		} else if(strcmp(it->string, "ruid") == 0) {
-			ruid.s = it->valuestring;
-			ruid.len = strlen(ruid.s);
+			if(usrloc_dmq_json_get_str(it, &ruid, "ruid") < 0)
+				goto invalid;
 		} else if(strcmp(it->string, "c") == 0) {
-			c.s = it->valuestring;
-			c.len = strlen(c.s);
+			if(usrloc_dmq_json_get_str(it, &c, "c") < 0)
+				goto invalid;
 		} else if(strcmp(it->string, "received") == 0) {
-			received.s = it->valuestring;
-			received.len = strlen(received.s);
+			if(usrloc_dmq_json_get_str(it, &received, "received") < 0)
+				goto invalid;
 		} else if(_dmq_usrloc_replicate_socket_info
 						  == DMQ_USRLOC_REPLICATE_SOCKET
 				  && strcmp(it->string, "sock") == 0) {
-			if(parse_phostport(it->valuestring, &host.s, &host.len,
-					   (int *)&port, (int *)&proto)
+			if(usrloc_dmq_json_get_str(it, &sock_str, "sock") < 0)
+				goto invalid;
+			if(parse_phostport(sock_str.s, &host.s, &host.len, (int *)&port,
+					   (int *)&proto)
 					!= 0) {
-				LM_ERR("bad socket <%s>\n", it->valuestring);
-				return 0;
+				LM_ERR("bad socket <%s>\n", sock_str.s);
+				goto invalid;
 			}
 			sock = grep_sock_info(&host, (unsigned short)port, proto);
 			if(sock == 0) {
-				LM_DBG("non-local socket <%s>...ignoring\n", it->valuestring);
+				LM_DBG("non-local socket <%s>...ignoring\n", sock_str.s);
 			}
 		} else if(_dmq_usrloc_replicate_socket_info
 						  == DMQ_USRLOC_REPLICATE_SOCKNAME
 				  && strcmp(it->string, "sockname") == 0) {
-			sockname.s = it->valuestring;
-			sockname.len = strlen(sockname.s);
+			if(usrloc_dmq_json_get_str(it, &sockname, "sockname") < 0)
+				goto invalid;
 			sock = ksr_get_socket_by_name(&sockname);
 			if(sock == 0) {
 				LM_DBG("socket with name <%s> not known ... ignoring\n",
-						it->valuestring);
+						sockname.s);
 			}
 		} else if(strcmp(it->string, "path") == 0) {
-			path.s = it->valuestring;
-			path.len = strlen(path.s);
+			if(usrloc_dmq_json_get_str(it, &path, "path") < 0)
+				goto invalid;
 		} else if(strcmp(it->string, "callid") == 0) {
-			callid.s = it->valuestring;
-			callid.len = strlen(callid.s);
+			if(usrloc_dmq_json_get_str(it, &callid, "callid") < 0)
+				goto invalid;
 		} else if(strcmp(it->string, "user_agent") == 0) {
-			user_agent.s = it->valuestring;
-			user_agent.len = strlen(user_agent.s);
+			if(usrloc_dmq_json_get_str(it, &user_agent, "user_agent") < 0)
+				goto invalid;
 		} else if(strcmp(it->string, "instance") == 0) {
-			instance.s = it->valuestring;
-			instance.len = strlen(instance.s);
+			if(usrloc_dmq_json_get_str(it, &instance, "instance") < 0)
+				goto invalid;
 		} else if(strcmp(it->string, "expires") == 0) {
 			expires = SRJSON_GET_UINT(it);
 		} else if(strcmp(it->string, "cseq") == 0) {
@@ -520,15 +534,18 @@ static int usrloc_dmq_execute_action(srjson_t *jdoc_action, dmq_node_t *node)
 			LM_DBG("Received DMQ_NONE. Not used...\n");
 			break;
 		default:
-			if(xavp != NULL) {
-				xavp_destroy_list(&xavp);
-			}
-			return 0;
+			goto invalid;
 	}
 	if(xavp != NULL) {
 		xavp_destroy_list(&xavp);
 	}
 	return 1;
+
+invalid:
+	if(xavp != NULL) {
+		xavp_destroy_list(&xavp);
+	}
+	return 0;
 }
 
 static int init_usrloc_dmq_recv()
@@ -597,13 +614,26 @@ int usrloc_dmq_handle_msg(
 			goto invalid;
 		}
 	}
+	if(jdoc.root->type != srjson_Object) {
+		LM_ERR("invalid json doc: root is not an object\n");
+		goto invalid;
+	}
+	if(jdoc.root->child == NULL || jdoc.root->child->string == NULL) {
+		LM_ERR("invalid json doc: missing root child\n");
+		goto invalid;
+	}
 
 	if(strcmp(jdoc.root->child->string, "multi") == 0) {
+		if(jdoc.root->child->type != srjson_Array) {
+			LM_ERR("invalid json doc: multi is not an array\n");
+			goto invalid;
+		}
 		LM_DBG("request [%s]\n", jdoc.root->child->string);
 		srjson_t *jdoc_actions = jdoc.root->child->child;
 		srjson_t *it = NULL;
 		for(it = jdoc_actions; it; it = it->next) {
-			LM_DBG("action [%s]\n", jdoc_actions->child->string);
+			LM_DBG("action [%s]\n",
+					(it->child && it->child->string) ? it->child->string : "");
 			if(!usrloc_dmq_execute_action(it->child, node))
 				goto invalid;
 		}
@@ -990,9 +1020,17 @@ void srjson_to_xavp(srjson_t *json, sr_xavp_t **xavp)
 	srjson_t *jdoc_xavps = NULL;
 	sr_xval_t val;
 	str xvap_name = {0, 0};
-	memset(&val, 0, sizeof(sr_xval_t));
 
 	for(jdoc_xavps = json; jdoc_xavps; jdoc_xavps = jdoc_xavps->next) {
+		if(jdoc_xavps->string == NULL) {
+			LM_ERR("missing name for json xavp item\n");
+			continue;
+		}
+		xavp_new = NULL;
+		memset(&val, 0, sizeof(sr_xval_t));
+		xvap_name.s = jdoc_xavps->string;
+		xvap_name.len = strlen(xvap_name.s);
+
 		if(jdoc_xavps->type == srjson_Object) {
 			/* Handle nested objects recursively */
 			LM_DBG("Object [%s]\n", jdoc_xavps->string);
@@ -1002,8 +1040,6 @@ void srjson_to_xavp(srjson_t *json, sr_xavp_t **xavp)
 			}
 
 			/* Add this in xavp */
-			xvap_name.s = jdoc_xavps->string;
-			xvap_name.len = strlen(xvap_name.s);
 			val.type = SR_XTYPE_XAVP;
 			val.v.xavp = xavp_new;
 			xavp_add_value(&xvap_name, &val, xavp);
@@ -1016,8 +1052,6 @@ void srjson_to_xavp(srjson_t *json, sr_xavp_t **xavp)
 			}
 
 			/* Add this in xavp */
-			xvap_name.s = jdoc_xavps->string;
-			xvap_name.len = strlen(xvap_name.s);
 			val.type = SR_XTYPE_XAVP;
 			val.v.xavp = xavp_new;
 			xavp_add_value(&xvap_name, &val, xavp);
@@ -1025,17 +1059,18 @@ void srjson_to_xavp(srjson_t *json, sr_xavp_t **xavp)
 		} else if(jdoc_xavps->type == srjson_Number) {
 			LM_DBG("Number [%s] value [%ld]\n", jdoc_xavps->string,
 					SRJSON_GET_LONG(jdoc_xavps));
-			xvap_name.s = jdoc_xavps->string;
-			xvap_name.len = strlen(xvap_name.s);
 			val.type = SR_XTYPE_LONG;
 			val.v.l = jdoc_xavps->valuedouble;
 			xavp_add_value(&xvap_name, &val, xavp);
 
 		} else if(jdoc_xavps->type == srjson_String) {
+			if(jdoc_xavps->valuestring == NULL) {
+				LM_ERR("missing string value for json field [%s]\n",
+						jdoc_xavps->string);
+				continue;
+			}
 			LM_DBG("String [%s] value: [%s]\n", jdoc_xavps->string,
 					jdoc_xavps->valuestring);
-			xvap_name.s = jdoc_xavps->string;
-			xvap_name.len = strlen(xvap_name.s);
 			val.type = SR_XTYPE_STR;
 			val.v.s.s = jdoc_xavps->valuestring;
 			val.v.s.len = strlen(val.v.s.s);
