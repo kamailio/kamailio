@@ -1248,6 +1248,7 @@ static int w_rx_aar(struct sip_msg *msg, char *route, char *dir, char *c_id,
 			goto error;
 		}
 		auth_session->u.auth.class = AUTH_CLASS_RXMEDIA;
+		auth_session->vendor_id = IMS_vendor_id_3GPP;
 
 		//attach new cdp auth session to dlg for this direction
 		if(dlg_direction == DLG_MOBILE_ORIGINATING) {
@@ -1652,6 +1653,7 @@ static int w_rx_aar_register(
 							goto error;
 						}
 						auth->u.auth.class = AUTH_CLASS_RXREG;
+						auth->vendor_id = IMS_vendor_id_3GPP;
 					}
 
 					//we are ready to send the AAR async. lets save the local data data
