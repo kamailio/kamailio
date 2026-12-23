@@ -479,7 +479,7 @@ error:
 
 /* Replay DMQ action
 
-Return 0 for non-error. Allt other returns are parsed as error.
+Return 0 for non-error. All other returns are parsed as error.
 */
 int ht_dmq_replay_action(ht_dmq_action_t action, str *htname, str *cname,
 		int type, int_str *val, int mode, uint64_t lm)
@@ -489,6 +489,11 @@ int ht_dmq_replay_action(ht_dmq_action_t action, str *htname, str *cname,
 	ht = ht_get_table(htname);
 	if(ht == NULL) {
 		LM_ERR("unable to get table\n");
+		return -1;
+	}
+	if(ht->dmqreplicate <= 0) {
+		LM_WARN("table %.*s is not enabled for dmq replication\n", htname->len,
+				htname->s);
 		return -1;
 	}
 
@@ -664,6 +669,10 @@ int ht_dmq_handle_sync(srjson_doc_t *jdoc)
 	while(cell) {
 		lm = 0;
 		for(it = cell->child; it; it = it->next) {
+			if(it->string == NULL) {
+				LM_WARN("missing field name in json sync cell\n");
+				continue;
+			}
 			if(strcmp(it->string, "htname") == 0) {
 				if(ht_dmq_json_get_str(it, &htname, "htname") < 0)
 					goto invalid;
@@ -692,6 +701,9 @@ int ht_dmq_handle_sync(srjson_doc_t *jdoc)
 			if(ht == NULL) {
 				LM_WARN("unable to get table %.*s\n", htname.len,
 						(htname.s) ? htname.s : "");
+			} else if(ht->dmqreplicate <= 0) {
+				LM_WARN("table %.*s is not enabled for dmq replication\n",
+						htname.len, (htname.s) ? htname.s : "");
 			} else {
 				/* lm > 0: gated apply; lm == 0: old-peer fallback */
 				if(lm > 0) {
