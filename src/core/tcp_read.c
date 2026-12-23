@@ -1980,7 +1980,7 @@ int tcpconn_read_haproxy(struct tcp_connection *c)
 		/* TLVs past the peek buffer: the address block is in hdr; the
 		 * whole header must be in the socket buffer (one balancer send) */
 		if(bytes < size
-				&& (size <= sizeof(hdr) || ioctl(fd, FIONREAD, &avail) < 0
+				&& (bytes < sizeof(hdr) || ioctl(fd, FIONREAD, &avail) < 0
 						|| avail < (int)size)) {
 			return -1; /* truncated header */
 		}
