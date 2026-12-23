@@ -1225,7 +1225,10 @@ void uac_reg_tm_callback(struct cell *t, int type, struct tmcb_params *ps)
 			goto error;
 		}
 		memset(&auth, 0, sizeof(auth));
-		hdr = get_authenticate_hdr(ps->rpl, ps->code, &auth);
+		hdr = get_authenticate_hdr(ps->rpl, ps->code,
+				(ri->auth_ha1.len > 0) ? uac_ha1_algs(ri->auth_ha1.len)
+									   : AUTHENTICATE_ALG_ALL,
+				&auth);
 		if(hdr == 0) {
 			LM_ERR("failed to extract authenticate hdr\n");
 			goto error;
