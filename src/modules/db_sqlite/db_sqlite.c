@@ -82,18 +82,19 @@ static void db_param_list_destroy(db_param_list_t *e)
 	e = NULL;
 }
 
-static db_param_list_t *db_param_list_new(const char *db_filename)
+static db_param_list_t *db_param_list_new(str db_filename)
 {
 	db_param_list_t *e = pkg_malloc(sizeof(db_param_list_t));
 	if(!e)
 		return NULL;
 	memset(e, 0, sizeof(db_param_list_t));
 
-	e->database.len = strlen(db_filename);
+	e->database.len = db_filename.len;
 	e->database.s = pkg_malloc(e->database.len + 1);
 	if(!e->database.s)
 		goto error;
-	strcpy(e->database.s, db_filename);
+	memcpy(e->database.s, db_filename.s, db_filename.len);
+	e->database.s[db_filename.len] = '\0';
 	e->busy_timeout = -1;
 
 	db_param_list_add(e);
@@ -109,13 +110,12 @@ db_param_list_t *db_param_list_search(str db_filename)
 	if(!db_param_list) {
 		return NULL;
 	}
-	if(strncmp(db_filename.s, db_param_list->database.s, db_filename.len)
-			== 0) {
+	if(STR_EQ(db_filename, db_param_list->database)) {
 		return db_param_list;
 	}
 	clist_foreach(db_param_list, e, next)
 	{
-		if(strncmp(db_filename.s, e->database.s, db_filename.len) == 0) {
+		if(STR_EQ(db_filename, e->database)) {
 			return e;
 		}
 	}
@@ -128,9 +128,10 @@ static int db_set_journal_mode_entry(str db_filename, str journal_mode)
 		return -1;
 	db_param_list_t *e = db_param_list_search(db_filename);
 	if(!e)
-		e = db_param_list_new(db_filename.s);
+		e = db_param_list_new(db_filename);
 	if(!e) {
-		LM_ERR("can't create a new db_param for [%s]\n", db_filename.s);
+		LM_ERR("can't create a new db_param for [%.*s]\n", db_filename.len,
+				db_filename.s);
 		return -1;
 	}
 	e->journal_mode.s = pkg_malloc(journal_mode.len + 1);
@@ -168,19 +169,22 @@ int db_set_journal_mode(modparam_t type, void *val)
 	for(pit = params_list; pit; pit = pit->next) {
 		LM_DBG("parsing journal mode [param][%.*s][%.*s]\n", pit->name.len,
 				pit->name.s, pit->body.len, pit->body.s);
-		if(pit->body.len == 3 && strncasecmp(pit->body.s, "WAL", 3)) {
+		if(pit->body.len == 3 && strncasecmp(pit->body.s, "WAL", 3) == 0) {
 			db_set_journal_mode_entry(pit->name, pit->body);
-		} else if(pit->body.len == 6 && strncasecmp(pit->body.s, "DELETE", 6)) {
+		} else if(pit->body.len == 6
+				  && strncasecmp(pit->body.s, "DELETE", 6) == 0) {
 			db_set_journal_mode_entry(pit->name, pit->body);
 		} else if(pit->body.len == 8
-				  && strncasecmp(pit->body.s, "TRUNCATE", 8)) {
+				  && strncasecmp(pit->body.s, "TRUNCATE", 8) == 0) {
 			db_set_journal_mode_entry(pit->name, pit->body);
 		} else if(pit->body.len == 7
-				  && strncasecmp(pit->body.s, "PERSIST", 7)) {
+				  && strncasecmp(pit->body.s, "PERSIST", 7) == 0) {
 			db_set_journal_mode_entry(pit->name, pit->body);
-		} else if(pit->body.len == 6 && strncasecmp(pit->body.s, "MEMORY", 6)) {
+		} else if(pit->body.len == 6
+				  && strncasecmp(pit->body.s, "MEMORY", 6) == 0) {
 			db_set_journal_mode_entry(pit->name, pit->body);
-		} else if(pit->body.len == 3 && strncasecmp(pit->body.s, "OFF", 3)) {
+		} else if(pit->body.len == 3
+				  && strncasecmp(pit->body.s, "OFF", 3) == 0) {
 			db_set_journal_mode_entry(pit->name, pit->body);
 		}
 	}
@@ -198,10 +202,14 @@ int db_set_readonly(modparam_t type, void *val)
 {
 	if(val == NULL)
 		return -1;
-	str db_name = str_init((char *)val);
+	str db_name;
+	db_name.s = (char *)val;
+	db_name.len = strlen(db_name.s);
+	if(db_name.len > 0 && db_name.s[db_name.len - 1] == ';')
+		db_name.len--;
 	db_param_list_t *e = db_param_list_search(db_name);
 	if(!e)
-		e = db_param_list_new(db_name.s);
+		e = db_param_list_new(db_name);
 	if(!e) {
 		LM_ERR("can't create a new db_param for [%s]\n", (char *)val);
 		return -1;
@@ -235,9 +243,10 @@ int db_set_busy_timeout(modparam_t type, void *val)
 
 		db_param_list_t *e = db_param_list_search(pit->name);
 		if(!e)
-			e = db_param_list_new(pit->name.s);
+			e = db_param_list_new(pit->name);
 		if(!e) {
-			LM_ERR("can't create a new db_param for [%s]\n", pit->name.s);
+			LM_ERR("can't create a new db_param for [%.*s]\n", pit->name.len,
+					pit->name.s);
 			return -1;
 		}
 		if(str2int(&(pit->body), (unsigned int *)&(e->busy_timeout)) != 0) {

@@ -65,7 +65,9 @@ static struct sqlite_connection *db_sqlite_new_connection(
 	con->hdr.ref = 1;
 	con->hdr.id = (struct db_id *)id; /* set here - freed on error */
 
-	str db_name = str_init((char *)id->database);
+	str db_name;
+	db_name.s = id->database;
+	db_name.len = strlen(id->database);
 	db_param_list_t *db_param = db_param_list_search(db_name);
 	if(db_param && db_param->readonly) {
 		/* The database is opened in read-only mode. If the database does not
