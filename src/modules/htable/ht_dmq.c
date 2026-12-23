@@ -62,19 +62,71 @@ int ht_dmq_send(str *body, dmq_node_t *node);
 int ht_dmq_send_sync(dmq_node_t *node, str *htname);
 int ht_dmq_handle_sync(srjson_doc_t *jdoc);
 
+typedef enum ht_dmq_value_type
+{
+	HT_DMQ_VAL_NONE = 0,
+	HT_DMQ_VAL_STR,
+	HT_DMQ_VAL_INT
+} ht_dmq_value_type_t;
+
 static inline int ht_dmq_json_get_str(srjson_t *it, str *out, const char *fname)
 {
 	if(it == NULL || out == NULL) {
 		LM_ERR("invalid parameters for json string extraction\n");
 		return -1;
 	}
-	if(it->valuestring == NULL) {
+	if(it->type != srjson_String || it->valuestring == NULL) {
 		LM_ERR("missing string value for json field [%s]\n", fname);
 		return -1;
 	}
 	out->s = it->valuestring;
 	out->len = strlen(out->s);
 	return 0;
+}
+
+/* Parse a strval/intval field into val, rejecting duplicate value fields that
+ * would overwrite the other member of the int_str union. */
+static inline int ht_dmq_json_get_value(srjson_t *it,
+		ht_dmq_value_type_t *got_val, int_str *val,
+		ht_dmq_value_type_t value_type)
+{
+	if(*got_val != HT_DMQ_VAL_NONE) {
+		LM_ERR("multiple value fields in json object\n");
+		return -1;
+	}
+	if(value_type == HT_DMQ_VAL_STR) {
+		if(ht_dmq_json_get_str(it, &val->s, "strval") < 0)
+			return -1;
+		*got_val = HT_DMQ_VAL_STR;
+	} else if(value_type == HT_DMQ_VAL_INT) {
+		if(it->type != srjson_Number) {
+			LM_ERR("invalid number value for json field [intval]\n");
+			return -1;
+		}
+		val->n = SRJSON_GET_INT(it);
+		*got_val = HT_DMQ_VAL_INT;
+	} else {
+		LM_ERR("invalid htable DMQ value type\n");
+		return -1;
+	}
+	return 0;
+}
+
+static inline int ht_dmq_val_matches_type(ht_dmq_value_type_t got_val, int type)
+{
+	if(got_val == HT_DMQ_VAL_NONE)
+		return 0;
+	return ((type & AVP_VAL_STR) != 0) ? (got_val == HT_DMQ_VAL_STR)
+									   : (got_val == HT_DMQ_VAL_INT);
+}
+
+static inline int ht_dmq_val_matches_action(
+		ht_dmq_action_t action, ht_dmq_value_type_t got_val, int type)
+{
+	if(action == HT_DMQ_RM_CELL_RE || action == HT_DMQ_RM_CELL_SW) {
+		return (type & AVP_VAL_STR) && got_val == HT_DMQ_VAL_STR;
+	}
+	return ht_dmq_val_matches_type(got_val, type);
 }
 
 static int ht_dmq_cell_group_init(void)
@@ -297,7 +349,7 @@ int ht_dmq_handle_msg(
 	str cname = str_init("");
 	int type = 0, mode = 0;
 	int_str val = {0};
-	int got_val = 0;
+	ht_dmq_value_type_t got_val = HT_DMQ_VAL_NONE;
 	uint64_t lm = 0;
 	srjson_doc_t jdoc;
 	srjson_t *it = NULL;
@@ -340,7 +392,8 @@ int ht_dmq_handle_msg(
 	}
 
 	if(unlikely(strcmp(jdoc.root->child->string, "cells") == 0)) {
-		ht_dmq_handle_sync(&jdoc);
+		if(ht_dmq_handle_sync(&jdoc) < 0)
+			goto invalid;
 	} else {
 		for(it = jdoc.root->child; it; it = it->next) {
 			LM_DBG("found field: %s\n", it->string);
@@ -355,12 +408,13 @@ int ht_dmq_handle_msg(
 			} else if(strcmp(it->string, "type") == 0) {
 				type = SRJSON_GET_INT(it);
 			} else if(strcmp(it->string, "strval") == 0) {
-				if(ht_dmq_json_get_str(it, &val.s, "strval") < 0)
+				if(ht_dmq_json_get_value(it, &got_val, &val, HT_DMQ_VAL_STR)
+						< 0)
 					goto invalid;
-				got_val = 1;
 			} else if(strcmp(it->string, "intval") == 0) {
-				val.n = SRJSON_GET_INT(it);
-				got_val = 1;
+				if(ht_dmq_json_get_value(it, &got_val, &val, HT_DMQ_VAL_INT)
+						< 0)
+					goto invalid;
 			} else if(strcmp(it->string, "mode") == 0) {
 				mode = SRJSON_GET_INT(it);
 			} else if(strcmp(it->string, "last_modified") == 0) {
@@ -374,11 +428,16 @@ int ht_dmq_handle_msg(
 		if(unlikely(action == HT_DMQ_SYNC)) {
 			ht_dmq_send_sync(dmq_node, &htname);
 		} else {
-			if(action == HT_DMQ_SET_CELL && !got_val) {
-				LM_ERR("SET_CELL without a value field "
-					   "(strval/intval) for [%.*s]=>[%.*s], dropping\n",
-						htname.len, htname.s, cname.len, cname.s);
-				goto invalid;
+			if(action == HT_DMQ_SET_CELL || action == HT_DMQ_SET_CELL_EXPIRE
+					|| action == HT_DMQ_RM_CELL_RE
+					|| action == HT_DMQ_RM_CELL_SW) {
+				if(!ht_dmq_val_matches_action(action, got_val, type)) {
+					LM_ERR("missing or mismatched value field for "
+						   "action %d type %d on [%.*s]=>[%.*s], dropping\n",
+							action, type, htname.len, htname.s, cname.len,
+							cname.s);
+					goto invalid;
+				}
 			}
 			if(ht_dmq_replay_action(
 					   action, &htname, &cname, type, &val, mode, lm)
@@ -655,6 +714,7 @@ int ht_dmq_handle_sync(srjson_doc_t *jdoc)
 	str cname = STR_NULL;
 	int type = 0;
 	int_str val = {0};
+	ht_dmq_value_type_t got_val = HT_DMQ_VAL_NONE;
 	int expire = 0;
 	uint64_t lm = 0;
 	int rc = 0;
@@ -667,6 +727,14 @@ int ht_dmq_handle_sync(srjson_doc_t *jdoc)
 	now = time(NULL);
 
 	while(cell) {
+		htname.s = NULL;
+		htname.len = 0;
+		cname.s = NULL;
+		cname.len = 0;
+		type = 0;
+		val.n = 0;
+		got_val = HT_DMQ_VAL_NONE;
+		expire = 0;
 		lm = 0;
 		for(it = cell->child; it; it = it->next) {
 			if(it->string == NULL) {
@@ -682,10 +750,13 @@ int ht_dmq_handle_sync(srjson_doc_t *jdoc)
 			} else if(strcmp(it->string, "type") == 0) {
 				type = SRJSON_GET_INT(it);
 			} else if(strcmp(it->string, "strval") == 0) {
-				if(ht_dmq_json_get_str(it, &val.s, "strval") < 0)
+				if(ht_dmq_json_get_value(it, &got_val, &val, HT_DMQ_VAL_STR)
+						< 0)
 					goto invalid;
 			} else if(strcmp(it->string, "intval") == 0) {
-				val.n = SRJSON_GET_INT(it);
+				if(ht_dmq_json_get_value(it, &got_val, &val, HT_DMQ_VAL_INT)
+						< 0)
+					goto invalid;
 			} else if(strcmp(it->string, "expire") == 0) {
 				expire = SRJSON_GET_INT(it);
 			} else if(strcmp(it->string, "last_modified") == 0) {
@@ -693,6 +764,14 @@ int ht_dmq_handle_sync(srjson_doc_t *jdoc)
 			} else {
 				LM_WARN("unrecognized field in json object\n");
 			}
+		}
+
+		if(!ht_dmq_val_matches_type(got_val, type)) {
+			LM_ERR("missing or mismatched value field for sync cell "
+				   "type %d on [%.*s]=>[%.*s], dropping\n",
+					type, htname.len, (htname.s) ? htname.s : "", cname.len,
+					(cname.s) ? cname.s : "");
+			goto invalid;
 		}
 
 		if(htname.s != NULL && htname.len > 0 && cname.s != NULL
