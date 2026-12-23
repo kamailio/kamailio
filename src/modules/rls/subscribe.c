@@ -532,7 +532,8 @@ int rls_handle_subscribe(
 	/* extract the id if any*/
 	ev_param = parsed_event->params.list;
 	while(ev_param) {
-		if(ev_param->name.len == 2 && strncmp(ev_param->name.s, "id", 2) == 0) {
+		if(ev_param->name.len == 2
+				&& strncasecmp(ev_param->name.s, "id", 2) == 0) {
 			subs.event_id = ev_param->body;
 			break;
 		}
