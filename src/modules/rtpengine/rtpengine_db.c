@@ -97,6 +97,7 @@ static int rtpp_load_db(void)
 	rows = RES_ROWS(res);
 	if(n_rows == 0) {
 		LM_WARN("No rtpengine instances in database\n");
+		rtpengine_remove_all();
 		rtpp_dbf.free_result(rtpp_db_handle, res);
 		return 0;
 	}
