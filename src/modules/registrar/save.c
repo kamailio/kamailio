@@ -622,6 +622,38 @@ error:
 
 
 /*! \brief
+ * Stored binding matched by contacts of the request
+ */
+typedef struct matched_contact
+{
+	ucontact_t *binding;
+	contact_t *refresh; /* set while it is matched only by this refresh */
+} matched_contact_t;
+
+
+static int same_param_body(param_t *_a, param_t *_b)
+{
+	int alen = (_a != NULL) ? _a->body.len : 0;
+	int blen = (_b != NULL) ? _b->body.len : 0;
+
+	return alen == blen
+		   && (alen == 0 || memcmp(_a->body.s, _b->body.s, alen) == 0);
+}
+
+
+/*! \brief
+ * Check if two contacts have the same URI, +sip.instance and reg-id
+ */
+static int same_contact(contact_t *_a, contact_t *_b)
+{
+	return _a->uri.len == _b->uri.len
+		   && memcmp(_a->uri.s, _b->uri.s, _a->uri.len) == 0
+		   && same_param_body(_a->instance, _b->instance)
+		   && same_param_body(_a->reg_id, _b->reg_id);
+}
+
+
+/*! \brief
  * Check if the number of valid contacts after update_contacts() would exceed
  * the limit. Each contact is packed and matched like in update_contacts(),
  * with its own +sip.instance and reg-id. Only the first contact matching a
@@ -629,7 +661,8 @@ error:
  * binding, -1 if it removes a valid one. After a contact with +sip.instance,
  * one matching an already matched binding or one not found after a new one,
  * update_contacts() can stop, skip contacts or match other bindings, so later
- * removals free no slot.
+ * removals free no slot. Repeating a contact that refreshed a binding does not
+ * insert another one. The limit is not enforced if all contacts are removals.
  */
 static int test_max_contacts(struct sip_msg *_m, urecord_t *_r, contact_t *_c,
 		ucontact_info_t *ci, int mc, int _use_regid)
@@ -640,8 +673,9 @@ static int test_max_contacts(struct sip_msg *_m, urecord_t *_r, contact_t *_c,
 	int ret;
 	ucontact_info_t ci0;
 	ucontact_info_t *cci;
-	ucontact_t **seen = NULL;
+	matched_contact_t *seen = NULL;
 	int nseen = 0;
+	int keep = 0;
 	int unsure = 0;
 	int added = 0;
 	int i;
@@ -659,7 +693,7 @@ static int test_max_contacts(struct sip_msg *_m, urecord_t *_r, contact_t *_c,
 	LM_DBG("%d valid contacts before update\n", num);
 
 	if(i > 0) {
-		seen = (ucontact_t **)pkg_malloc(i * sizeof(ucontact_t *));
+		seen = (matched_contact_t *)pkg_malloc(i * sizeof(matched_contact_t));
 		if(seen == NULL) {
 			PKG_MEM_ERROR;
 			rerrno = R_UL_UPD_C;
@@ -674,6 +708,8 @@ static int test_max_contacts(struct sip_msg *_m, urecord_t *_r, contact_t *_c,
 		calc_contact_expires(_m, _c->expires, &e, 0);
 		if(rerrno == R_LOW_EXP)
 			goto error;
+		if(e != 0)
+			keep = 1;
 
 		if((cci = pack_ci(0, _c, e, 0, _use_regid)) == 0) {
 			LM_ERR("failed to pack contact specific info\n");
@@ -699,16 +735,23 @@ static int test_max_contacts(struct sip_msg *_m, urecord_t *_r, contact_t *_c,
 				added = 1;
 			}
 		} else {
-			for(i = 0; i < nseen && seen[i] != cont; i++)
+			for(i = 0; i < nseen && seen[i].binding != cont; i++)
 				;
 			if(i < nseen) {
 				/* matched by a previous contact too: removing it frees no
-				 * slot, otherwise it can be inserted again */
-				if(e != 0)
-					num++;
+				 * slot, otherwise it can be inserted again, unless all the
+				 * contacts matching it are the same refresh */
+				if(e == 0 || seen[i].refresh == NULL
+						|| !same_contact(seen[i].refresh, _c)) {
+					seen[i].refresh = NULL;
+					if(e != 0)
+						num++;
+				}
 				unsure = 1;
 			} else {
-				seen[nseen++] = cont;
+				seen[nseen].binding = cont;
+				seen[nseen].refresh = (e != 0) ? _c : NULL;
+				nseen++;
 				if(e != 0) {
 					if(!VALID_CONTACT(cont, act_time))
 						num++;
@@ -721,7 +764,7 @@ static int test_max_contacts(struct sip_msg *_m, urecord_t *_r, contact_t *_c,
 			unsure = 1;
 	}
 
-	if(num > mc) {
+	if(keep && num > mc) {
 		LM_INFO("too many contacts for AOR <%.*s> (n:%d max:%d)\n", _r->aor.len,
 				_r->aor.s, num, mc);
 		rerrno = R_TOO_MANY;
