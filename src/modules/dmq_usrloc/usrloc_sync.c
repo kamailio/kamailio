@@ -400,8 +400,8 @@ static int usrloc_dmq_execute_action(srjson_t *jdoc_action, dmq_node_t *node)
 			methods, reg_id, server_id, port, proto;
 	str aor = STR_NULL, ruid = STR_NULL, received = STR_NULL,
 		instance = STR_NULL, sockname = STR_NULL, sock_str = STR_NULL;
-	static str host = STR_NULL, c = STR_NULL, callid = STR_NULL,
-			   path = STR_NULL, user_agent = STR_NULL;
+	str host = STR_NULL, c = STR_NULL, callid = STR_NULL, path = STR_NULL,
+		user_agent = STR_NULL;
 
 	sr_xavp_t *xavp = NULL;
 
