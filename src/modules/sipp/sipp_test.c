@@ -38,6 +38,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <ctype.h>
+#include <sys/syscall.h>
 
 #include "../../core/dprint.h"
 #include "../../core/mem/mem.h"
@@ -400,6 +401,27 @@ static int sipp_scenario_has_token(const char *path, const char *token)
 
 	close(fd);
 	return 0;
+}
+
+
+/* close all fds above stderr, so SIPp does not keep Kamailio sockets open */
+static void sipp_close_inherited_fds(void)
+{
+	long fd;
+	long max;
+
+#ifdef SYS_close_range
+	if(syscall(SYS_close_range, 3U, ~0U, 0U) == 0) {
+		return;
+	}
+#endif
+	max = sysconf(_SC_OPEN_MAX);
+	if(max < 0 || max > 1048576) {
+		max = 1048576;
+	}
+	for(fd = 3; fd < max; fd++) {
+		close((int)fd);
+	}
 }
 
 
@@ -1371,6 +1393,8 @@ int sipp_test_start(sipp_test_params_t *params, int *test_id)
 			LM_WARN("failed to open exec log %s: %s\n", exec_log,
 					strerror(errno));
 		}
+
+		sipp_close_inherited_fds();
 
 		/* Execute SIPp */
 		execl("/bin/sh", "sh", "-c", cmd_buf, (char *)NULL);
