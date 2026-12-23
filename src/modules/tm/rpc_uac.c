@@ -1068,13 +1068,13 @@ void rpc_t_uac_attrs(rpc_t *rpc, void *c)
 		for(pit = params_list; pit; pit = pit->next) {
 			if(pit->name.len == 4 && strncasecmp(pit->name.s, "mode", 4) == 0) {
 				if(pit->body.len == 4
-						&& strncasecmp(pit->name.s, "wait", 4) == 0) {
+						&& strncasecmp(pit->body.s, "wait", 4) == 0) {
 					tattrs.reply_wait = 1;
 				} else if(pit->body.len == 5
-						  && strncasecmp(pit->name.s, "start", 5) == 0) {
+						  && strncasecmp(pit->body.s, "start", 5) == 0) {
 					tattrs.reply_wait = 0;
 				} else if(pit->body.len == 5
-						  && strncasecmp(pit->name.s, "block", 5) == 0) {
+						  && strncasecmp(pit->body.s, "block", 5) == 0) {
 					tattrs.reply_wait = 2;
 				} else {
 					LM_ERR("unknown reply attribute value\n");
