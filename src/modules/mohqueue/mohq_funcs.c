@@ -1041,6 +1041,8 @@ void first_invite_msg(sip_msg_t *pmsg, call_lst *pcall)
 	struct cell *ptrans = ptm->t_gett();
 	pcall->call_hash = ptrans->hash_index;
 	pcall->call_label = ptrans->label;
+	/* needed by delete_call() on the error paths below */
+	pcall->call_pmsg = pmsg;
 	str ptotag[1];
 	if(ptm->t_get_reply_totag(pmsg, ptotag) != 1) {
 		LM_ERR("%sUnable to create totag for call (%s)!\n", pfncname,
@@ -1113,7 +1115,6 @@ void first_invite_msg(sip_msg_t *pmsg, call_lst *pcall)
 				pcontact->s, pcall->call_from);
 	}
 	pkg_free(pcontact->s);
-	pcall->call_pmsg = pmsg;
 	if(search_hdr_ext(pmsg->require, p100rel)) {
 		if(!send_prov_rsp(pmsg, pcall)) {
 			end_RTP(pmsg, pcall);
@@ -1985,6 +1986,12 @@ int send_rtp_answer(sip_msg_t *pmsg, call_lst *pcall)
 			if(!strncasecmp(&pbuf->s[npos2], pclenhdr, 14)) {
 				continue;
 			}
+		}
+		if(nhdrcnt == sizeof(pparse) / sizeof(pparse[0])) {
+			LM_ERR("%sToo many headers in response for call (%s)!\n", pfncname,
+					pcall->call_from);
+			pkg_free(pbuf->s);
+			return 0;
 		}
 		pparse[nhdrcnt].s = &pbuf->s[npos2];
 		pparse[nhdrcnt++].len = npos1 - npos2 + 1;
