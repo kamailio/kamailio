@@ -626,6 +626,7 @@ str *rls_notify_extra_hdr(subs_t *subs, char *start_cid, char *boundary_string)
 {
 	str *str_hdr = NULL;
 	int len = 0, expires;
+	int size = RLS_HDR_LEN + 4 /*;id=*/ + subs->event_id.len;
 
 	str_hdr = (str *)pkg_malloc(sizeof(str));
 	if(str_hdr == NULL) {
@@ -633,7 +634,7 @@ str *rls_notify_extra_hdr(subs_t *subs, char *start_cid, char *boundary_string)
 	}
 	memset(str_hdr, 0, sizeof(str));
 
-	str_hdr->s = (char *)pkg_malloc(RLS_HDR_LEN * sizeof(char));
+	str_hdr->s = (char *)pkg_malloc(size + 1);
 	if(str_hdr->s == NULL) {
 		ERR_MEM(PKG_MEM_STR);
 	}
@@ -653,6 +654,12 @@ str *rls_notify_extra_hdr(subs_t *subs, char *start_cid, char *boundary_string)
 	memcpy(str_hdr->s + str_hdr->len, subs->event->name.s,
 			subs->event->name.len);
 	str_hdr->len += subs->event->name.len;
+	if(subs->event_id.s && subs->event_id.len > 0) {
+		memcpy(str_hdr->s + str_hdr->len, ";id=", 4);
+		str_hdr->len += 4;
+		memcpy(str_hdr->s + str_hdr->len, subs->event_id.s, subs->event_id.len);
+		str_hdr->len += subs->event_id.len;
+	}
 	memcpy(str_hdr->s + str_hdr->len, CRLF, CRLF_LEN);
 	str_hdr->len += CRLF_LEN;
 
@@ -686,7 +693,7 @@ str *rls_notify_extra_hdr(subs_t *subs, char *start_cid, char *boundary_string)
 				";start=\"<%s>\";boundary=\"%s\"\r\n", start_cid,
 				boundary_string);
 	}
-	if(str_hdr->len > RLS_HDR_LEN) {
+	if(str_hdr->len > size) {
 		LM_ERR("buffer size overflow\n");
 		goto error;
 	}
