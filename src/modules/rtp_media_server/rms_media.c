@@ -154,7 +154,8 @@ static void rms_player_eof(
 		rms_action_t *a = (rms_action_t *)user_data;
 		a->type = RMS_DONE;
 	}
-	MS_UNUSED(f), MS_UNUSED(event_data);
+	(void)f;
+	(void)event_data;
 }
 
 
