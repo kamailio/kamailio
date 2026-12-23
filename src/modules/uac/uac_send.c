@@ -877,7 +877,10 @@ void uac_send_tm_callback(struct cell *t, int type, struct tmcb_params *ps)
 	LM_DBG("completed with status %d\n", ps->code);
 
 	memset(&auth, 0, sizeof(auth));
-	hdr = get_authenticate_hdr(ps->rpl, ps->code, &auth);
+	hdr = get_authenticate_hdr(ps->rpl, ps->code,
+			(tp->flags & UAC_SEND_FL_HA1) ? uac_ha1_algs(tp->s_apasswd.len)
+										  : AUTHENTICATE_ALG_ALL,
+			&auth);
 	if(hdr == 0) {
 		LM_ERR("failed to extract authenticate hdr\n");
 		goto error;
