@@ -361,6 +361,12 @@ int search_event_params(event_t *ev, event_t *searched_ev)
 	ps = ev->params.list;
 
 	while(ps) {
+		/* the id parameter identifies a subscription inside a dialog, it is
+		 * not part of the event package (RFC 6665, section 4.5.2) */
+		if(ps->name.len == 2 && strncasecmp(ps->name.s, "id", 2) == 0) {
+			ps = ps->next;
+			continue;
+		}
 		p = searched_ev->params.list;
 		found = 0;
 
