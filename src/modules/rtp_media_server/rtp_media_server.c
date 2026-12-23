@@ -418,7 +418,9 @@ static int rms_sip_reply(
 	if(di->state == RMS_ST_CONNECTED) {
 		return 1;
 	}
-	str reason = str_init(_reason);
+	str reason;
+	reason.s = _reason;
+	reason.len = strlen(_reason);
 	if(di->remote_tag.len == 0) {
 		LM_ERR("can not find from tag\n");
 		return 0;
