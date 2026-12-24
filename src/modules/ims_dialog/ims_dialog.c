@@ -22,6 +22,7 @@
 #include "../../modules/rr/api.h"
 #include "../../core/kemi.h"
 
+#include "../../core/globals.h"
 #include "dlg_hash.h"
 #include "dlg_timer.h"
 #include "dlg_handlers.h"
@@ -664,6 +665,10 @@ static int mod_init(void)
 
 	destroy_dlg_callbacks(DLGCB_LOADED);
 
+	if(dlg_db_mode == DB_MODE_DELAYED) {
+		ksr_module_set_flag(KSRMOD_FLAG_POSTCHILDINIT);
+	}
+
 	return 0;
 }
 
@@ -673,7 +678,9 @@ static int child_init(int rank)
 
 	if(((dlg_db_mode == DB_MODE_REALTIME || dlg_db_mode == DB_MODE_DELAYED)
 			   && (rank > 0 || rank == PROC_TIMER))
-			|| (dlg_db_mode == DB_MODE_SHUTDOWN && (rank == PROC_MAIN))) {
+			|| (dlg_db_mode == DB_MODE_SHUTDOWN && (rank == PROC_MAIN))
+			|| (dlg_db_mode == DB_MODE_DELAYED && rank == PROC_POSTCHILDINIT
+					&& !dont_fork)) {
 		if(dlg_connect_db(&db_url)) {
 			LM_ERR("failed to connect to database (rank=%d)\n", rank);
 			return -1;
