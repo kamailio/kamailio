@@ -68,6 +68,12 @@ Chapter 1. Admin Guide
    connector for PostgreSQL server. It has support for reconnecting when
    the connection is broken.
 
+   To connect over a Unix domain socket, leave the host empty in the
+   database URL, for example “postgres://kamailio@/kamailio”. libpq then
+   uses the PGHOST environment variable if it is set, or else its
+   compiled-in default socket directory. For a socket in another
+   directory, set PGHOST to that directory.
+
 2. Dependencies
 
    2.1. Kamailio Modules
