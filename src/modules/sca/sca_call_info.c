@@ -114,7 +114,7 @@ static int sca_call_info_header_append_appearances(
 	int slot_idx;
 	int len = -1;
 	int l1 = -1;
-	int usedlen = -1;
+	int usedlen = 0;
 
 	slot_idx =
 			sca_hash_table_index_for_key(scam->appearances, &sub->target_aor);
@@ -124,30 +124,30 @@ static int sca_call_info_header_append_appearances(
 
 	app_list = sca_hash_table_slot_kv_find_unsafe(slot, &sub->target_aor);
 	if(app_list == NULL) {
-		len = 0;
 		goto done;
 	}
 
-	usedlen = 0;
 	for(app = app_list->appearances; app != NULL; app = app->next) {
 		len = sca_call_info_header_length_for_appearance(app, &sub->target_aor);
 		if(len < 0) {
+			usedlen = -1;
 			goto done;
 		}
 
-		if((maxlen - len) < 0) {
+		if(len >= maxlen) {
 			LM_ERR("Call-Info header for AoR %.*s is too long\n",
 					STR_FMT(&sub->target_aor));
-			len = -1;
+			usedlen = -1;
+			goto done;
+		}
+
+		if(sca_call_info_domain_from_uri(&sub->target_aor, &domain) < 0) {
+			usedlen = -1;
 			goto done;
 		}
 
 		memcpy(hdrbuf, "<sip:", strlen("<sip:"));
 		len = strlen("<sip:");
-
-		if(sca_call_info_domain_from_uri(&sub->target_aor, &domain) < 0) {
-			return (-1);
-		}
 
 		memcpy(hdrbuf + len, domain.s, domain.len);
 		len += domain.len;
@@ -160,7 +160,8 @@ static int sca_call_info_header_append_appearances(
 				state_str.s);
 		if(l1 < 0 || l1 >= maxlen - len) {
 			LM_ERR("failed to print the header\n");
-			return -1;
+			usedlen = -1;
+			goto done;
 		}
 		len += l1;
 
@@ -234,14 +235,26 @@ int sca_call_info_build_header(
 	int len;
 	int usedlen = SCA_CALL_INFO_HEADER_STR.len;
 
+	if(usedlen >= maxlen) {
+		LM_ERR("Cannot build Call-Info header: buffer too small\n");
+		return (-1);
+	}
+
 	// begin with "Call-Info: "
 	memcpy(hdrbuf, SCA_CALL_INFO_HEADER_STR.s, SCA_CALL_INFO_HEADER_STR.len);
 
 	len = sca_call_info_header_append_appearances(
 			scam, sub, hdrbuf + usedlen, maxlen - usedlen);
+	if(len < 0) {
+		return (-1);
+	}
 	usedlen += len;
-	if(usedlen > SCA_CALL_INFO_HEADER_STR.len) {
+	if(len > 0) {
 		// we added an indexed appearance, append a comma
+		if(usedlen + 1 >= maxlen) {
+			LM_ERR("Cannot build Call-Info header: buffer too small\n");
+			return (-1);
+		}
 		memcpy(hdrbuf + usedlen, ",", 1);
 		usedlen++;
 	}
@@ -268,43 +281,36 @@ int sca_call_info_append_header_for_appearance_index(
 	char *app_index_p = NULL;
 	int len = 0, idx_len;
 
-	memcpy(hdrbuf, SCA_CALL_INFO_HEADER_STR.s, SCA_CALL_INFO_HEADER_STR.len);
-	len += SCA_CALL_INFO_HEADER_STR.len;
+	if(sca_call_info_domain_from_uri(&sub->target_aor, &domain) < 0) {
+		goto error;
+	}
+	app_index_p = int2str(appearance_index, &idx_len);
+
+	// the domain comes from the subscriber's AoR, check before copying
+	len = SCA_CALL_INFO_HEADER_STR.len + strlen("<sip:") + domain.len
+		  + strlen(">;appearance-index=") + idx_len + CRLF_LEN;
 	if(len >= maxlen) {
 		goto error;
 	}
+	len = 0;
+
+	memcpy(hdrbuf, SCA_CALL_INFO_HEADER_STR.s, SCA_CALL_INFO_HEADER_STR.len);
+	len += SCA_CALL_INFO_HEADER_STR.len;
 
 	memcpy(hdrbuf + len, "<sip:", strlen("<sip:"));
 	len += strlen("<sip:");
-	if(len >= maxlen) {
-		goto error;
-	}
 
-	sca_call_info_domain_from_uri(&sub->target_aor, &domain);
 	memcpy(hdrbuf + len, domain.s, domain.len);
 	len += domain.len;
-	if(len >= maxlen) {
-		goto error;
-	}
 
 	memcpy(hdrbuf + len, ">;appearance-index=", strlen(">;appearance-index="));
 	len += strlen(">;appearance-index=");
-	if(len >= maxlen) {
-		goto error;
-	}
 
-	app_index_p = int2str(appearance_index, &idx_len);
 	memcpy(hdrbuf + len, app_index_p, idx_len);
 	len += idx_len;
-	if(len >= maxlen) {
-		goto error;
-	}
 
 	memcpy(hdrbuf + len, CRLF, CRLF_LEN);
 	len += CRLF_LEN;
-	if(len >= maxlen) {
-		goto error;
-	}
 
 	return (len);
 
