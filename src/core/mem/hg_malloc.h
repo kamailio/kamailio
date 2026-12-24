@@ -19,7 +19,8 @@
  */
 
 /* the manager's state stays in hg_malloc.c: the core reaches it through the
- * memory api that its init functions fill (declared in memcore.h) */
+ * memory api that its init functions fill (declared in memcore.h), and
+ * core.hg_status through hg_shm_status() */
 
 #ifndef _hg_malloc_h_
 #define _hg_malloc_h_
@@ -29,6 +30,26 @@
 #ifdef DBG_SR_MEMORY
 #define DBG_HG_MALLOC
 #endif
+
+#define HG_NCLASSES 21
+
+/* a size class in core.hg_status */
+struct hg_class_status
+{
+	unsigned long cells, pool;
+	unsigned int size, blocks, partial, drained, keep;
+};
+
+/* the shm figures of core.hg_status */
+struct hg_shm_status
+{
+	unsigned long total, carved, peak, free;
+	unsigned long blocks, cut, given_back, runs, run_bytes;
+	unsigned long pool_bytes, errors, refused;
+	struct hg_class_status cls[HG_NCLASSES];
+};
+
+int hg_shm_status(struct hg_shm_status *st);
 
 #endif /* HG_MALLOC */
 

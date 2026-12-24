@@ -32,6 +32,9 @@
 #include "ver.h"
 #include "mem/mem.h"
 #include "mem/shm_mem.h"
+#ifdef HG_MALLOC
+#include "mem/hg_malloc.h"
+#endif
 #include "sr_module.h"
 #include "rpc_lookup.h"
 #include "dprint.h"
@@ -704,6 +707,56 @@ static const char *core_sfmalloc_doc[] = {
 #endif
 
 
+#ifdef HG_MALLOC
+static void core_hg_status(rpc_t *rpc, void *c)
+{
+	struct hg_shm_status st;
+	struct hg_class_status *cs;
+	void *handle, *classes, *hc;
+	int i, r;
+
+	r = hg_shm_status(&st);
+	if(r < 0) {
+		rpc->fault(c, 500,
+				r == -1 ? "hg is not the shm manager"
+						: "the shm lock stays taken");
+		return;
+	}
+	if(rpc->add(c, "{", &handle) < 0)
+		goto error;
+	if(rpc->struct_add(handle, "jjjjjjjjjjjj", "total", st.total, "carved",
+			   st.carved, "peak", st.peak, "free", st.free, "blocks", st.blocks,
+			   "cut", st.cut, "given_back", st.given_back, "runs", st.runs,
+			   "run_bytes", st.run_bytes, "pool_bytes", st.pool_bytes, "errors",
+			   st.errors, "refused", st.refused)
+			< 0)
+		goto error;
+	if(rpc->struct_add(handle, "[", "classes", &classes) < 0)
+		goto error;
+	for(i = 0; i < HG_NCLASSES; i++) {
+		cs = &st.cls[i];
+		if(!cs->blocks)
+			continue;
+		if(rpc->struct_add(classes, "{", "class", &hc) < 0)
+			goto error;
+		if(rpc->struct_add(hc, "ujuuuuj", "size", cs->size, "cells", cs->cells,
+				   "blocks", cs->blocks, "partial", cs->partial, "drained",
+				   cs->drained, "keep", cs->keep, "pool", cs->pool)
+				< 0)
+			goto error;
+	}
+	return;
+error:
+	rpc->fault(c, 500, "the reply could not be built");
+}
+
+static const char *core_hg_status_doc[] = {
+		"Returns the hg_malloc shm figures: the totals and every class in use.",
+		0 /* Method signature(s) */
+};
+#endif
+
+
 static const char *core_tcpinfo_doc[] = {
 		"Returns tcp related info.", /* Documentation string */
 		0							 /* Method signature(s) */
@@ -1113,6 +1166,9 @@ static rpc_export_t core_rpc_methods[] = {
 	{"core.shmmem", core_shmmem, core_shmmem_doc, 0},
 #if defined(SF_MALLOC) || defined(LL_MALLOC)
 	{"core.sfmalloc", core_sfmalloc, core_sfmalloc_doc, 0},
+#endif
+#ifdef HG_MALLOC
+	{"core.hg_status", core_hg_status, core_hg_status_doc, 0},
 #endif
 	{"core.tcp_info", core_tcpinfo, core_tcpinfo_doc, 0},
 	{"core.tcp_options", core_tcp_options, core_tcp_options_doc, 0},

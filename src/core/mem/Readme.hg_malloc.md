@@ -3,9 +3,10 @@
 A memory manager for shm and pkg, selected with `-x hg` (shm) and
 `-X hg` (pkg). Two files: `hg_malloc.c` holds the manager, and
 `hg_malloc.h` maps the memory debugging switch as the other managers'
-headers do; the init functions are declared in `memcore.h`. Built when
-`HG_MALLOC` is defined, which the cmake option `HG_MALLOC` does by
-default, like `TLSF_MALLOC`; `-DHG_MALLOC=OFF` leaves it out.
+headers do and declares what the `core.hg_status` RPC reads; the init
+functions are declared in `memcore.h`. Built when `HG_MALLOC` is defined,
+which the cmake option `HG_MALLOC` does by default, like `TLSF_MALLOC`;
+`-DHG_MALLOC=OFF` leaves it out.
 
 ## How it works
 
@@ -125,6 +126,17 @@ With MEMDBG, the memory summary (`mem_summary`) and the per-module
 statistics (`mod.mem_stats`) list the live allocations by site. They walk
 every block and page run under the arena lock, so a large arena holds the
 lock for the walk.
+
+With hg as the shm manager, the `core.hg_status` RPC returns the shm
+figures while Kamailio runs. The totals: `total`, `carved`, `peak`,
+`free`, `run_bytes` (page runs) and `pool_bytes` (cells in the shared
+pool) in bytes, and the counts `blocks`, `cut`, `given_back`, `runs`,
+`errors` and `refused`. Then, for every class that has blocks, the cell
+`size`, its `cells` and `blocks`, the `partial` and `drained` blocks, the
+`keep` count and the cells in the `pool`. `cells` minus `pool` are with
+the processes: live, in a private cache or not handed out yet. The RPC
+copies counters under the arena lock and walks no list. With another shm
+manager it replies with an error.
 
 ## Tests
 
