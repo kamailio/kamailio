@@ -46,6 +46,7 @@
 
 
 #include <stdio.h>
+#include "../../core/kemi.h"
 #include "../../core/data_lump.h"
 #include "../../core/ip_addr.h"
 #include "../../core/ut.h"
@@ -137,6 +138,8 @@ static int w_assert_called_identity(struct sip_msg *_m, char *_d, char *_foo);
 
 static int w_unregister(struct sip_msg *_m, char *_d, char *_aor,
 		char *_received_host, char *_received_port);
+static int w_signalling_lost(struct sip_msg *_m, char *_d, char *_uri,
+		char *_received_host, char *_received_port);
 
 /*! \brief Fixup functions */
 static int domain_fixup(void **param, int param_no);
@@ -172,6 +175,7 @@ static cmd_export_t cmds[] = {
 		{"pcscf_assert_called_identity", (cmd_function)w_assert_called_identity, 1, assert_identity_fixup, 0, ONREPLY_ROUTE},
 		{"reginfo_handle_notify", (cmd_function)w_reginfo_handle_notify, 1, domain_fixup, 0, REQUEST_ROUTE},
 		{"pcscf_unregister", (cmd_function)w_unregister, 4, unregister_fixup, 0, ANY_ROUTE},
+		{"pcscf_signalling_lost", (cmd_function)w_signalling_lost, 4, unregister_fixup, 0, REQUEST_ROUTE},
 		{0, 0, 0, 0, 0, 0}
 };
 
@@ -554,14 +558,12 @@ static int unregister_fixup(void **param, int param_no)
 }
 
 
-static int w_unregister(struct sip_msg *_m, char *_d, char *_aor,
-		char *_received_host, char *_received_port)
+static int get_contact_params(struct sip_msg *_m, char *_aor,
+		char *_received_host, char *_received_port, str *aor,
+		str *received_host, int *port)
 {
 	pv_elem_t *model;
-	str aor;
-	str received_host;
 	str received_port;
-	int port = 0;
 
 	if((_aor == NULL) || (_received_host == NULL) || (_received_port == NULL)) {
 		LM_ERR("error - bad parameters\n");
@@ -569,18 +571,18 @@ static int w_unregister(struct sip_msg *_m, char *_d, char *_aor,
 	}
 
 	model = (pv_elem_t *)_aor;
-	if(pv_printf_s(_m, model, &aor) < 0) {
+	if(pv_printf_s(_m, model, aor) < 0) {
 		LM_ERR("error - cannot print the format\n");
 		return -1;
 	}
-	LM_DBG("URI: %.*s\n", aor.len, aor.s);
+	LM_DBG("URI: %.*s\n", aor->len, aor->s);
 
 	model = (pv_elem_t *)_received_host;
-	if(pv_printf_s(_m, model, &received_host) < 0) {
+	if(pv_printf_s(_m, model, received_host) < 0) {
 		LM_ERR("error - cannot print the format\n");
 		return -1;
 	}
-	LM_DBG("Received-Host: %.*s\n", received_host.len, received_host.s);
+	LM_DBG("Received-Host: %.*s\n", received_host->len, received_host->s);
 
 	model = (pv_elem_t *)_received_port;
 	if(pv_printf_s(_m, model, &received_port) < 0) {
@@ -588,11 +590,71 @@ static int w_unregister(struct sip_msg *_m, char *_d, char *_aor,
 		return -1;
 	}
 	LM_DBG("Received-Port: %.*s\n", received_port.len, received_port.s);
-	if(str2sint(&received_port, &port) != 0) {
+	if(str2sint(&received_port, port) != 0) {
 		LM_ERR("error - cannot convert %.*s to an int!\n", received_port.len,
 				received_port.s);
 		return -1;
 	}
 
+	return 0;
+}
+
+static int w_unregister(struct sip_msg *_m, char *_d, char *_aor,
+		char *_received_host, char *_received_port)
+{
+	str aor;
+	str received_host;
+	int port = 0;
+
+	if(get_contact_params(_m, _aor, _received_host, _received_port, &aor,
+			   &received_host, &port)
+			< 0)
+		return -1;
+
 	return pcscf_unregister((udomain_t *)_d, &aor, &received_host, port);
+}
+
+static int w_signalling_lost(struct sip_msg *_m, char *_d, char *_uri,
+		char *_received_host, char *_received_port)
+{
+	str uri;
+	str received_host;
+	int port = 0;
+
+	if(get_contact_params(_m, _uri, _received_host, _received_port, &uri,
+			   &received_host, &port)
+			< 0)
+		return -1;
+
+	return pcscf_signalling_lost((udomain_t *)_d, &uri, &received_host, port);
+}
+
+static int ki_signalling_lost(sip_msg_t *msg, str *domain, str *uri,
+		str *received_host, int received_port)
+{
+	udomain_t *d;
+
+	if(ul.get_udomain(domain->s, &d) < 0) {
+		LM_ERR("domain [%.*s] not found\n", domain->len, domain->s);
+		return -1;
+	}
+	return pcscf_signalling_lost(d, uri, received_host, received_port);
+}
+
+/* clang-format off */
+static sr_kemi_t sr_kemi_ims_registrar_pcscf_exports[] = {
+	{ str_init("ims_registrar_pcscf"), str_init("pcscf_signalling_lost"),
+		SR_KEMIP_INT, ki_signalling_lost,
+		{ SR_KEMIP_STR, SR_KEMIP_STR, SR_KEMIP_STR,
+			SR_KEMIP_INT, SR_KEMIP_NONE, SR_KEMIP_NONE }
+	},
+
+	{ {0, 0}, {0, 0}, 0, NULL, { 0, 0, 0, 0, 0, 0 } }
+};
+/* clang-format on */
+
+int mod_register(char *path, int *dlflags, void *p1, void *p2)
+{
+	sr_kemi_modules_add(sr_kemi_ims_registrar_pcscf_exports);
+	return 0;
 }

@@ -71,4 +71,12 @@ int assert_called_identity(struct sip_msg *_m, udomain_t *_d);
 int pcscf_unregister(
 		udomain_t *_d, str *uri, str *received_host, int received_port);
 
+/**
+ * Check if the signalling path to a contact is lost: the P-CSCF unregistered
+ * the contact and the UE has not registered again.
+ * \return 1 if lost, -1 if not or if there is no such contact
+ */
+int pcscf_signalling_lost(
+		udomain_t *_d, str *uri, str *received_host, int received_port);
+
 #endif /* SERVICE_ROUTES_H */
