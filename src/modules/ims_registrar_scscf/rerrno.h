@@ -66,6 +66,7 @@ typedef enum rerr
 	R_PARSE_PATH,  /*!< Error while parsing Path */
 	R_PATH_UNSUP,  /*!< Path not supported by UAC */
 	R_SAR_FAILED,  /*!< SAR failed */
+	R_NO_BINDING,  /*!< No contact associated with a de-registration */
 	R_GRUU_CONTACT /*!< Contact is the AOR or a GRUU (RFC 5627 section 5.1) */
 
 } rerr_t;
