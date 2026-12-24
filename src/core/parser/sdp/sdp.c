@@ -751,6 +751,8 @@ static int parse_mixed_content(str *mixed_body, str delimiter, sdp_info_t *_sdp)
 	session_num = 0;
 	for(;;) {
 		/* Per-application iteration */
+		cnt_disp.s = NULL;
+		cnt_disp.len = 0;
 		d1p = d2p;
 		if(d1p == NULL || d1p >= bodylimit)
 			break; /* No applications left */
