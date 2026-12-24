@@ -465,7 +465,7 @@ modparam("ims_dialog", "detect_spirals", 1)
                 <listitem><para>
                     <emphasis>2 - DELAYED</emphasis> - the dialog information
                     changes will be flushed into DB periodically, based on a
-                    timer routine.
+                    timer routine, and also at shutdown.
                 </para></listitem>
                 <listitem><para>
                     <emphasis>3 - SHUTDOWN</emphasis> - the dialog information
