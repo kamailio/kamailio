@@ -619,6 +619,19 @@ static inline int binrpc_check_len(
 }
 
 
+/* checks the value of a string or avp name record: the terminating 0 is
+ * mandatory and included in len (so len is at least 1).
+ * p must have at least len bytes, see binrpc_check_len() */
+static inline int binrpc_check_str(unsigned char *p, int len, int *err)
+{
+	if(len < 1 || p[len - 1] != 0) {
+		*err = E_BINRPC_RECORD;
+		return -1;
+	}
+	return 0;
+}
+
+
 /* initialize parsing context, it tries to read the whole message header,
  * if there is not enough data, sets *err to E_BINRPC_MORE_DATA. In this
  *  case just redo the call when more data is available (len is bigger)
@@ -771,6 +784,8 @@ inline static unsigned char *binrpc_read_record(struct binrpc_parse_ctx *ctx,
 		case BINRPC_T_AVP:
 			/* name | value */
 			if(ctx->in_struct) {
+				if(binrpc_check_str(p, len, err) < 0)
+					goto error;
 				v->name.s = (char *)p;
 				v->name.len = (len - 1); /* don't include 0 term */
 				p += len;
@@ -813,6 +828,8 @@ inline static unsigned char *binrpc_read_record(struct binrpc_parse_ctx *ctx,
 		case BINRPC_T_STR:
 			if(ctx->in_struct && smode == 0)
 				goto error_record;
+			if(binrpc_check_str(p, len, err) < 0)
+				goto error;
 			v->u.strval.s = (char *)p;
 			v->u.strval.len = (len - 1); /* don't include terminating 0 */
 			p += len;
