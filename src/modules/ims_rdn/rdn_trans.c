@@ -124,49 +124,54 @@ static int base16_encode_update(char *dst, size_t length, char *src)
 }
 
 
+/* fn->len is the size of fn->s on input, the length of the value on output */
 static int parse_uui(const str *uui_header, str *fn, int *pd)
 {
+	char *text = uui_header->s;
 	char *a;
 	int n;
 	int i = 0;
-	char text[280];
+	int hi, lo;
 	int length = 0;
 
-	if(uui_header->len > 2) {
-		if((uui_header->s[0] == '0') && (uui_header->s[1] == '0')) {
-			a = strchr(uui_header->s, ';');
-			if(a != NULL) {
-				n = a - uui_header->s;
-				strncpy(text, uui_header->s, n);
-				text[n] = '\0';
-				i = 2;
-				while(i < (n - 3)) {
-					length = (RDN_DIGIT_2_SHORT(text[i + 2])) * 16
-							 + RDN_DIGIT_2_SHORT(text[i + 3]);
-					if(text[i] == '0' && text[i + 1] == '5') {
-						strncpy(fn->s, text + i + 4, (length * 2));
-						fn->len = (length * 2);
-						break;
-					} else {
-						i = i + 4 + (length * 2);
-						length = 0;
-					}
-				}
-				*pd = 0;
-				return (length * 2);
-			}
-		}
-		if((uui_header->s[0] == '0') && (uui_header->s[1] == '4')) {
-			a = strchr(uui_header->s, ';');
-			if(a != NULL) {
-				n = a - uui_header->s - 2;
-				fn->s = uui_header->s + 2;
+	if(uui_header->len <= 2 || text[0] != '0'
+			|| (text[1] != '0' && text[1] != '4')) {
+		return 0;
+	}
+	a = memchr(text, ';', uui_header->len);
+	if(a == NULL) {
+		return 0;
+	}
+	n = a - text;
 
-				fn->len = n;
-				*pd = 4;
-				return n;
-			}
+	if(text[1] == '4') {
+		fn->s = text + 2;
+		fn->len = n - 2;
+		*pd = 4;
+		return fn->len;
+	}
+
+	/* list of elements: type and length (two hex digits each), value */
+	i = 2;
+	while(i < (n - 3)) {
+		hi = RDN_DIGIT_2_SHORT(text[i + 2]);
+		lo = RDN_DIGIT_2_SHORT(text[i + 3]);
+		if(hi < 0 || lo < 0) {
+			LM_ERR("invalid element length in UUI header value\n");
+			return 0;
 		}
+		length = (hi * 16 + lo) * 2;
+		if(text[i] == '0' && text[i + 1] == '5') {
+			if(length > n - i - 4 || length > fn->len) {
+				LM_ERR("functional number does not fit (%d digits)\n", length);
+				return 0;
+			}
+			memcpy(fn->s, text + i + 4, length);
+			fn->len = length;
+			*pd = 0;
+			return length;
+		}
+		i = i + 4 + length;
 	}
 	return 0;
 }
