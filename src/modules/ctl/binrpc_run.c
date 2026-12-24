@@ -407,7 +407,7 @@ static inline void destroy_binrpc_ctx(struct binrpc_ctx *ctx)
 
 
 #define MAX_FAULT_LEN 256
-#define FAULT_START_BUF (3 /* maxint*/ + 2 /*max str header*/)
+#define FAULT_START_BUF (5 /* maxint*/ + 3 /* str header up to 0xffff */)
 static void _rpc_fault(
 		struct binrpc_ctx *ctx, int code, char *phrase, int phrase_len)
 {
