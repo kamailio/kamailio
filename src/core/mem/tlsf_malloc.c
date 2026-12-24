@@ -508,7 +508,8 @@ static int block_can_split(block_header_t *block, size_t size)
 }
 
 /* Split a block into two, the second of which is free. */
-static block_header_t *block_split(block_header_t *block, size_t size)
+static block_header_t *block_split(
+		control_t *control, block_header_t *block, size_t size)
 {
 	/* Calculate the amount of space left in the remaining block. */
 	block_header_t *remaining = offset_to_block(
@@ -527,16 +528,21 @@ static block_header_t *block_split(block_header_t *block, size_t size)
 
 	block_set_size(block, size);
 	block_mark_as_free(remaining);
+	/* Only a split consumes another header. The initial block and
+	 * sentinel are already excluded from the pool size. */
+	control->real_used += block_header_overhead;
 
 	return remaining;
 }
 
 /* Absorb a free block's storage into an adjacent previous free block. */
-static block_header_t *block_absorb(block_header_t *prev, block_header_t *block)
+static block_header_t *block_absorb(
+		control_t *control, block_header_t *prev, block_header_t *block)
 {
 	tlsf_assert(!block_is_last(prev) && "previous block can't be last!");
 	/* Note: Leaves flags untouched. */
 	prev->size += block_size(block) + block_header_overhead;
+	control->real_used -= block_header_overhead;
 	block_link_next(prev);
 	return prev;
 }
@@ -551,7 +557,7 @@ static block_header_t *block_merge_prev(
 		tlsf_assert(block_is_free(prev)
 					&& "prev block is not free though marked as such");
 		block_remove(control, prev);
-		block = block_absorb(prev, block);
+		block = block_absorb(control, prev, block);
 	}
 
 	return block;
@@ -567,7 +573,7 @@ static block_header_t *block_merge_next(
 	if(block_is_free(next)) {
 		tlsf_assert(!block_is_last(block) && "previous block can't be last!");
 		block_remove(control, next);
-		block = block_absorb(block, next);
+		block = block_absorb(control, block, next);
 	}
 
 	return block;
@@ -579,7 +585,7 @@ static void block_trim_free(
 {
 	tlsf_assert(block_is_free(block) && "block must be free");
 	if(block_can_split(block, size)) {
-		block_header_t *remaining_block = block_split(block, size);
+		block_header_t *remaining_block = block_split(control, block, size);
 		block_link_next(block);
 		block_set_prev_free(remaining_block);
 #ifdef DBG_TLSF_MALLOC
@@ -598,7 +604,7 @@ static void block_trim_used(
 	tlsf_assert(!block_is_free(block) && "block must be used");
 	if(block_can_split(block, size)) {
 		/* If the next block is free, we must coalesce. */
-		block_header_t *remaining_block = block_split(block, size);
+		block_header_t *remaining_block = block_split(control, block, size);
 		block_set_prev_used(remaining_block);
 
 		remaining_block = block_merge_next(control, remaining_block);
@@ -645,12 +651,7 @@ static void *block_prepare_used(
 		block_trim_free(control, block, size);
 		block_mark_as_used(block);
 		p = block_to_ptr(block);
-		TLSF_INCREASE_REAL_USED(control,
-				block_size(block)
-						+ (p
-								- (void *)block
-								/* prev_phys_block is melted in the previous block when the current block is used */
-								+ sizeof(block->prev_phys_block)));
+		TLSF_INCREASE_REAL_USED(control, block_size(block));
 		control->allocated += block_size(block);
 #ifdef DBG_TLSF_MALLOC
 		block->alloc_info.file = file;
@@ -1100,13 +1101,7 @@ void tlsf_free(tlsf_t tlsf, void *ptr)
 			}
 		}
 		control->allocated -= block_size(block);
-		control->real_used -=
-				(block_size(block)
-						+ ((char *)ptr
-								- (char *)block
-								/* prev_phys_block is melted in the previous
-								 * block when the current block is used */
-								+ sizeof(block->prev_phys_block)));
+		control->real_used -= block_size(block);
 #ifdef DBG_TLSF_MALLOC
 		block->alloc_info.file = file;
 		block->alloc_info.func = function;
@@ -1250,7 +1245,7 @@ void tlsf_meminfo(tlsf_t pool, struct mem_info *info)
 {
 	control_t *control = tlsf_cast(control_t *, pool);
 	memset(info, 0, sizeof(*info));
-	info->free_size = control->total_size - control->real_used;
+	info->free_size = tlsf_available(pool);
 	info->max_used = control->max_used;
 	info->real_used = control->real_used;
 	info->total_frags = control->fragments;
@@ -1261,6 +1256,8 @@ void tlsf_meminfo(tlsf_t pool, struct mem_info *info)
 unsigned long tlsf_available(tlsf_t pool)
 {
 	control_t *control = tlsf_cast(control_t *, pool);
+	if(control->real_used >= control->total_size)
+		return 0;
 	return (unsigned long)(control->total_size - control->real_used);
 }
 
@@ -1280,7 +1277,7 @@ void tlsf_status(tlsf_t pool)
 	LOG_FP(DEFAULT_FACILITY, memlog, "tlsf_status: ",
 			"used= %zu, used+overhead=%zu, free=%zu, fragments=%zu\n",
 			control->allocated, control->real_used,
-			control->total_size - control->real_used, control->fragments);
+			(size_t)tlsf_available(pool), control->fragments);
 	LOG_FP(DEFAULT_FACILITY, memlog,
 			"tlsf_status: ", "max used (+overhead)=%zu, max fragments=%zu\n",
 			control->max_used, control->max_fragments);
