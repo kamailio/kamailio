@@ -2566,11 +2566,12 @@ static int ki_sdp_iterator_next(sip_msg_t *msg, str *iname)
 	_sdp_iterators[k].it.s = p;
 	while(p < _sdp_iterators[k].body.s + _sdp_iterators[k].body.len) {
 		if(*p == '\n') {
+			p++;
 			break;
 		}
 		p++;
 	}
-	_sdp_iterators[k].it.len = p - _sdp_iterators[k].it.s + 1;
+	_sdp_iterators[k].it.len = p - _sdp_iterators[k].it.s;
 
 	return 1;
 }
