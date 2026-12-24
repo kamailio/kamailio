@@ -1,6 +1,8 @@
 #ifndef _RTPENGINE_HASH_H
 #define _RTPENGINE_HASH_H
 
+#include <stdint.h>
+
 #include "../../core/str.h"
 #include "../../core/locking.h"
 
@@ -24,6 +26,7 @@ struct rtpengine_hash_table
 	gen_lock_t *row_locks;	 // vector of locks
 	unsigned int size;		 // hash table size
 	atomic_t num_entries;
+	uint64_t key[2]; // random siphash key
 };
 
 
