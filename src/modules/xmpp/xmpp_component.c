@@ -153,6 +153,11 @@ static int do_send_message_component(
 	LM_DBG("do_send_message_component from=[%s] to=[%s] body=[%s]\n", cmd->from,
 			cmd->to, cmd->body);
 
+	if(decode_uri_sip_xmpp(cmd->to) == NULL) {
+		LM_ERR("failed to convert destination [%s]\n", cmd->to);
+		return -1;
+	}
+
 	x = xode_new_tag("message");
 	xode_put_attrib(x, "id", cmd->id); // XXX
 	xode_put_attrib(x, "from", encode_uri_sip_xmpp(cmd->from));

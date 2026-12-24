@@ -55,7 +55,11 @@ char *decode_uri_sip_xmpp(char *uri)
 		return NULL;
 	}
 	if(_xmpp_gwmap_list == 0) {
-		strncpy(buf, puri.user.s, sizeof(buf));
+		if(puri.user.len >= sizeof(buf)) {
+			LM_ERR("user part of URI too long: %d\n", puri.user.len);
+			return NULL;
+		}
+		memcpy(buf, puri.user.s, puri.user.len);
 		buf[puri.user.len] = 0;
 
 		/* replace domain separator */
