@@ -986,3 +986,50 @@ int pcscf_unregister(
 	}
 	return result;
 }
+
+/**
+ * Check if the signalling path to a contact is lost
+ */
+int pcscf_signalling_lost(
+		udomain_t *_d, str *uri, str *received_host, int received_port)
+{
+	int ret = -1;
+	struct pcontact *pcontact = NULL;
+	pcontact_info_t search_ci;
+	sip_uri_t contact_uri;
+
+	if(parse_uri(uri->s, uri->len, &contact_uri) != 0) {
+		LM_WARN("Failed to parse uri [%.*s]\n", uri->len, uri->s);
+		return -1;
+	}
+
+	memset(&search_ci, 0, sizeof(struct pcontact_info));
+	search_ci.aor = *uri;
+	search_ci.via_host = contact_uri.host;
+	search_ci.via_port = contact_uri.port_no ? contact_uri.port_no : SIP_PORT;
+	search_ci.via_prot = contact_uri.proto ? contact_uri.proto : PROTO_UDP;
+	search_ci.received_host = *received_host;
+	search_ci.received_port = received_port;
+	search_ci.received_proto = search_ci.via_prot;
+	search_ci.searchflag = SEARCH_RECEIVED;
+
+	ul.lock_udomain(
+			_d, &search_ci.via_host, search_ci.via_port, search_ci.via_prot);
+
+	/* A UE that came back can have a new contact next to its old one, so a
+	 * registered or registering contact means that the UE is reachable. */
+	search_ci.reg_state = PCONTACT_REGISTERED | PCONTACT_REG_PENDING
+						  | PCONTACT_REG_PENDING_AAR;
+	if(ul.get_pcontact(_d, &search_ci, &pcontact, 0) != 0) {
+		search_ci.reg_state = PCONTACT_DEREG_PENDING_PUBLISH;
+		if(ul.get_pcontact(_d, &search_ci, &pcontact, 0) == 0) {
+			LM_DBG("signalling path to contact [%.*s] is lost\n",
+					pcontact->aor.len, pcontact->aor.s);
+			ret = 1;
+		}
+	}
+
+	ul.unlock_udomain(
+			_d, &search_ci.via_host, search_ci.via_port, search_ci.via_prot);
+	return ret;
+}

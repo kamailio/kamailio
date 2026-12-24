@@ -501,6 +501,64 @@ pcscf_save("location");
 		</itemizedlist>
   </section>
 
+   <section>
+      <title><function moreinfo="none">pcscf_signalling_lost(domain, uri, received_host, received_port)</function></title>
+      <para>Returns true if the P-CSCF has unregistered the contact, for example
+	after an Rx session abort or with pcscf_unregister(), and the UE has not
+	registered again since. Use it on a terminating request to reject the
+	request instead of sending it to a UE that cannot be reached.</para>
+      <para>Returns false if the contact is in any other state, including a
+	registration in progress, or if there is no such contact.</para>
+		<para>Meaning of the parameters is as follows:</para>
+		<itemizedlist>
+		<listitem>
+			<para>
+			<emphasis>domain</emphasis> - Logical domain within the registrar.
+			If a database is used then this must be name of the table which
+			stores the contacts.
+			</para>
+		</listitem>
+		<listitem>
+			<para>
+			<emphasis>uri</emphasis> - Contact URI of the UE.
+			</para>
+		</listitem>
+		<listitem>
+			<para>
+			<emphasis>received_host</emphasis> - IP address the UE registered from.
+			</para>
+		</listitem>
+		<listitem>
+			<para>
+			<emphasis>received_port</emphasis> - Port the UE registered from, or
+			the port of its contact.
+			</para>
+		</listitem>
+		</itemizedlist>
+      <example>
+        <title>pcscf_signalling_lost</title>
+        <para>$rd and $rp are the contact address, which is also the address the
+	UE registered from if there is no NAT. If the contact has an alias
+	(add_contact_alias()), handle_ruri_alias() puts the address the UE
+	registered from in $du, so pass $dd and $dp instead.</para>
+        <programlisting format="linespecific">
+...
+handle_ruri_alias();
+$var(host) = $rd;
+$var(port) = $rp;
+if (isdsturiset()) {
+	$var(host) = $dd;
+	$var(port) = $dp;
+}
+if (pcscf_signalling_lost("location", "$ru", "$var(host)", "$var(port)")) {
+	send_reply("480", "Temporarily Unavailable");
+	exit;
+}
+...
+</programlisting>
+      </example>
+  </section>
+
 <!--
 
 	{"pcscf_assert_identity",       (cmd_function)w_assert_identity,        2,  	assert_identity_fixup,  0,REQUEST_ROUTE },
