@@ -303,7 +303,7 @@ int xhttp_rpc_parse_url(str *http_url, int *mod, int *cmd, str *arg)
 		;
 	mod_len = i - index;
 	for(i = 0; i < xhttp_rpc_mod_cmds_size
-			   && !(xhttp_rpc_mod_cmds[i].mod.s[mod_len] == '.'
+			   && !(xhttp_rpc_mod_cmds[i].mod.len == mod_len
 					   && strncmp(&url[index], xhttp_rpc_mod_cmds[i].mod.s,
 								  mod_len)
 								  == 0);
