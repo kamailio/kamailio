@@ -445,6 +445,11 @@ static void do_send_message_server(struct xmpp_pipe_cmd *cmd)
 
 	LM_DBG("rom=[%s] to=[%s] body=[%s]\n", cmd->from, cmd->to, cmd->body);
 
+	if(decode_uri_sip_xmpp(cmd->to) == NULL) {
+		LM_ERR("failed to convert destination [%s]\n", cmd->to);
+		return;
+	}
+
 	x = xode_new_tag("message");
 	xode_put_attrib(x, "xmlns", "jabber:client");
 	xode_put_attrib(x, "id", cmd->id); // XXX
@@ -454,6 +459,11 @@ static void do_send_message_server(struct xmpp_pipe_cmd *cmd)
 	xode_insert_cdata(xode_insert_tag(x, "body"), cmd->body, -1);
 
 	domain = extract_domain(decode_uri_sip_xmpp(cmd->to));
+	if(domain == NULL) {
+		LM_ERR("no domain in destination [%s]\n", cmd->to);
+		xode_free(x);
+		return;
+	}
 	xode_send_domain(domain, x);
 }
 
