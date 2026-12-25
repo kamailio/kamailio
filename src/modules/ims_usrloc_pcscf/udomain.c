@@ -597,7 +597,13 @@ int get_pcontact_from_cache(udomain_t *_d, pcontact_info_t *contact_info,
 				if(ip_addr_cmp(&c_ip_addr, &ci_ip_addr)
 						&& ((c->received_port == contact_info->received_port)
 								|| (c->contact_port
-										== contact_info->received_port))) {
+										== contact_info->received_port)
+								|| (c->security
+										&& c->security->type == SECURITY_IPSEC
+										&& c->security->data.ipsec
+										&& c->security->data.ipsec->port_uc
+												   == contact_info
+															  ->received_port))) {
 					/*volte comes from a different port.... typically uses 4060*/
 					check2_passed = 1;
 				}
