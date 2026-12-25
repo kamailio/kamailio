@@ -22,6 +22,7 @@
  *
  */
 
+#include <stdarg.h>
 #include <stdlib.h>
 #include "cnxcc_redis.h"
 #include "cnxcc_mod.h"
@@ -30,8 +31,8 @@
 extern data_t _data;
 
 static int __redis_select_db(redisContext *ctxt, int db);
-static int __redis_exec(
-		credit_data_t *credit_data, const char *cmd, redisReply **rpl);
+static int __redis_exec(credit_data_t *credit_data, redisReply **rpl,
+		const char *fmt, ...);
 static struct redis *__redis_connect(struct redis *redis);
 static void __async_connect_cb(const redisAsyncContext *c, int status);
 static void __async_disconnect_cb(const redisAsyncContext *c, int status);
@@ -252,13 +253,19 @@ static int __redis_select_db(redisContext *ctxt, int db)
 	return 1;
 }
 
+/*
+ * The values are passed as arguments and not printed into the format, so
+ * hiredis never parses a customer id or a value as format directives.
+ */
 static int __redis_exec(
-		credit_data_t *credit_data, const char *cmd, redisReply **rpl)
+		credit_data_t *credit_data, redisReply **rpl, const char *fmt, ...)
 {
 	redisReply *rpl_aux = NULL;
-	char cmd_buffer[1024];
+	va_list ap;
 
-	*rpl = redisCommand(_data.redis->ctxt, cmd);
+	va_start(ap, fmt);
+	*rpl = redisvCommand(_data.redis->ctxt, fmt, ap);
+	va_end(ap);
 
 	if(!(*rpl) || (*rpl)->type == REDIS_REPLY_ERROR) {
 		if(!*rpl)
@@ -282,11 +289,9 @@ static int __redis_exec(
 	// It will guarantee us that if a server crashes, the key will automatically disappear
 	// from Redis if no other client is updating the key, leaving us with some level of
 	// consistency
-	snprintf(cmd_buffer, sizeof(cmd_buffer), "EXPIRE cnxcc:%s:%s %d",
+	return __redis_exec(NULL, &rpl_aux, "EXPIRE cnxcc:%s:%s %d",
 			__get_table_name(credit_data->type), credit_data->str_id,
 			DEFAULT_EXPIRE_SECS);
-
-	return __redis_exec(NULL, cmd_buffer, &rpl_aux);
 }
 
 int redis_incr_by_double(
@@ -294,13 +299,10 @@ int redis_incr_by_double(
 {
 	redisReply *rpl = NULL;
 	int ret = -1;
-	char cmd_buffer[1024];
 
-	snprintf(cmd_buffer, sizeof(cmd_buffer), "HINCRBYFLOAT cnxcc:%s:%s %s %f",
+	ret = __redis_exec(credit_data, &rpl, "HINCRBYFLOAT cnxcc:%s:%s %s %f",
 			__get_table_name(credit_data->type), credit_data->str_id, key,
 			value);
-
-	ret = __redis_exec(credit_data, cmd_buffer, &rpl);
 	if(ret > 0)
 		freeReplyObject(rpl);
 
@@ -329,13 +331,10 @@ int redis_incr_by_int(credit_data_t *credit_data, const char *key, int value)
 {
 	redisReply *rpl = NULL;
 	int ret = -1;
-	char cmd_buffer[1024];
 
-	snprintf(cmd_buffer, sizeof(cmd_buffer), "HINCRBY cnxcc:%s:%s %s %d",
+	ret = __redis_exec(credit_data, &rpl, "HINCRBY cnxcc:%s:%s %s %d",
 			__get_table_name(credit_data->type), credit_data->str_id, key,
 			value);
-
-	ret = __redis_exec(credit_data, cmd_buffer, &rpl);
 	if(ret > 0)
 		freeReplyObject(rpl);
 
@@ -346,11 +345,9 @@ int redis_get_int(credit_data_t *credit_data, const char *instruction,
 		const char *key, int *value)
 {
 	redisReply *rpl = NULL;
-	char cmd_buffer[1024];
-	snprintf(cmd_buffer, sizeof(cmd_buffer), "%s cnxcc:%s:%s %s", instruction,
-			__get_table_name(credit_data->type), credit_data->str_id, key);
-
-	if(__redis_exec(credit_data, cmd_buffer, &rpl) < 0)
+	if(__redis_exec(credit_data, &rpl, "%s cnxcc:%s:%s %s",
+			instruction,
+			__get_table_name(credit_data->type), credit_data->str_id, key) < 0)
 		return -1;
 
 	if(rpl->type == REDIS_REPLY_INTEGER)
@@ -371,19 +368,19 @@ int redis_get_str(credit_data_t *credit_data, const char *instruction,
 		const char *key, str *value)
 {
 	redisReply *rpl = NULL;
-	char cmd_buffer[1024];
-	snprintf(cmd_buffer, sizeof(cmd_buffer), "%s cnxcc:%s:%s %s", instruction,
-			__get_table_name(credit_data->type), credit_data->str_id, key);
-
 	value->s = NULL;
 	value->len = 0;
 
-	if(__redis_exec(credit_data, cmd_buffer, &rpl) < 0)
+	if(__redis_exec(credit_data, &rpl, "%s cnxcc:%s:%s %s",
+			instruction,
+			__get_table_name(credit_data->type), credit_data->str_id, key) < 0)
 		return -1;
 
 	if(rpl->type != REDIS_REPLY_STRING && rpl->type != REDIS_REPLY_NIL) {
-		LM_ERR("Redis reply to [%s] is not a string/nil: type[%d]\n",
-				cmd_buffer, rpl->type);
+		LM_ERR("Redis reply to [%s cnxcc:%s:%s %s] is not a string/nil: "
+			   "type[%d]\n",
+				instruction, __get_table_name(credit_data->type),
+				credit_data->str_id, key, rpl->type);
 		freeReplyObject(rpl);
 		return -1;
 	}
@@ -417,13 +414,10 @@ done:
 int redis_remove_credit_data(credit_data_t *credit_data)
 {
 	redisReply *rpl = NULL;
-	char cmd_buffer[1024];
 	int ret;
 
-	snprintf(cmd_buffer, sizeof(cmd_buffer), "DEL cnxcc:%s:%s",
+	ret = __redis_exec(NULL, &rpl, "DEL cnxcc:%s:%s",
 			__get_table_name(credit_data->type), credit_data->str_id);
-
-	ret = __redis_exec(NULL, cmd_buffer, &rpl);
 
 	//	if (ret > 0)
 	//		freeReplyObject(rpl);
@@ -434,13 +428,10 @@ int redis_remove_credit_data(credit_data_t *credit_data)
 int redis_append_kill_list_member(credit_data_t *credit_data)
 {
 	redisReply *rpl = NULL;
-	char cmd_buffer[1024];
 	int ret;
 
-	snprintf(cmd_buffer, sizeof(cmd_buffer), "SADD cnxcc:kill_list:%s \"%s\"",
+	ret = __redis_exec(credit_data, &rpl, "SADD cnxcc:kill_list:%s \"%s\"",
 			__get_table_name(credit_data->type), credit_data->str_id);
-
-	ret = __redis_exec(credit_data, cmd_buffer, &rpl);
 
 	if(ret > 0)
 		freeReplyObject(rpl);
@@ -451,13 +442,10 @@ int redis_append_kill_list_member(credit_data_t *credit_data)
 int redis_remove_kill_list_member(credit_data_t *credit_data)
 {
 	redisReply *rpl = NULL;
-	char cmd_buffer[1024];
 	int ret;
 
-	snprintf(cmd_buffer, sizeof(cmd_buffer), "SREM cnxcc:kill_list:%s \"%s\"",
+	ret = __redis_exec(credit_data, &rpl, "SREM cnxcc:kill_list:%s \"%s\"",
 			__get_table_name(credit_data->type), credit_data->str_id);
-
-	ret = __redis_exec(credit_data, cmd_buffer, &rpl);
 
 	if(ret > 0)
 		freeReplyObject(rpl);
@@ -470,7 +458,6 @@ int redis_insert_str_value(
 {
 	redisReply *rpl = NULL;
 	int ret = -1;
-	char cmd_buffer[2048];
 
 	if(value == NULL) {
 		LM_ERR("str value is null\n");
@@ -482,11 +469,9 @@ int redis_insert_str_value(
 		return 1;
 	}
 
-	snprintf(cmd_buffer, sizeof(cmd_buffer), "HSET cnxcc:%s:%s %s \"%.*s\"",
+	ret = __redis_exec(credit_data, &rpl, "HSET cnxcc:%s:%s %s \"%b\"",
 			__get_table_name(credit_data->type), credit_data->str_id, key,
-			value->len, value->s);
-
-	ret = __redis_exec(credit_data, cmd_buffer, &rpl);
+			value->s, (size_t)value->len);
 	if(ret > 0)
 		freeReplyObject(rpl);
 
@@ -498,13 +483,10 @@ int redis_insert_int_value(
 {
 	redisReply *rpl = NULL;
 	int ret = -1;
-	char cmd_buffer[1024];
 
-	snprintf(cmd_buffer, sizeof(cmd_buffer), "HSET cnxcc:%s:%s %s %d",
+	ret = __redis_exec(credit_data, &rpl, "HSET cnxcc:%s:%s %s %d",
 			__get_table_name(credit_data->type), credit_data->str_id, key,
 			value);
-
-	ret = __redis_exec(credit_data, cmd_buffer, &rpl);
 	if(ret > 0)
 		freeReplyObject(rpl);
 
@@ -516,13 +498,10 @@ int redis_insert_double_value(
 {
 	redisReply *rpl = NULL;
 	int ret = -1;
-	char cmd_buffer[1024];
 
-	snprintf(cmd_buffer, sizeof(cmd_buffer), "HSET cnxcc:%s:%s %s %f",
+	ret = __redis_exec(credit_data, &rpl, "HSET cnxcc:%s:%s %s %f",
 			__get_table_name(credit_data->type), credit_data->str_id, key,
 			value);
-
-	ret = __redis_exec(credit_data, cmd_buffer, &rpl);
 	if(ret > 0)
 		freeReplyObject(rpl);
 
@@ -533,13 +512,9 @@ int redis_kill_list_member_exists(credit_data_t *credit_data)
 {
 	redisReply *rpl = NULL;
 	int exists = 0;
-	char cmd_buffer[1024];
 
-	snprintf(cmd_buffer, sizeof(cmd_buffer),
-			"SISMEMBER cnxcc:kill_list:%s \"%s\"",
-			__get_table_name(credit_data->type), credit_data->str_id);
-
-	if(__redis_exec(credit_data, cmd_buffer, &rpl) < 0)
+	if(__redis_exec(credit_data, &rpl, "SISMEMBER cnxcc:kill_list:%s \"%s\"",
+			__get_table_name(credit_data->type), credit_data->str_id) < 0)
 		return -1;
 
 	exists = rpl->integer;
@@ -568,11 +543,8 @@ static void __redis_subscribe_to_kill_list(struct redis *redis)
 int redis_publish_to_kill_list(credit_data_t *credit_data)
 {
 	redisReply *rpl = NULL;
-	char cmd_buffer[1024];
-	snprintf(cmd_buffer, sizeof(cmd_buffer), "PUBLISH cnxcc:kill_list %s",
-			credit_data->str_id);
-
-	return __redis_exec(NULL, cmd_buffer, &rpl) < 0;
+	return __redis_exec(NULL, &rpl, "PUBLISH cnxcc:kill_list %s",
+			credit_data->str_id) < 0;
 }
 
 static void __async_connect_cb(const redisAsyncContext *c, int status)
