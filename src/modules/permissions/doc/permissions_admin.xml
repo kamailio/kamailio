@@ -1655,7 +1655,9 @@ if (allow_trusted("$si", "any", "$ai")) {
 		<para>
 		It is a text file with one record per line. Lines starting with '#' are
 		considered comments and ignored. Comments can be also at the end of
-		records, by using '#' to start the comment part of the line.
+		records, by using '#' to start the comment part of the line. Each line
+		should be less then 500 characters long, this limit can be changed in
+		the source code of the module.
 		</para>
 		<para>
 		Each record line has the format:
