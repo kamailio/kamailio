@@ -1460,6 +1460,7 @@ static int tcp_reactor_connect_new(tcp_reactor_connect_req_t *creq,
 		union sockaddr_union *cfrom, ticks_t con_lifetime, int *cid)
 {
 	struct tcp_connection *cc;
+	struct socket_info *si;
 	ticks_t t;
 	int err = 0;
 	socklen_t err_len = sizeof(err);
@@ -1471,6 +1472,13 @@ static int tcp_reactor_connect_new(tcp_reactor_connect_req_t *creq,
 		shm_free(creq->buf);
 		tcp_reactor_connect_req_free(creq);
 		return -1;
+	}
+	/* keep the socket the connection was opened for, as tcp_send() does:
+	 * try_local_port is the send socket's port */
+	if(creq->try_local_port) {
+		si = find_si(&cc->rcv.dst_ip, creq->try_local_port, creq->proto);
+		if(si)
+			cc->rcv.bind_address = si;
 	}
 	/* a connect to a local address may fail (e.g. refused) before connect()
 	 * returns: report it now, as the first write does in modes 0/1 */

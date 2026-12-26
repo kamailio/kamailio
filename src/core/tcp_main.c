@@ -2188,6 +2188,21 @@ static int tcpconn_1st_send(int fd, struct tcp_connection *c, const char *buf,
 		}                                          \
 	} while(0)
 
+/* Attribute a connection kamailio opened to the socket it was opened for
+ * (dst->send_sock), when that socket has the connection's local address and
+ * protocol. tcp_do_connect() finds the socket by the local address and port;
+ * with tcp_reuse_port off the port is the kernel's, so it searches by the
+ * address alone and takes the first listening socket with that address. */
+static inline void tcpconn_set_bind_address(
+		struct tcp_connection *c, struct dest_info *dst)
+{
+	struct socket_info *si = dst->send_sock;
+
+	if(si && si != c->rcv.bind_address && si->proto == c->type
+			&& ip_addr_cmp(&c->rcv.dst_ip, &si->address))
+		c->rcv.bind_address = si;
+}
+
 /* finds a tcpconn & sends on it
  * uses the dst members to, proto (TCP|TLS) and id and tries to send
  *  from the "from" address (if non null and id==0)
@@ -2343,6 +2358,7 @@ int tcp_send(struct dest_info *dst, union sockaddr_union *from, const char *buf,
 						su2a(&dst->to, sizeof(dst->to)), c);
 				goto conn_wait_error;
 			}
+			tcpconn_set_bind_address(c, dst);
 			tcp_log_action(
 					c, "created", "pending outbound connect initialized");
 			if(c->flags & F_CONN_NOSEND) {
@@ -2497,6 +2513,7 @@ int tcp_send(struct dest_info *dst, union sockaddr_union *from, const char *buf,
 			LM_ERR("%s: connect failed\n", su2a(&dst->to, sizeof(dst->to)));
 			return -1;
 		}
+		tcpconn_set_bind_address(c, dst);
 		if(c->flags & F_CONN_NOSEND) {
 			/* connection marked as no-send data
 			 * (e.g., drop() from tls event route)*/
