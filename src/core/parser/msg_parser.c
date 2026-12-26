@@ -255,6 +255,7 @@ int get_hdr_field(char *const buf, char *const end, struct hdr_field *const hdr,
 		case HDR_SERVER_T:
 		case HDR_CONTENTDISPOSITION_T:
 		case HDR_DIVERSION_T:
+		case HDR_HISTORYINFO_T:
 		case HDR_RPID_T:
 		case HDR_SIPIFMATCH_T:
 		case HDR_REFER_TO_T:
@@ -633,6 +634,11 @@ int parse_headers(
 				if(msg->diversion == 0)
 					msg->diversion = hf;
 				msg->parsed_flag |= HDR_DIVERSION_F;
+				break;
+			case HDR_HISTORYINFO_T:
+				if(msg->history_info == 0)
+					msg->history_info = hf;
+				msg->parsed_flag |= HDR_HISTORYINFO_F;
 				break;
 			case HDR_RPID_T:
 				if(msg->rpid == 0)
