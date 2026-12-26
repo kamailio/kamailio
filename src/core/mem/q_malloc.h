@@ -80,7 +80,7 @@ struct qm_frag
 	unsigned long check;
 	unsigned long reserved1;
 #endif
-};
+} __attribute__((aligned(ROUNDTO)));
 
 /* end of QM fragment - its size has to be multiple of ROUNDTO */
 struct qm_frag_end
@@ -93,7 +93,7 @@ struct qm_frag_end
 #endif
 	unsigned long size;
 	struct qm_frag *prev_free;
-};
+} __attribute__((aligned(ROUNDTO)));
 
 
 struct qm_frag_lnk
