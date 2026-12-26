@@ -1268,8 +1268,10 @@ inline static int tcp_do_connect(union sockaddr_union *server,
 #endif /* TCP_ASYNC */
 	if(from) {
 		su2ip_addr(&ip, from);
-		if(!ip_addr_any(&ip))
-			/* we already know the source ip, skip the sys. call */
+		if(!ip_addr_any(&ip) && su_getport(from) != 0)
+			/* bound to a known ip and port (tcp_reuse_port), skip the
+			 * sys. call; bound to port 0 the kernel chose the local port
+			 * and only getsockname() tells which */
 			goto find_socket;
 	}
 	my_name_len = sizeof(my_name);
@@ -2614,7 +2616,9 @@ int tcp_send(struct dest_info *dst, union sockaddr_union *from, const char *buf,
 	 * (CONN_EOF, CON_ERROR, CON_QUEUED_WRITE are all treated above) */
 		goto release_c;
 	} /* if (c==0 or unusable) new connection */
-	tcp_dst_ephemeral_set(n, c, dst);
+	/* existing connection: n is still -1 here, set the local socket
+	 * while c is referenced (a failed send raises no sent event) */
+	tcp_dst_ephemeral_set(0, c, dst);
 #ifdef TCP_ASYNC
 	if(unlikely(ksr_tcp_main_threads == 2)) {
 		/* mode 2: existing connection - dispatch the write to PROC_TCP_MAIN
