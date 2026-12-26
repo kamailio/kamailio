@@ -483,6 +483,8 @@ static lwsc_endpoint_t *lwsc_get_endpoint(str *wsurl, str *wsproto)
 	const char *urlpath = NULL;
 	int s = 0;
 	str lwsproto = STR_NULL;
+	str scheme = STR_NULL;
+	char *p = NULL;
 
 	if(wsproto != NULL && wsproto->s != NULL && wsproto->len > 0) {
 		lwsproto = *wsproto;
@@ -517,6 +519,13 @@ static lwsc_endpoint_t *lwsc_get_endpoint(str *wsurl, str *wsproto)
 	memcpy(ep->wsproto.s, lwsproto.s, lwsproto.len);
 	ep->wsproto.len = lwsproto.len;
 
+	/* lws_parse_uri() knows the url schemes only in lower case */
+	p = strstr(ep->wsurlparse.s, "://");
+	if(p != NULL) {
+		scheme.s = ep->wsurlparse.s;
+		scheme.len = p - scheme.s;
+		strlower(&scheme);
+	}
 
 	if(lws_parse_uri(ep->wsurlparse.s, &urlproto, &ep->coninfo.address,
 			   &ep->coninfo.port, &urlpath)) {
