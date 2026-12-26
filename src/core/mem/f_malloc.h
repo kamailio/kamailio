@@ -97,7 +97,7 @@ struct fm_frag
 #endif
 	unsigned long reserved1;
 	unsigned long check;
-};
+} __attribute__((aligned(ROUNDTO)));
 
 struct fm_frag_lnk
 {
@@ -125,7 +125,7 @@ struct fm_block
 	fm_hash_bitmap_t free_bitmap[FM_HASH_BMP_SIZE];
 #endif
 	struct fm_frag_lnk free_hash[F_HASH_SIZE];
-};
+} __attribute__((aligned(ROUNDTO)));
 
 
 /**
