@@ -472,6 +472,7 @@ unsigned int sip_msg_clone_len(sip_msg_t *org_msg, int clone_lumps)
 			case HDR_PRIVACY_T:
 			case HDR_REASON_T:
 			case HDR_CALLINFO_T:
+			case HDR_HISTORYINFO_T:
 				/* we ignore them for now even if they have something parsed*/
 				break;
 		} /*switch*/
@@ -864,6 +865,11 @@ struct sip_msg *sip_msg_shm_clone(
 			case HDR_DIVERSION_T:
 				if(!HOOK_SET(diversion)) {
 					new_msg->diversion = new_hdr;
+				}
+				break;
+			case HDR_HISTORYINFO_T:
+				if(!HOOK_SET(history_info)) {
+					new_msg->history_info = new_hdr;
 				}
 				break;
 			case HDR_RPID_T:
