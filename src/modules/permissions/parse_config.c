@@ -24,8 +24,10 @@
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include "../../core/mem/mem.h"
 #include "../../core/sr_module.h"
 #include "rule.h"
 #include "parse_config.h"
@@ -115,37 +117,39 @@ error:
  */
 static int parse_expression(char *sv, expression **e, expression **e_exceptions)
 {
-	char *except, str2[LINE_LENGTH + 1];
-	int i, j;
+	char *except, *str2;
+	int i, j, len, ret = -1;
 
 	if(!sv || !e || !e_exceptions)
 		return -1;
 
-	if(strlen(sv) >= LINE_LENGTH) {
-		LM_ERR("expression string is too long (%s)\n", sv);
+	except = strstr(sv, " EXCEPT ");
+	len = except ? except - sv : strlen(sv);
+
+	str2 = (char *)pkg_malloc(len + 1);
+	if(!str2) {
+		PKG_MEM_ERROR;
 		return -1;
 	}
+	memcpy(str2, sv, len);
+	str2[len] = '\0';
 
-	except = strstr(sv, " EXCEPT ");
 	if(except) {
 		/* exception found */
-		strncpy(str2, sv, except - sv);
-		str2[except - sv] = '\0';
 		/* except+8 points to the exception */
 		if(parse_expression_list(except + 8, e_exceptions)) {
 			/* error */
 			*e = *e_exceptions = NULL;
-			return -1;
+			goto done;
 		}
 	} else {
 		/* no exception */
-		strncpy(str2, sv, LINE_LENGTH);
 		*e_exceptions = NULL;
 	}
 
 	for(i = 0; isspace((int)str2[i]); i++)
 		;
-	for(j = strlen(str2) - 1; isspace((int)str2[j]); str2[j--] = 0)
+	for(j = strlen(str2) - 1; j >= 0 && isspace((int)str2[j]); str2[j--] = 0)
 		;
 
 	if(strcmp("ALL", str2 + i) == 0) {
@@ -156,10 +160,14 @@ static int parse_expression(char *sv, expression **e, expression **e_exceptions)
 			if(*e_exceptions)
 				free_expression(*e_exceptions);
 			*e = *e_exceptions = NULL;
-			return -1;
+			goto done;
 		}
 	}
-	return 0;
+	ret = 0;
+
+done:
+	pkg_free(str2);
+	return ret;
 }
 
 
@@ -172,7 +180,7 @@ static rule *parse_config_line(char *line)
 	rule *rule1;
 	expression *left, *left_exceptions, *right, *right_exceptions;
 	int i = -1, exit = 0, apost = 0, colon = -1, eval = 0;
-	static char str1[LINE_LENGTH], str2[LINE_LENGTH + 1];
+	char *str1 = NULL, *str2 = NULL;
 
 	if(!line)
 		return 0;
@@ -215,8 +223,15 @@ static rule *parse_config_line(char *line)
 		if((0 < colon) && (colon + 1 < i)) {
 			/* valid line */
 
+			str1 = (char *)pkg_malloc(colon + 1);
+			str2 = (char *)pkg_malloc(i - colon);
+			if(!str1 || !str2) {
+				PKG_MEM_ERROR;
+				goto error;
+			}
+
 			/* left expression */
-			strncpy(str1, line, colon);
+			memcpy(str1, line, colon);
 			str1[colon] = '\0';
 			if(parse_expression(str1, &left, &left_exceptions)) {
 				/* error */
@@ -225,7 +240,7 @@ static rule *parse_config_line(char *line)
 			}
 
 			/* right expression */
-			strncpy(str2, line + colon + 1, i - colon - 1);
+			memcpy(str2, line + colon + 1, i - colon - 1);
 			str2[i - colon - 1] = '\0';
 			if(parse_expression(str2, &right, &right_exceptions)) {
 				/* error */
@@ -243,6 +258,8 @@ static rule *parse_config_line(char *line)
 			rule1->left_exceptions = left_exceptions;
 			rule1->right = right;
 			rule1->right_exceptions = right_exceptions;
+			pkg_free(str1);
+			pkg_free(str2);
 			return rule1;
 		} else {
 			/* error */
@@ -262,6 +279,11 @@ error:
 	if(right_exceptions)
 		free_expression(right_exceptions);
 
+	if(str1)
+		pkg_free(str1);
+	if(str2)
+		pkg_free(str2);
+
 	return 0;
 }
 
@@ -273,7 +295,8 @@ error:
 rule *parse_config_file(char *filename)
 {
 	FILE *file;
-	char line[LINE_LENGTH + 1];
+	char *line = NULL;
+	size_t size = 0;
 	rule *start_rule = NULL, *rule1 = NULL, *rule2 = NULL;
 
 	file = fopen(filename, "r");
@@ -282,7 +305,8 @@ rule *parse_config_file(char *filename)
 		return NULL;
 	}
 
-	while(fgets(line, LINE_LENGTH, file)) {
+	/* a line must never be split, the parts would be parsed as own rules */
+	while(getline(&line, &size, file) >= 0) {
 		rule2 = parse_config_line(line);
 		if(rule2) {
 			if(rule1) {
@@ -296,6 +320,7 @@ rule *parse_config_file(char *filename)
 		}
 	}
 
+	free(line);
 	fclose(file);
 	return start_rule; /* returns the linked list */
 }
