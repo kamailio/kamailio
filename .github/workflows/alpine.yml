@@ -317,6 +317,11 @@ jobs:
     - check
     - build
     runs-on: ubuntu-latest
+    # publish one version at a time, so parallel tag builds can't race on moving tags
+    concurrency:
+      group: alpine-docker-images
+      cancel-in-progress: false
+      queue: max
     steps:
     - name: Download artifact images
       uses: actions/download-artifact@v7
@@ -335,6 +340,44 @@ jobs:
         # Move other files into context folder
         mv -f ${{ runner.temp }}/context/* ${{ github.workspace }}/context
 
+    - name: Compare with published versions
+      id: version
+      env:
+        GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        set -euo pipefail
+        latest=false
+        major=false
+        minor=false
+
+        if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}"
+          if ! json=$(skopeo list-tags --creds "${GITHUB_REPOSITORY_OWNER}:${GHCR_TOKEN}" "docker://${image}" 2>"${RUNNER_TEMP}/skopeo.err"); then
+            # only a missing package means "nothing published"; any other error stops the job
+            grep -qi 'name unknown' "${RUNNER_TEMP}/skopeo.err" || { cat "${RUNNER_TEMP}/skopeo.err" >&2; exit 1; }
+            json='{"Tags":[]}'
+          fi
+          published=$(jq -r '.Tags[]' <<<"${json}" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true)
+
+          # true if the current tag is >= every published version matching the prefix
+          is_highest() {
+            local top
+            top=$({ grep -E "^$1" <<<"${published}" || true; echo "${GITHUB_REF_NAME}"; } | sort -V | tail -n 1)
+            [[ "${top}" == "${GITHUB_REF_NAME}" ]]
+          }
+
+          IFS=. read -r v_major v_minor _ <<<"${GITHUB_REF_NAME}"
+          if is_highest ""; then latest=true; fi
+          if is_highest "${v_major}\."; then major=true; fi
+          if is_highest "${v_major}\.${v_minor}\."; then minor=true; fi
+        fi
+
+        {
+          echo "latest=${latest}"
+          echo "major=${major}"
+          echo "minor=${minor}"
+        } | tee -a "${GITHUB_OUTPUT}"
+
     - name: Docker meta
       id: meta
       uses: docker/metadata-action@v5
@@ -345,12 +388,12 @@ jobs:
         # generate Docker tags based on the following events/attributes
         tags: |
           type=pep440,pattern={{version}}
-          type=pep440,pattern={{major}}.{{minor}}
-          type=pep440,pattern={{major}}
+          type=pep440,pattern={{major}}.{{minor}},enable=${{ steps.version.outputs.minor }}
+          type=pep440,pattern={{major}},enable=${{ steps.version.outputs.major }}
           type=ref,event=branch
         flavor: |
           suffix=
-          latest=auto
+          latest=${{ steps.version.outputs.latest }}
 
     - name: Docker meta "-alpine"
       id: meta-alpine
@@ -362,8 +405,8 @@ jobs:
         # generate Docker tags based on the following events/attributes
         tags: |
           type=pep440,pattern={{version}}
-          type=pep440,pattern={{major}}.{{minor}}
-          type=pep440,pattern={{major}}
+          type=pep440,pattern={{major}}.{{minor}},enable=${{ steps.version.outputs.minor }}
+          type=pep440,pattern={{major}},enable=${{ steps.version.outputs.major }}
           type=ref,event=branch
         flavor: |
           suffix=-alpine
@@ -379,8 +422,8 @@ jobs:
         # generate Docker tags based on the following events/attributes
         tags: |
           type=pep440,pattern={{version}}
-          type=pep440,pattern={{major}}.{{minor}}
-          type=pep440,pattern={{major}}
+          type=pep440,pattern={{major}}.{{minor}},enable=${{ steps.version.outputs.minor }}
+          type=pep440,pattern={{major}},enable=${{ steps.version.outputs.major }}
           type=ref,event=branch
         flavor: |
           suffix=-debug
