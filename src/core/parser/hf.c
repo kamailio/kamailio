@@ -43,6 +43,7 @@
 #include "parse_sipifmatch.h"
 #include "parse_rr.h"
 #include "parse_diversion.h"
+#include "parse_history_info.h"
 #include "parse_subscription_state.h"
 #include "contact/parse_contact.h"
 #include "parse_disposition.h"
@@ -95,6 +96,10 @@ void clean_hdr_field(struct hdr_field *const hf)
 
 			case HDR_EVENT_T:
 				free_event((event_t **)h_parsed);
+				break;
+
+			case HDR_HISTORYINFO_T:
+				free_history_info_body((history_info_t *)hf->parsed);
 				break;
 
 			case HDR_EXPIRES_T:

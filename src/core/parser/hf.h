@@ -107,8 +107,8 @@ enum _hdr_types_t
 	HDR_PRIVACY_T = 53 /*!< Privacy header field */,
 	HDR_REASON_T = 54 /**< Reason header field */,
 	HDR_CALLINFO_T = 55 /*!< Call-Info header field*/,
-
-	HDR_EOH_T = 56 /*!< End of message header (lastid + 1) */
+	HDR_HISTORYINFO_T = 56 /*!< History-Info header field */,
+	HDR_EOH_T = 57 /*!< End of message header (lastid + 1) */
 };
 
 
@@ -182,6 +182,7 @@ typedef unsigned long long hdr_flags_t;
 #define HDR_PRIVACY_F HDR_F_DEF(PRIVACY)
 #define HDR_REASON_F HDR_F_DEF(REASON)
 #define HDR_CALLINFO_F HDR_F_DEF(CALLINFO)
+#define HDR_HISTORYINFO_F HDR_F_DEF(HISTORYINFO)
 
 #define HDR_OTHER_F HDR_F_DEF(OTHER)
 
@@ -227,6 +228,7 @@ static inline int hdr_allocs_parse(struct hdr_field *hdr)
 		case HDR_EXPIRES_T:
 		case HDR_MIN_EXPIRES_T:
 		case HDR_FROM_T:
+		case HDR_HISTORYINFO_T:
 		case HDR_IDENTITY_INFO_T:
 		case HDR_IDENTITY_T:
 		case HDR_PAI_T:
