@@ -442,6 +442,12 @@ modparam("sipp", "default_total_calls", 0)
 			until explicitly stopped.
 			</para>
 			<para>
+			When a test reaches its maximum duration, SIPp gets a SIGTERM and the
+			test is in state <emphasis>stopping</emphasis>. On the next run of the
+			statistics timer (every 10 seconds) SIPp gets a SIGKILL if it is still
+			running, and the test is in state <emphasis>stopped</emphasis>.
+			</para>
+			<para>
 			<emphasis>
 				Default value is 0 (unlimited).
 			</emphasis>
