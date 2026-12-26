@@ -85,7 +85,9 @@ Chapter 1. Admin Guide
 
    This module provides a websocket client implementation to interact with
    external systems, similar to http client. It is not for routing SIP
-   traffic.
+   traffic. Please note that self-signed certificates are accepted and the
+   server host name is not checked against the certificate from the
+   module.
 
    It relies on libwebsockets library (https://libwebsockets.org/).
 
