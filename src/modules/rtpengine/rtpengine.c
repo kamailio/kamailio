@@ -4124,10 +4124,14 @@ static void rtpengine_ping_all(int *found_disabled)
 							   == RTPENGINE_MAX_RECHECK_TICKS)
 				continue;
 
-			// ping non-UDP nodes directly, under set lock
+			// ping non-UDP nodes directly, the callback takes the set lock
 			if(crt_rtpp->rn_umode != RNU_UDP
 					&& crt_rtpp->rn_umode != RNU_UDP6) {
+				lock_release(&rtpp_list->rset_lock);
 				rtpengine_iter_cb_ping(crt_rtpp, &rtpp_disabled);
+				lock_get(&rtpp_list->rset_lock);
+				if(rtpp_disabled && found_disabled)
+					*found_disabled = 1;
 				continue;
 			}
 
