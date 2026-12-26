@@ -10,6 +10,7 @@
 #include "../parser/parse_ppi_pai.h"
 #include "../parser/parse_privacy.h"
 #include "../parser/parse_diversion.h"
+#include "../parser/parse_history_info.h"
 #include "../parser/parse_identityinfo.h"
 #include "../parser/parse_disposition.h"
 #include "../parser/parse_allow.h"
@@ -113,6 +114,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	parse_pai_header(&orig_inv);
 
 	parse_diversion_header(&orig_inv);
+
+	parse_history_info_header(&orig_inv);
 
 	parse_privacy(&orig_inv);
 
