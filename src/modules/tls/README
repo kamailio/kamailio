@@ -1220,7 +1220,7 @@ modparam("tls", "session_cache", 1)
    The value for session ID context, making sense when session caching is
    enabled.
 
-   By default TLS session_id is "kamailio-tls-5.x.y".
+   By default TLS session_id is "kamailio-tls-6.x.y".
 
    Example 1.40. Set session_id parameter
 ...
