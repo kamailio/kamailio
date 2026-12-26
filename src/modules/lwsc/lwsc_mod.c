@@ -60,6 +60,8 @@ static int _lwsc_timeout_read = 2000000;
 static int _lwsc_timeout_init = 2000000;
 static str _lwsc_protocol = str_init("kmsg");
 static int _lwsc_verbosity = 0;
+static int _lwsc_verify_certificate = 0;
+static char *_lwsc_ca_file = NULL;
 
 /* clang-format off */
 static cmd_export_t cmds[] = {
@@ -82,6 +84,8 @@ static param_export_t params[] = {
 	{"timeout_init", PARAM_INT, &_lwsc_timeout_init},
 	{"protocol", PARAM_STR, &_lwsc_protocol},
 	{"verbosity", PARAM_INT, &_lwsc_verbosity},
+	{"verify_certificate", PARAM_INT, &_lwsc_verify_certificate},
+	{"ca_file", PARAM_STRING, &_lwsc_ca_file},
 	{0, 0, 0}
 };
 
@@ -531,11 +535,24 @@ static lwsc_endpoint_t *lwsc_get_endpoint(str *wsurl, str *wsproto)
 
 	if(strcmp(urlproto, "wss") == 0 || strcmp(urlproto, "https") == 0) {
 		ep->tlson = 1;
+		/* libwebsockets cuts the name to verify at the first ':' */
+		if(_lwsc_verify_certificate != 0
+				&& strchr(ep->coninfo.address, ':') != NULL) {
+			LM_ERR("cannot verify certificate for IPv6 address in url [%.*s]\n",
+					wsurl->len, wsurl->s);
+			goto error;
+		}
 	}
 
 	ep->crtinfo.port = CONTEXT_PORT_NO_LISTEN; /* we do not run any server */
 	if(ep->tlson == 1) {
 		ep->crtinfo.options |= LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT;
+#if defined(LWS_WITH_TLS) || LWS_LIBRARY_VERSION_MAJOR < 4
+		if(_lwsc_ca_file != NULL) {
+			ep->crtinfo.options |= LWS_SERVER_OPTION_DISABLE_OS_CA_CERTS;
+			ep->crtinfo.ssl_ca_filepath = _lwsc_ca_file;
+		}
+#endif
 	}
 	ep->protocols[0].name = ep->wsproto.s;
 	ep->protocols[0].callback = ksr_lwsc_callback;
@@ -563,10 +580,14 @@ static lwsc_endpoint_t *lwsc_get_endpoint(str *wsurl, str *wsproto)
 	ep->coninfo.protocol = ep->protocols[0].name;
 	if(ep->tlson == 1) {
 #if LWS_LIBRARY_VERSION_MAJOR >= 3
-		ep->coninfo.ssl_connection = LCCSCF_USE_SSL | LCCSCF_ALLOW_SELFSIGNED
-									 | LCCSCF_SKIP_SERVER_CERT_HOSTNAME_CHECK;
+		ep->coninfo.ssl_connection = LCCSCF_USE_SSL;
+		if(_lwsc_verify_certificate == 0) {
+			ep->coninfo.ssl_connection |=
+					LCCSCF_ALLOW_SELFSIGNED
+					| LCCSCF_SKIP_SERVER_CERT_HOSTNAME_CHECK;
+		}
 #else
-		ep->coninfo.ssl_connection = 2;
+		ep->coninfo.ssl_connection = (_lwsc_verify_certificate == 0) ? 2 : 1;
 #endif
 	}
 	pthread_mutex_init(&ep->wslock, NULL);

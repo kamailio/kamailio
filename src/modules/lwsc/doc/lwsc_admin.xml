@@ -18,8 +18,9 @@
 	<para>
 		This module provides a websocket client implementation to interact with
 		external systems, similar to http client. It is not for routing SIP traffic.
-		Please note that self-signed certificates are accepted and the server host
-		name is not checked against the certificate from the module.
+		Please note that by default self-signed certificates are accepted and the
+		server host name is not checked against the certificate. See the
+		<varname>verify_certificate</varname> parameter to change it.
 	</para>
 	<para>
 		It relies on libwebsockets library (https://libwebsockets.org/).
@@ -59,6 +60,26 @@
 
 	<section>
 	<title>Parameters</title>
+	<section id="lwsc.p.ca_file">
+		<title><varname>ca_file</varname> (str)</title>
+		<para>
+			Path to a file with the trusted CA certificates in PEM format. They
+			are used instead of the CA certificates of the system.
+		</para>
+		<para>
+		<emphasis>
+			Default value is not set (the CA certificates of the system are used).
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>ca_file</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("lwsc", "ca_file", "/etc/kamailio/lwsc-ca.pem")
+...
+</programlisting>
+		</example>
+	</section>
 	<section id="lwsc.p.protocol">
 		<title><varname>protocol</varname> (str)</title>
 		<para>
@@ -135,6 +156,39 @@ modparam("lwsc", "timeout_init", 1000000)
 		<programlisting format="linespecific">
 ...
 modparam("lwsc", "verbosity", 1)
+...
+</programlisting>
+		</example>
+	</section>
+	<section id="lwsc.p.verify_certificate">
+		<title><varname>verify_certificate</varname> (int)</title>
+		<para>
+			If set to 1, a connection to a wss or https URL is made only if the
+			certificate of the server is signed by a trusted CA (see
+			<varname>ca_file</varname>) and matches the host name or the IPv4
+			address in the URL. A URL with an IPv6 address is refused, use a host
+			name for it.
+		</para>
+		<para>
+			The libwebsockets library has to be built with OpenSSL or mbedTLS for
+			these checks. With mbedTLS, <varname>ca_file</varname> has to be set
+			too, because the CA certificates of the system are not loaded.
+		</para>
+		<para>
+			If set to 0, self-signed certificates are accepted and the host name
+			is not checked. The connection is encrypted, but there is no proof
+			that the server is the expected one.
+		</para>
+		<para>
+		<emphasis>
+			Default value is 0.
+		</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>verify_certificate</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("lwsc", "verify_certificate", 1)
 ...
 </programlisting>
 		</example>
