@@ -31,12 +31,13 @@
  * of reader threads that all touch this process's pkg heap (reactor job
  * alloc/free, WS frame encode, TLS/WSS, config/event routes on the pool).
  * Unlocked concurrent pkg_malloc/pkg_free corrupts the heap freelist.
+ * Mode 1 shares the heap between the main thread and the per-worker threads.
  *
  * Rather than locking every call site, this wraps the _pkg_root vtable
  * (xmalloc/xmallocxz/xmallocxn/xrealloc/xreallocxf/xfree) with one
  * process-local mutex.
  * _pkg_root is per-process, so installing the wrapper in PROC_TCP_MAIN leaves
- * worker processes and the tcp_main_threads 0/1 paths untouched.
+ * worker processes and the tcp_main_threads 0 path untouched.
  *
  * Orthogonal to the reactor's other thread-safety measures (shared read
  * buffers, io_h ownership, per-connection shields) - this covers pkg only.
@@ -48,8 +49,8 @@
 /**
  * @brief Install the mutex-wrapped pkg allocator into _pkg_root.
  *
- * Idempotent. Must be called from PROC_TCP_MAIN (mode 2 only), once, BEFORE any
- * reactor pool thread is spawned, so the vtable swap itself cannot race. After
+ * Idempotent. Must be called from PROC_TCP_MAIN (modes 1/2), once, BEFORE any
+ * of its threads is spawned, so the vtable swap itself cannot race. After
  * this returns, every pkg_malloc/pkg_free in this process is serialized by a
  * single mutex. No-op-safe to call more than once.
  *

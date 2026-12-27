@@ -76,7 +76,7 @@
 #include "locking.h"
 #include "mem/mem.h"
 #include "mem/shm_mem.h"
-#include "tcp_reactor_mem.h" /* mode 2: pkg allocator serialization */
+#include "tcp_reactor_mem.h" /* modes 1/2: pkg allocator serialization */
 #include "timer.h"
 #include "sr_module.h"
 #include "tcp_server.h"
@@ -5475,6 +5475,10 @@ void tcp_main_loop()
 		if(ksr_tcp_main_threads == 1 && tcpx_cmd_init() < 0)
 			goto error;
 #endif /* TCP_ASYNC */
+		/* mode 1: the per-worker threads share this process's pkg heap
+		 * (mode 2: tcp_reactor_pool_init() installs the lock) */
+		if(ksr_tcp_main_threads == 1)
+			tcp_reactor_pkg_lock_install();
 		if(ksr_tcpx_proc_list_prepare() < 0) {
 			LM_ERR("failed to prepare multi-thread processing list\n");
 			goto error;

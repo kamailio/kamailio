@@ -42,7 +42,7 @@
 
 /* The single mutex that serializes all pkg allocation in this process once the
  * wrappers are installed, plus the saved originals we delegate to. Only ever
- * touched in PROC_TCP_MAIN (mode 2). */
+ * touched in PROC_TCP_MAIN (modes 1/2). */
 static pthread_mutex_t _ksr_pkg_lock = PTHREAD_MUTEX_INITIALIZER;
 static sr_malloc_f _ksr_pkg_orig_xmalloc;
 static sr_malloc_f _ksr_pkg_orig_xmallocxz;
@@ -254,8 +254,7 @@ void tcp_reactor_pkg_lock_install(void)
 	if(_pkg_root.xsums)
 		_pkg_root.xsums = _ksr_pkg_l_xsums;
 
-	LM_INFO("reactor: PROC_TCP_MAIN pkg allocator serialized for the io_wait "
-			"and pool threads\n");
+	LM_INFO("PROC_TCP_MAIN pkg allocator serialized for its threads\n");
 }
 
 #else /* !PKG_MALLOC */
