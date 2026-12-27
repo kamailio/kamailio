@@ -1887,10 +1887,27 @@ static int tcpconn_haproxy_consume(
 	return 0;
 }
 
+/* PROXY v1: the longest line, CRLF included */
+#define KSR_PROXY_V1_MAX 107
+
+/* parse a PROXY v1 port at p, digits up to the char term; sets end to it.
+ * Returns the port, 0 on error */
+static unsigned short tcpconn_haproxy_v1_port(char *p, char term, char **end)
+{
+	unsigned long port;
+
+	if(*p < '0' || *p > '9')
+		return 0; /* strtoul() accepts blanks and a sign */
+	port = strtoul(p, end, 10);
+	if(port >= (1 << 16) || **end != term)
+		return 0;
+	return (unsigned short)port;
+}
+
 int tcpconn_read_haproxy(struct tcp_connection *c)
 {
 	int bytes, fd, avail, retval = 0;
-	uint32_t size, port;
+	uint32_t size;
 	char *p, *end;
 	struct ip_addr src, dst, *src_ip, *dst_ip;
 	unsigned short src_port, dst_port;
@@ -2041,7 +2058,8 @@ int tcpconn_read_haproxy(struct tcp_connection *c)
 		}
 	} else if(bytes >= 8 && memcmp(hdr.v1.line, "PROXY", 5) == 0) {
 		LM_DBG("received PROXY protocol v1 header\n");
-		end = memchr(hdr.v1.line, '\r', bytes - 1);
+		end = memchr(hdr.v1.line, '\r',
+				(bytes < KSR_PROXY_V1_MAX ? bytes : KSR_PROXY_V1_MAX) - 1);
 		if(!end || end[1] != '\n') {
 			return -1; /* partial or invalid header */
 		}
@@ -2091,23 +2109,17 @@ int tcpconn_read_haproxy(struct tcp_connection *c)
 			p = end + 1;
 
 			/* Parse the source port */
-			port = strtoul(p, &end, 10);
-			if(port == UINT32_MAX || port == 0 || port >= (1 << 16)) {
+			src_port = tcpconn_haproxy_v1_port(p, ' ', &end);
+			if(src_port == 0) {
 				return -1; /* invalid port number */
-			}
-			src_port = port;
-
-			if(*end != ' ') {
-				return -1; /* invalid header */
 			}
 			p = end + 1;
 
 			/* Parse the destination port */
-			port = strtoul(p, NULL, 10);
-			if(port == UINT32_MAX || port == 0 || port >= (1 << 16)) {
+			dst_port = tcpconn_haproxy_v1_port(p, '\0', &end);
+			if(dst_port == 0) {
 				return -1; /* invalid port number */
 			}
-			dst_port = port;
 
 			goto done;
 		} else if(strncmp(p, " UNKNOWN", 8) == 0) {
