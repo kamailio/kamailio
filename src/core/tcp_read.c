@@ -558,18 +558,12 @@ int tcp_read_headers(
 		break;                                       \
 	case 'C':                                        \
 	case 'c':                                        \
-		if(!TCP_REQ_HAS_CLEN(r))                     \
-			r->state = H_CONT_LEN1;                  \
-		else                                         \
-			r->state = H_SKIP;                       \
+		r->state = H_CONT_LEN1;                      \
 		break;                                       \
 	case 'l':                                        \
 	case 'L':                                        \
 		/* short form for Content-Length */          \
-		if(!TCP_REQ_HAS_CLEN(r))                     \
-			r->state = H_L_COLON;                    \
-		else                                         \
-			r->state = H_SKIP;                       \
+		r->state = H_L_COLON;                        \
 		break
 
 #define change_state(upper, lower, newstate) \
@@ -1010,6 +1004,16 @@ int tcp_read_headers(
 				break;
 
 			case H_CONT_LEN_BODY:
+				if(unlikely(TCP_REQ_HAS_CLEN(r))) {
+					/* the parser refuses it too: close before the bytes
+					 * that follow are framed */
+					LM_ERR("duplicate Content-Length header\n");
+					r->content_len = 0;
+					r->error = TCP_REQ_BAD_LEN;
+					r->state = H_SKIP;
+					p++;
+					break;
+				}
 				switch(*p) {
 					case ' ':
 					case '\t':
