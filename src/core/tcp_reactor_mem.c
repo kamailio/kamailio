@@ -37,6 +37,7 @@
  * the no-op install at the bottom of this file. */
 
 #include <pthread.h>
+#include <sched.h>
 #include <string.h>
 
 /* The single mutex that serializes all pkg allocation in this process once the
@@ -54,11 +55,29 @@ static sr_mem_status_filter_f _ksr_pkg_orig_xstatus_filter;
 static sr_mem_report_f _ksr_pkg_orig_xreport;
 static sr_mem_sums_f _ksr_pkg_orig_xsums;
 
+#define KSR_PKG_DUMP_TRIES 1000 /* lock attempts before a dump gives up */
+
+/* sig_usr() runs xstatus and xsums, maybe on top of a locked alloc of the same
+ * thread: bounded attempts, then skip the dump. Returns 0 if locked, else -1 */
+static int _ksr_pkg_dump_lock(void)
+{
+	int i;
+
+	for(i = 0; i < KSR_PKG_DUMP_TRIES; i++) {
+		if(pthread_mutex_trylock(&_ksr_pkg_lock) == 0)
+			return 0;
+		sched_yield();
+	}
+	LM_WARN("pkg allocator busy - memory dump skipped\n");
+	return -1;
+}
+
 /* the dumps walk the free lists: hold the lock against the pool threads.
  * xinfo stays bare: the stats event calls it inside a locked alloc */
 static void _ksr_pkg_l_xstatus(void *mbp)
 {
-	pthread_mutex_lock(&_ksr_pkg_lock);
+	if(_ksr_pkg_dump_lock() < 0)
+		return;
 	_ksr_pkg_orig_xstatus(mbp);
 	pthread_mutex_unlock(&_ksr_pkg_lock);
 }
@@ -79,7 +98,8 @@ static void _ksr_pkg_l_xreport(void *mbp, mem_report_t *mrep)
 
 static void _ksr_pkg_l_xsums(void *mbp)
 {
-	pthread_mutex_lock(&_ksr_pkg_lock);
+	if(_ksr_pkg_dump_lock() < 0)
+		return;
 	_ksr_pkg_orig_xsums(mbp);
 	pthread_mutex_unlock(&_ksr_pkg_lock);
 }
