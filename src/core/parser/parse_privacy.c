@@ -136,8 +136,8 @@ unsigned int parse_priv_value(
 	}
 
 	if(len < max_len) {
-		if(start[len] != '\0' && start[len] != ';' && start[len] != ' '
-				&& start[len] != '\t' && start[len] != '\r'
+		if(start[len] != '\0' && start[len] != ',' && start[len] != ';'
+				&& start[len] != ' ' && start[len] != '\t' && start[len] != '\r'
 				&& start[len] != '\n')
 			return 0;
 	}
@@ -199,17 +199,18 @@ int parse_privacy(struct sip_msg *msg)
 		if(p >= beyond)
 			break;
 
-		if(*p == ';') {
+		/* RFC 3323 defined ';' as separator, erratum 5184 corrected it to ',' */
+		if(*p == ',' || *p == ';') {
 			p++;
 			while(p < beyond
 					&& (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n'))
 				p++;
 			if(p >= beyond) {
-				LM_ERR("no privacy value after comma\n");
+				LM_ERR("no privacy value after separator\n");
 				return -1;
 			}
 		} else {
-			LM_ERR("semicolon expected\n");
+			LM_ERR("comma or semicolon expected\n");
 			return -1;
 		}
 	}
