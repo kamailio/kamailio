@@ -2673,6 +2673,7 @@ inline static int handle_io(struct fd_map *fm, short events, int idx)
 				 * no OpenSSL runs in the worker. Then hand the connection back
 				 * to PROC_TCP_MAIN, which drops the dispatch refcnt. */
 				long tls_resp[2];
+				bind_address = task->rcv.bind_address; /* as a mode 0 reader */
 				if(likely(tls_hook.run_event_route != NULL))
 					tls_hook.run_event_route(task->con);
 				tls_resp[0] = (long)(uintptr_t)task->con;
