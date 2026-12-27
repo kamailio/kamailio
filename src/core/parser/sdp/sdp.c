@@ -1224,7 +1224,7 @@ sdp_ice_attr_t *clone_sdp_ice_attr(sdp_ice_attr_t *ice_attr)
 	if(ice_attr == NULL)
 		return NULL;
 
-	len = sizeof(sdp_ice_attr_t) + ice_attr->foundation.len
+	len = sizeof(sdp_ice_attr_t) + ice_attr->foundation.len + 1
 		  + ice_attr->transport.len + ice_attr->connection_addr.len
 		  + ice_attr->port.len + ice_attr->candidate_type.len;
 
