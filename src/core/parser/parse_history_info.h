@@ -39,6 +39,7 @@ typedef struct history_info_param
 
 typedef struct history_info
 {
+	str body; /* entire body excluding surrounding whitespace and comma */
 	name_addr_t target;
 	str index;
 	str rc;

@@ -184,7 +184,7 @@ void free_history_info_body(history_info_t *entries)
  */
 int parse_history_info_body(const str *body, history_info_t **entries)
 {
-	const char *p, *end, *start;
+	const char *p, *end, *start, *entry_end, *name_end;
 	str remainder;
 	history_info_t *head = NULL, *tail = NULL, *entry;
 	history_info_param_t *param, *last_param;
@@ -218,6 +218,7 @@ int parse_history_info_body(const str *body, history_info_t **entries)
 			goto error;
 		}
 		memset(entry, 0, sizeof(*entry));
+		entry->body.s = (char *)p;
 		if(tail) {
 			tail->next = entry;
 		} else {
@@ -240,6 +241,7 @@ int parse_history_info_body(const str *body, history_info_t **entries)
 			}
 		}
 		p += entry->target.len;
+		entry_end = p;
 		last_param = NULL;
 		target_seen = 0;
 		for(;;) {
@@ -258,6 +260,7 @@ int parse_history_info_body(const str *body, history_info_t **entries)
 			if(p == start) {
 				goto error;
 			}
+			name_end = p;
 			param = pkg_malloc(sizeof(*param));
 			if(param == NULL) {
 				PKG_MEM_ERROR;
@@ -353,10 +356,12 @@ int parse_history_info_body(const str *body, history_info_t **entries)
 				}
 				*known = param->value;
 			}
+			entry_end = param->has_value ? p : name_end;
 		}
 		if(entry->index.s == NULL) {
 			goto error;
 		}
+		entry->body.len = entry_end - entry->body.s;
 		if(p == end) {
 			break;
 		}
