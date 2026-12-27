@@ -49,6 +49,7 @@
 #include "../../core/parser/parse_rr.h"
 #include "../../core/parser/parse_rpid.h"
 #include "../../core/parser/parse_diversion.h"
+#include "../../core/parser/parse_history_info.h"
 #include "../../core/parser/parse_ppi_pai.h"
 #include "../../core/parser/digest/digest.h"
 #include "../../core/parser/contact/contact.h"
@@ -2237,6 +2238,7 @@ int pv_get_hfl(sip_msg_t *msg, pv_param_t *param, pv_value_t *res)
 	rr_t *rrb = NULL;
 	contact_t *cb = NULL;
 	diversion_body_t *db = NULL;
+	history_info_t *hib = NULL;
 	p_id_body_t *ppib = NULL;
 	p_id_body_t *paib = NULL;
 	hdr_field_t *hf = NULL;
@@ -2289,6 +2291,38 @@ int pv_get_hfl(sip_msg_t *msg, pv_param_t *param, pv_value_t *res)
 	}
 
 	res->flags = PV_VAL_STR;
+	if((tv.flags == 0) && (tv.ri == HDR_HISTORYINFO_T)) {
+		if(msg->history_info == NULL) {
+			return pv_get_null(msg, param, res);
+		}
+		if(parse_history_info_header(msg) < 0) {
+			LM_DBG("failed to parse History-Info headers\n");
+			return pv_get_null(msg, param, res);
+		}
+		if(idx < 0) {
+			for(hf = msg->history_info; hf != NULL; hf = next_sibling_hdr(hf)) {
+				for(hib = (history_info_t *)hf->parsed; hib != NULL;
+						hib = hib->next) {
+					n++;
+				}
+			}
+			if(idx < -n) {
+				return pv_get_null(msg, param, res);
+			}
+			idx += n;
+		}
+		n = 0;
+		for(hf = msg->history_info; hf != NULL; hf = next_sibling_hdr(hf)) {
+			for(hib = (history_info_t *)hf->parsed; hib != NULL;
+					hib = hib->next) {
+				if(n++ == idx) {
+					res->rs = hib->body;
+					return 0;
+				}
+			}
+		}
+		return pv_get_null(msg, param, res);
+	}
 	if((tv.flags == 0) && (tv.ri == HDR_VIA_T)) {
 		if(msg->h_via1 == NULL) {
 			LM_WARN("no Via header\n");
@@ -2652,6 +2686,7 @@ int pv_get_hfl(sip_msg_t *msg, pv_param_t *param, pv_value_t *res)
 int pv_get_hflc(sip_msg_t *msg, pv_param_t *param, pv_value_t *res)
 {
 	pv_value_t tv = {0};
+	history_info_t *hib = NULL;
 	via_body_t *vb = NULL;
 	rr_t *rrb = NULL;
 	contact_t *cb = NULL;
@@ -2693,6 +2728,22 @@ int pv_get_hflc(sip_msg_t *msg, pv_param_t *param, pv_value_t *res)
 	if(parse_headers(msg, HDR_EOH_F, 0) < 0) {
 		LM_DBG("failed to parse sip headers\n");
 		return pv_get_sintval(msg, param, res, 0);
+	}
+	if((tv.flags == 0) && (tv.ri == HDR_HISTORYINFO_T)) {
+		if(msg->history_info == NULL) {
+			return pv_get_sintval(msg, param, res, 0);
+		}
+		if(parse_history_info_header(msg) < 0) {
+			LM_DBG("failed to parse History-Info headers\n");
+			return pv_get_sintval(msg, param, res, 0);
+		}
+		for(hf = msg->history_info; hf != NULL; hf = next_sibling_hdr(hf)) {
+			for(hib = (history_info_t *)hf->parsed; hib != NULL;
+					hib = hib->next) {
+				n++;
+			}
+		}
+		return pv_get_sintval(msg, param, res, n);
 	}
 
 	if((tv.flags == 0) && (tv.ri == HDR_VIA_T)) {
