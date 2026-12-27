@@ -4950,6 +4950,9 @@ static inline int handle_new_connect(struct socket_info *si)
 					   &tcpconn->rcv.src_ip, tcpconn->rcv.src_port,
 					   si->proto)) {
 				LM_ERR("duplicated connection by local and remote addresses\n");
+				(*tcp_connections_no)--;
+				if(unlikely(si->proto == PROTO_TLS))
+					(*tls_connections_no)--;
 				_tcpconn_free(tcpconn);
 				tcp_safe_close(new_sock);
 				return 1; /* success, because the accept was successful */
