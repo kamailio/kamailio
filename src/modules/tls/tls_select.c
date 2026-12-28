@@ -154,7 +154,7 @@ struct tcp_connection *get_cur_connection(struct sip_msg *msg)
 
 	c = tcpconn_get(msg->rcv.proto_reserved1, 0, 0, 0,
 			cfg_get(tls, tls_cfg, con_lifetime));
-	if(c && c->type != PROTO_TLS && msg->rcv.proto != PROTO_WSS) {
+	if(c && c->type != PROTO_TLS && c->type != PROTO_WSS) {
 		ERR("Connection found but is not TLS\n");
 		tcpconn_chld_put(c);
 		return 0;

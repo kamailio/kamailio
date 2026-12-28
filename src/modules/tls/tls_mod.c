@@ -795,7 +795,7 @@ static int ki_is_peer_verified(sip_msg_t *msg)
 	int has_peer_cert;
 
 	LM_DBG("started...\n");
-	if(msg->rcv.proto != PROTO_TLS) {
+	if(msg->rcv.proto != PROTO_TLS && msg->rcv.proto != PROTO_WSS) {
 		LM_ERR("proto != TLS --> peer can't be verified, return -1\n");
 		return -1;
 	}
@@ -809,7 +809,7 @@ static int ki_is_peer_verified(sip_msg_t *msg)
 		return -1;
 	}
 
-	if(c->type != PROTO_TLS) {
+	if(c->type != PROTO_TLS && c->type != PROTO_WSS) {
 		LM_ERR("Connection found but is not TLS\n");
 		tcpconn_chld_put(c);
 		return -1;

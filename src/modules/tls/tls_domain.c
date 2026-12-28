@@ -142,8 +142,16 @@ void tls_free_domain(tls_domain_t *d)
 		shm_free(d->crl_file.s);
 	if(d->pkey_file.s)
 		shm_free(d->pkey_file.s);
+	if(d->pkey_password.s)
+		shm_free(d->pkey_password.s);
 	if(d->cert_file.s)
 		shm_free(d->cert_file.s);
+	if(d->cert_file2.s)
+		shm_free(d->cert_file2.s);
+	if(d->pkey_file2.s)
+		shm_free(d->pkey_file2.s);
+	if(d->pkey_password2.s)
+		shm_free(d->pkey_password2.s);
 	if(d->server_name.s)
 		shm_free(d->server_name.s);
 	if(d->server_id.s)
