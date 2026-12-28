@@ -283,11 +283,34 @@ jobs:
               doas cp $TMP_TAR.without_os_files /mnt/context/${apkArch}/kamailio_img-without_os_files.tar.gz
           }
 
+          add_package_db() {
+              # apk database entries of the copied files, so that scanners can read the image
+              tar -tzf $TMP_TAR | sed 's|^|/|' > /tmp/tarpaths
+              echo /etc/alpine-release >> /tmp/tarpaths
+              awk 'FNR==NR {want[$0]=1; next}
+                   /^P:/ {p=substr($0,3)}
+                   /^F:/ {d=substr($0,3)}
+                   /^R:/ {if (("/" d "/" substr($0,3)) in want) print p}' \
+                  /tmp/tarpaths /lib/apk/db/installed | sort -u > /tmp/pkgs
+              mkdir -p lib/apk/db etc/apk usr/lib
+              awk 'FNR==NR {need[$0]=1; next}
+                   {rec = rec $0 ORS}
+                   /^P:/ {keep = (substr($0,3) in need)}
+                   /^$/ {if (keep) printf "%s", rec; rec=""; keep=0}' \
+                  /tmp/pkgs /lib/apk/db/installed > lib/apk/db/installed
+              # awk writes nothing and exits 0 when /tmp/pkgs is empty
+              test -s lib/apk/db/installed
+              cp -P /etc/os-release /etc/alpine-release etc/
+              cp /usr/lib/os-release usr/lib/
+              cp /etc/apk/repositories etc/apk/
+          }
+
           make_image_tar() {
               mkdir -p $BUILD_ROOT
               cd $BUILD_ROOT
               tar xzf $TMP_TAR
               /bin/busybox --install -s bin
+              add_package_db
               tar czf /tmp/$IMG_TAR *
               doas cp /tmp/$IMG_TAR /mnt/context/${apkArch}/
           }
