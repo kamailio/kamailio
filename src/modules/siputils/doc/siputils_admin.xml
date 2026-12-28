@@ -1555,6 +1555,62 @@ if (sip_parse_headers()) {
 </programlisting>
 		</example>
 	</section>
+	<section id="siputils.f.hi_add">
+		<title><function moreinfo="none">hi_add(uri, index, mode, reference)</function></title>
+		<para>Append a History-Info entry for a request target. The index must be
+		unique and follow the existing entries in numeric component order. The
+		first index is <literal>1</literal>. For a normal retarget, pass empty
+		strings for mode and reference. For a redirect, map, or number portability
+		change, set mode to <literal>rc</literal>, <literal>mp</literal>, or
+		<literal>np</literal> and reference to an existing index. The function
+		returns 1 on success and -1 on invalid input or failure.</para>
+		<para>The script chooses the index for each fork. Multiple calls on one
+		message update one pending History-Info header.</para>
+		<para>
+		This function can be used from REQUEST, BRANCH and FAILURE ROUTE.
+		</para>
+		<example><title><function>hi_add</function> usage</title>
+			<programlisting format="linespecific">
+...
+hi_add("sip:alice@example.net", "1", "", "");
+hi_add("sip:bob@example.net", "1.1", "rc", "1");
+...
+		</programlisting></example>
+	</section>
+	<section id="siputils.f.hi_set_reason">
+		<title><function moreinfo="none">hi_set_reason(index, status)</function></title>
+		<para>Set the SIP response status as a Reason URI header parameter on
+		the entry with the given index. An existing Reason value is replaced.
+		The status must be a three digit
+		non-success response code. The function returns 1 on success and -1 on
+		failure.</para>
+		<para>
+		This function can be used from ANY ROUTE.
+		</para>
+		<example><title><function>hi_set_reason</function> usage</title>
+			<programlisting format="linespecific">
+...
+hi_set_reason("1.1", "486");
+...
+		</programlisting></example>
+	</section>
+	<section id="siputils.f.hi_apply_privacy">
+		<title><function moreinfo="none">hi_apply_privacy(domain)</function></title>
+		<para>Replace History-Info target URIs with host matching domain by an
+		anonymous URI, preserving their indexes and entry parameters. Consume
+		<literal>history</literal> from the message Privacy header and preserve
+		other Privacy values. The function returns 1 on success and -1 on
+		failure.</para>
+		<para>
+		This function can be used from ANY ROUTE.
+		</para>
+		<example><title><function>hi_apply_privacy</function> usage</title>
+			<programlisting format="linespecific">
+...
+hi_apply_privacy("private.example.net");
+...
+		</programlisting></example>
+	</section>
 	</section>
 
 	<section>
