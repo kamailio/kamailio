@@ -50,6 +50,45 @@ if(msg_apply_changes())
 		</example>
 	</section>
 
+	<section id="textopsx.f.msg_format">
+		<title><function moreinfo="none">msg_format([mode])</function></title>
+		<para>
+			Format a SIP request or reply using one space between the start line
+			fields. Spaces inside a reply's reason phrase are preserved.
+			Header names use their canonical spelling, or title case for
+			unrecognized names. Each header name is followed by a colon and
+			one space. Leading and trailing whitespace is removed from values.
+			Interior whitespace, folded lines, header order, and body bytes
+			are preserved.
+		</para>
+		<para>
+			Use <quote>s</quote> to write uppercase compact names where
+			available, such as <literal>F</literal> for <literal>From</literal>.
+			Use <quote>l</quote> to expand recognized compact names to their
+			canonical long forms, such as <literal>From</literal> and
+			<literal>Call-ID</literal>. This is also the default.
+		</para>
+		<para>
+			Pending message changes are included. Subsequent actions see the
+			formatted buffer immediately. Use this function in REQUEST_ROUTE
+			before creating the transaction or adding Record-Route, or in the
+			core REPLY_ROUTE. Returns 1 on success and -1 for an invalid mode or
+			if formatting fails before the buffer is replaced.
+		</para>
+		<example>
+			<title><function>msg_format</function> usage</title>
+			<programlisting format="linespecific">
+...
+msg_format();
+# Or select long names explicitly:
+msg_format("l");
+# Or use compact names when available:
+msg_format("s");
+...
+			</programlisting>
+		</example>
+	</section>
+
 	<section id="textopsx.f.msg_changed_route">
 		<title>
 		<function moreinfo="none">msg_changed_route(rname)</function>
