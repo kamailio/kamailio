@@ -472,8 +472,8 @@ static int matching_3261(struct sip_msg *p_msg, struct cell **trans,
 		if(!via_matching(t_msg->via1 /* inv via */, via1 /* ack */))
 			continue;
 		/* check if call-id is still the same */
-		if(cfg_get(tm, tm_cfg, callid_matching) && !EQ_LEN(callid)
-				&& !EQ_STR(callid)) {
+		if(cfg_get(tm, tm_cfg, callid_matching)
+				&& !STR_EQ(t_msg->callid->body, p_msg->callid->body)) {
 			LM_ERR("matching transaction found but callids"
 				   " don't match (received: %.*s stored: %.*s)\n",
 					p_msg->callid->body.len, p_msg->callid->body.s,
