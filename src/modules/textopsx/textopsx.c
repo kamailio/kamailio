@@ -24,6 +24,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,6 +47,8 @@
 MODULE_VERSION
 
 static int msg_apply_changes_f(sip_msg_t *msg, char *str1, char *str2);
+static int msg_format_f(sip_msg_t *msg, char *unused1, char *unused2);
+static int msg_format_mode_f(sip_msg_t *msg, char *mode, char *unused);
 static int msg_changed_route_f(sip_msg_t *msg, char *str1, char *str2);
 static int msg_set_buffer_f(sip_msg_t *msg, char *p1data, char *p2);
 
@@ -123,6 +126,10 @@ static pv_export_t mod_pvs[] = {
 static cmd_export_t cmds[] = {
 	{"msg_apply_changes", (cmd_function)msg_apply_changes_f, 0, 0, 0,
 			REQUEST_ROUTE | ONREPLY_ROUTE},
+	{"msg_format", (cmd_function)msg_format_f, 0, 0, 0,
+			REQUEST_ROUTE | CORE_ONREPLY_ROUTE},
+	{"msg_format", (cmd_function)msg_format_mode_f, 1, fixup_spve_null,
+			fixup_free_spve_null, REQUEST_ROUTE | CORE_ONREPLY_ROUTE},
 	{"msg_changed_route", (cmd_function)msg_changed_route_f, 1, fixup_spve_null,
 			fixup_free_spve_null, ANY_ROUTE},
 	{"msg_set_buffer", (cmd_function)msg_set_buffer_f, 1, fixup_spve_null,
@@ -277,6 +284,211 @@ static int ki_msg_apply_changes(sip_msg_t *msg)
 static int msg_apply_changes_f(sip_msg_t *msg, char *str1, char *str2)
 {
 	return sip_msg_apply_changes(msg);
+}
+
+static int msg_format_lws(char c)
+{
+	return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+/* The output buffer has BUF_SIZE bytes, including room for the terminator. */
+static int msg_format_write(sip_msg_t *msg, int compact, str *out)
+{
+	str parts[3];
+	hdr_field_t *hf;
+	const str *name;
+	const char *next;
+	const char *value;
+	const char *end;
+	char *p = out->s;
+	char *limit = out->s + BUF_SIZE - 1;
+	int i;
+	int cap;
+	int len;
+
+	if(!IS_SIP_MSG(msg) || parse_headers(msg, HDR_EOH_F, 0) < 0
+			|| msg->eoh == NULL) {
+		return -1;
+	}
+	if(msg->first_line.type == SIP_REQUEST) {
+		parts[0] = REQ_LINE(msg).method;
+		parts[1] = REQ_LINE(msg).uri;
+		parts[2] = REQ_LINE(msg).version;
+	} else {
+		parts[0] = msg->first_line.u.reply.version;
+		parts[1] = msg->first_line.u.reply.status;
+		parts[2] = msg->first_line.u.reply.reason;
+	}
+	next = parts[0].s + msg->first_line.len;
+	for(i = 0; i < 3; i++) {
+		if(limit - p < parts[i].len + (i > 0) + 2) {
+			return -1;
+		}
+		if(i > 0) {
+			*p++ = ' ';
+		}
+		memcpy(p, parts[i].s, parts[i].len);
+		p += parts[i].len;
+	}
+	memcpy(p, "\r\n", 2);
+	p += 2;
+
+	for(hf = msg->headers; hf; hf = hf->next) {
+		/* In permissive parser mode, a skipped row leaves a gap. */
+		if(hf->name.s != next || hf->len <= hf->name.len
+				|| hf->len > msg->eoh - next) {
+			return -1;
+		}
+		end = next + hf->len;
+		value = memchr(next + hf->name.len, ':', hf->len - hf->name.len);
+		if(value == NULL) {
+			return -1;
+		}
+		next = end;
+		value++;
+		while(value < end && msg_format_lws(*value)) {
+			value++;
+		}
+		while(end > value && msg_format_lws(end[-1])) {
+			end--;
+		}
+		len = end - value;
+
+		name = ksr_hname_canonical(hf->type, compact);
+		if(name == NULL) {
+			name = &hf->name;
+		}
+		if(limit - p < name->len + len + 4) {
+			return -1;
+		}
+		if(name == &hf->name) {
+			cap = 1;
+			for(i = 0; i < name->len; i++) {
+				*p++ = cap ? toupper((unsigned char)name->s[i])
+						   : tolower((unsigned char)name->s[i]);
+				cap = name->s[i] == '-';
+			}
+		} else if(name->len == 1) {
+			*p++ = toupper((unsigned char)name->s[0]);
+		} else {
+			memcpy(p, name->s, name->len);
+			p += name->len;
+		}
+		memcpy(p, ": ", 2);
+		p += 2;
+		memcpy(p, value, len);
+		p += len;
+		memcpy(p, "\r\n", 2);
+		p += 2;
+	}
+	end = msg->buf + msg->len;
+	if(next != msg->eoh || end - next < 2 || memcmp(next, "\r\n", 2) != 0
+			|| limit - p < end - next) {
+		return -1;
+	}
+	memcpy(p, next, end - next);
+	out->len = p - out->s + (end - next);
+	out->s[out->len] = '\0';
+	return 0;
+}
+
+/* The message builder may add or adjust lumps, including Content-Length. */
+static int msg_format_eval(sip_msg_t *msg, str *out)
+{
+	sip_msg_t copy;
+	int ret = -1;
+
+	if(parse_headers(msg, HDR_EOH_F, 0) < 0 || msg->eoh == NULL) {
+		return -1;
+	}
+	copy = *msg;
+	copy.add_rm = dup_lump_list(msg->add_rm);
+	copy.body_lumps = dup_lump_list(msg->body_lumps);
+	if((msg->add_rm == NULL || copy.add_rm != NULL)
+			&& (msg->body_lumps == NULL || copy.body_lumps != NULL)) {
+		ret = sip_msg_eval_changes(&copy, out);
+	}
+	free_duped_lump_list(copy.add_rm);
+	free_duped_lump_list(copy.body_lumps);
+	return ret;
+}
+
+static int msg_format(sip_msg_t *msg, int compact)
+{
+	sip_msg_t parsed = {0};
+	sip_msg_t *source = msg;
+	str pending = STR_NULL;
+	str out = STR_NULL;
+	int ret = -1;
+
+	if(!IS_SIP_MSG(msg)
+			|| (msg->first_line.type == SIP_REQUEST
+					&& (get_route_type() != REQUEST_ROUTE
+							|| (msg->msg_flags & FL_RR_ADDED)))
+			|| (msg->first_line.type == SIP_REPLY
+					&& get_route_type() != CORE_ONREPLY_ROUTE)) {
+		LM_ERR("msg_format requires a SIP request before record routing "
+			   "or a SIP reply in the core reply route\n");
+		return -1;
+	}
+	if(msg->add_rm || msg->body_lumps || msg->new_uri.s) {
+		if(msg_format_eval(msg, &pending) < 0) {
+			goto done;
+		}
+		source = &parsed;
+		if(pending.len >= BUF_SIZE
+				|| build_sip_msg_from_buf(source, pending.s, pending.len, msg->id)
+						   < 0) {
+			goto done;
+		}
+	}
+	out.s = pkg_malloc(BUF_SIZE);
+	if(out.s == NULL) {
+		PKG_MEM_ERROR;
+		goto done;
+	}
+	if(msg_format_write(source, compact, &out) < 0) {
+		LM_ERR("cannot format SIP headers within the message buffer limit\n");
+		goto done;
+	}
+	if(source == msg && out.len == msg->len
+			&& memcmp(out.s, msg->buf, out.len) == 0) {
+		ret = 1;
+		goto done;
+	}
+	free_sip_msg(&parsed);
+	if(build_sip_msg_from_buf(&parsed, out.s, out.len, msg->id) < 0
+			|| parse_headers(&parsed, HDR_EOH_F, 0) < 0 || parsed.eoh == NULL) {
+		goto done;
+	}
+	ret = ki_msg_update_buffer(msg, &out);
+
+done:
+	free_sip_msg(&parsed);
+	if(pending.s != NULL) {
+		pkg_free(pending.s);
+	}
+	if(out.s != NULL) {
+		pkg_free(out.s);
+	}
+	return ret;
+}
+
+static int msg_format_f(sip_msg_t *msg, char *unused1, char *unused2)
+{
+	return msg_format(msg, 0);
+}
+
+static int msg_format_mode_f(sip_msg_t *msg, char *mode, char *unused)
+{
+	str value;
+
+	if(fixup_get_svalue(msg, (gparam_p)mode, &value) < 0
+			|| value.len != 1 || (value.s[0] != 's' && value.s[0] != 'l')) {
+		LM_ERR("msg_format mode must be 's' or 'l'\n");
+		return -1;
+	}
+	return msg_format(msg, value.s[0] == 's');
 }
 
 /**
