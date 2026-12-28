@@ -722,9 +722,21 @@ static int set_ssl_options(tls_domain_t *d)
  */
 static int set_session_cache(tls_domain_t *d)
 {
-	str tls_session_id;
+	WC_RNG rng;
+	int ret;
 
-	tls_session_id = cfg_get(tls, tls_cfg, session_id);
+	/* per-domain session id context; use a local generator: the global one
+	 * of wolfSSL fails in a forked process (tls.reload) */
+	ret = wc_InitRng(&rng);
+	if(ret == 0) {
+		ret = wc_RNG_GenerateBlock(&rng, d->sid_ctx, sizeof(d->sid_ctx));
+		wc_FreeRng(&rng);
+	}
+	if(ret != 0) {
+		LM_ERR("%s: failed to generate session id context\n",
+				tls_domain_str(d));
+		return -1;
+	}
 	do {
 		/* janakj: I am not sure if session cache makes sense in ser, session
 		 * cache is stored in SSL_CTX and we have one SSL_CTX per process,
@@ -733,9 +745,12 @@ static int set_session_cache(tls_domain_t *d)
 		wolfSSL_CTX_set_session_cache_mode(d->ctx[0],
 				cfg_get(tls, tls_cfg, session_cache) ? WOLFSSL_SESS_CACHE_SERVER
 													 : WOLFSSL_SESS_CACHE_OFF);
-		/* not really needed is SSL_SESS_CACHE_OFF */
-		wolfSSL_CTX_set_session_id_context(d->ctx[0],
-				(unsigned char *)tls_session_id.s, tls_session_id.len);
+		if(wolfSSL_CTX_set_session_id_context(
+				   d->ctx[0], d->sid_ctx, sizeof(d->sid_ctx))
+				!= WOLFSSL_SUCCESS) {
+			LM_ERR("%s: failed to set session id context\n", tls_domain_str(d));
+			return -1;
+		}
 	} while(0);
 	return 0;
 }
@@ -842,6 +857,14 @@ static int tls_server_name_cb(SSL *ssl, int *ad, void *private)
 			ZSW(new_domain->server_name.s), new_domain->ctx[0], new_domain,
 			(new_domain->type & TLS_DOMAIN_DEF) ? " (default)" : "");
 	wolfSSL_set_SSL_CTX(ssl, new_domain->ctx[0]);
+	if(wolfSSL_set_session_id_context(
+			   ssl, new_domain->sid_ctx, sizeof(new_domain->sid_ctx))
+			!= WOLFSSL_SUCCESS) {
+		LM_ERR("%s: failed to set ssl session id context\n",
+				tls_domain_str(new_domain));
+		*ad = SSL_AD_INTERNAL_ERROR;
+		return SSL_TLSEXT_ERR_ALERT_FATAL;
+	}
 	/* SSL_set_SSL_CTX only sets the correct certificate parameters, but does
 	   set the proper verify options. Thus this will be done manually! */
 

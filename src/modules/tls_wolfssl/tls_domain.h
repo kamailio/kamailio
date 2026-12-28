@@ -140,6 +140,8 @@ typedef struct tls_domain
 	str server_id;
 	int verify_client;
 	struct tls_domain *next;
+	/* wolfSSL saves a context below 32 bytes (ID_LEN) in the session */
+	unsigned char sid_ctx[16];
 } tls_domain_t;
 
 
