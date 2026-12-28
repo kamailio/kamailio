@@ -834,9 +834,13 @@ static int tls_server_name_cb(SSL *ssl, int *ad, void *private)
 {
 	tls_domain_t *orig_domain, *new_domain;
 	tls_extra_data_t *data;
+	struct ip_addr *ip;
+	unsigned short port;
 	str server_name;
 
 	orig_domain = (tls_domain_t *)private;
+	ip = &orig_domain->ip;
+	port = orig_domain->port;
 	server_name.s = (char *)wolfSSL_get_servername(ssl, WOLFSSL_SNI_HOST_NAME);
 	if(server_name.s) {
 		LM_DBG("received server_name (TLS extension): '%s'\n", server_name.s);
@@ -850,13 +854,18 @@ static int tls_server_name_cb(SSL *ssl, int *ad, void *private)
 
 	/* look up in the connection's cfg: it holds a ref across tls.reload */
 	data = (tls_extra_data_t *)wolfSSL_get_app_data(ssl);
-	new_domain = tls_lookup_cfg(
-			(data && data->cfg) ? data->cfg : *tls_domains_cfg, TLS_DOMAIN_SRV,
-			&orig_domain->ip, orig_domain->port, &server_name, 0);
+	if(data && data->tcp_conn) {
+		/* socket of the connection: the port is optional in a profile */
+		ip = &data->tcp_conn->rcv.dst_ip;
+		port = data->tcp_conn->rcv.dst_port;
+	}
+	new_domain =
+			tls_lookup_cfg((data && data->cfg) ? data->cfg : *tls_domains_cfg,
+					TLS_DOMAIN_SRV, ip, port, &server_name, 0);
 	if(new_domain == NULL) {
 		LM_DBG("TLS domain for socket [%s:%d] and server_name='%s' "
 			   "not found\n",
-				ip_addr2a(&orig_domain->ip), orig_domain->port, server_name.s);
+				ip_addr2a(ip), port, server_name.s);
 		/* we do not perform SSL_CTX switching, thus the default server domain
 		   for this socket (or the default server domain) will be used. */
 		return SSL_TLSEXT_ERR_ALERT_WARNING;
@@ -868,6 +877,10 @@ static int tls_server_name_cb(SSL *ssl, int *ad, void *private)
 			server_name.s, ip_addr2a(&new_domain->ip), new_domain->port,
 			ZSW(new_domain->server_name.s), new_domain->ctx[0], new_domain,
 			(new_domain->type & TLS_DOMAIN_DEF) ? " (default)" : "");
+	if(wolfSSL_get_SSL_CTX(ssl) == new_domain->ctx[0]) {
+		/* the certificate, pkcs11 key and options are in place */
+		return SSL_TLSEXT_ERR_OK;
+	}
 	wolfSSL_set_SSL_CTX(ssl, new_domain->ctx[0]);
 	tls_pkcs11_open_token(ssl);
 	/* SSL_set_SSL_CTX only sets the correct certificate parameters, but does
@@ -892,6 +905,17 @@ static int tls_server_name_cb(SSL *ssl, int *ad, void *private)
 
 	LM_DBG("tls_server_name_cb return SSL_TLSEXT_ERR_OK");
 	return SSL_TLSEXT_ERR_OK;
+}
+
+
+/**
+ * @brief server_name of a profile for the logs
+ */
+static const char *tls_domain_sname_str(tls_domain_t *d)
+{
+	if(d->server_name.s)
+		return d->server_name.s;
+	return (d->type & TLS_DOMAIN_DEF) ? "<default>" : "<none>";
 }
 
 
@@ -973,32 +997,27 @@ static int ksr_tls_fix_domain(tls_domain_t *d, tls_domain_t *def)
 		* check server domains for server_name extension and register
 		* callback function
 		*/
-		if((d->type & TLS_DOMAIN_SRV)
-				&& (d->server_name.len > 0 || (d->type & TLS_DOMAIN_DEF))) {
+		if(d->type & TLS_DOMAIN_SRV) {
 			if(!wolfSSL_CTX_set_tlsext_servername_callback(
 					   d->ctx[0], tls_server_name_cb)) {
 				LM_ERR("register server_name callback handler for socket "
 					   "[%s:%d], server_name='%s' failed for proc %d\n",
-						ip_addr2a(&d->ip), d->port,
-						(d->server_name.s) ? d->server_name.s : "<default>", 0);
+						ip_addr2a(&d->ip), d->port, tls_domain_sname_str(d), 0);
 				return -1;
 			}
 			if(!wolfSSL_CTX_set_servername_arg(d->ctx[0], d)) {
 				LM_ERR("register server_name callback handler data for socket "
 					   "[%s:%d], server_name='%s' failed for proc %d\n",
-						ip_addr2a(&d->ip), d->port,
-						(d->server_name.s) ? d->server_name.s : "<default>", 0);
+						ip_addr2a(&d->ip), d->port, tls_domain_sname_str(d), 0);
 				return -1;
 			}
 		}
 	} while(0);
 
-	if((d->type & TLS_DOMAIN_SRV)
-			&& (d->server_name.len > 0 || (d->type & TLS_DOMAIN_DEF))) {
+	if(d->type & TLS_DOMAIN_SRV) {
 		LM_NOTICE("registered server_name callback handler for socket "
 				  "[%s:%d], server_name='%s' ...\n",
-				ip_addr2a(&d->ip), d->port,
-				(d->server_name.s) ? d->server_name.s : "<default>");
+				ip_addr2a(&d->ip), d->port, tls_domain_sname_str(d));
 	}
 
 	if(load_cert(d) < 0)
@@ -1242,18 +1261,67 @@ tls_domains_cfg_t *tls_new_cfg(void)
 
 
 /**
+ * @brief Check whether a socket profile covers the address
+ */
+static int tls_domain_match_socket(
+		tls_domain_t *d, struct ip_addr *ip, unsigned short port)
+{
+	return !(d->type & TLS_DOMAIN_ANY) && (d->port == 0 || d->port == port)
+		   && ip_addr_cmp(&d->ip, ip);
+}
+
+
+/**
+ * @brief Check whether the server_name of a profile matches the SNI, as set
+ * by its server_name_mode
+ */
+static int tls_domain_match_sname(tls_domain_t *d, str *sname)
+{
+	int dotpos;
+
+	if(d->server_name.s == NULL || d->server_name.len <= 0)
+		return 0;
+
+	if(d->server_name_mode != KSR_TLS_SNM_SUBDOM
+			&& d->server_name.len == sname->len
+			&& strncasecmp(d->server_name.s, sname->s, sname->len) == 0) {
+		return 1;
+	}
+	if((d->server_name_mode == KSR_TLS_SNM_INCDOM
+			   || d->server_name_mode == KSR_TLS_SNM_SUBDOM)
+			&& d->server_name.len < sname->len) {
+		dotpos = sname->len - d->server_name.len - 1;
+		return sname->s[dotpos] == '.'
+			   && strncasecmp(d->server_name.s, sname->s + dotpos + 1,
+						  d->server_name.len)
+						  == 0;
+	}
+	return 0;
+}
+
+
+/**
  * @brief Lookup TLS configuration based on type, ip, and port
+ *
+ * order, first match in each step:
+ * - the profile with the server id
+ * - a profile whose server_name matches sname, on the socket or any address
+ * - a socket profile: one without server_name if sname is given, else any
+ * - the default profile
  * @param cfg configuration set
  * @param type type of configuration
  * @param ip IP for configuration
  * @param port port for configuration
+ * @param sname server name (SNI), can be NULL
+ * @param srvid server id, can be NULL
  * @return found configuration or default, if not found
  */
 tls_domain_t *tls_lookup_cfg(tls_domains_cfg_t *cfg, int type,
 		struct ip_addr *ip, unsigned short port, str *sname, str *srvid)
 {
+	tls_domain_t *list;
 	tls_domain_t *p;
-	int dotpos;
+	int has_sname;
 
 	if(type & TLS_DOMAIN_DEF) {
 		if(type & TLS_DOMAIN_SRV)
@@ -1262,69 +1330,47 @@ tls_domain_t *tls_lookup_cfg(tls_domains_cfg_t *cfg, int type,
 			return cfg->cli_default;
 	} else {
 		if(type & TLS_DOMAIN_SRV)
-			p = cfg->srv_list;
+			list = cfg->srv_list;
 		else
-			p = cfg->cli_list;
+			list = cfg->cli_list;
 	}
+	has_sname = (sname && sname->s && sname->len > 0);
 
-	while(p) {
-		if(srvid && srvid->len > 0) {
-			LM_DBG("comparing addr: [%s:%d]  [%s:%d] -- id: [%.*s] [%.*s]\n",
-					ip_addr2a(&p->ip), p->port, ip_addr2a(ip), port,
-					p->server_id.len, ZSW(p->server_id.s), srvid->len,
-					ZSW(srvid->s));
+	if(srvid && srvid->s && srvid->len > 0) {
+		for(p = list; p; p = p->next) {
+			LM_DBG("comparing id: [%.*s] [%.*s]\n", p->server_id.len,
+					ZSW(p->server_id.s), srvid->len, srvid->s);
 			if(p->server_id.s && p->server_id.len == srvid->len
 					&& strncasecmp(p->server_id.s, srvid->s, srvid->len) == 0) {
 				LM_DBG("TLS config found by server id\n");
 				return p;
 			}
 		}
-		if(sname) {
+	}
+
+	if(has_sname) {
+		for(p = list; p; p = p->next) {
 			LM_DBG("comparing addr: l[%s:%d]  r[%s:%d] -- sni: l[%.*s] r[%.*s] "
 				   "%d"
 				   " -- type: %d\n",
 					ip_addr2a(&p->ip), p->port, ip_addr2a(ip), port,
 					p->server_name.len, ZSW(p->server_name.s), sname->len,
-					ZSW(sname->s), p->server_name_mode, p->type);
-		}
-		if((p->type & TLS_DOMAIN_ANY)
-				|| ((p->port == 0 || p->port == port)
-						&& ip_addr_cmp(&p->ip, ip))) {
-			if(sname && sname->s && sname->len > 0 && p->server_name.s
-					&& p->server_name.len > 0) {
-				if(p->server_name_mode != KSR_TLS_SNM_SUBDOM) {
-					/* match sni domain */
-					if(p->server_name.len == sname->len
-							&& strncasecmp(
-									   p->server_name.s, sname->s, sname->len)
-									   == 0) {
-						LM_DBG("socket+server_name based TLS server domain "
-							   "found\n");
-						return p;
-					}
-				}
-				if((p->server_name_mode == KSR_TLS_SNM_INCDOM
-						   || p->server_name_mode == KSR_TLS_SNM_SUBDOM)
-						&& (p->server_name.len < sname->len)) {
-					dotpos = sname->len - p->server_name.len - 1;
-					if(sname->s[dotpos] == '.'
-							&& strncasecmp(p->server_name.s,
-									   sname->s + dotpos + 1,
-									   p->server_name.len)
-									   == 0) {
-						LM_DBG("socket+server_name based TLS server sub-domain "
-							   "found\n");
-						return p;
-					}
-				}
-			} else {
-				if(!(p->type & TLS_DOMAIN_ANY)) {
-					LM_DBG("socket based TLS server domain found\n");
-					return p;
-				}
+					sname->s, p->server_name_mode, p->type);
+			if(((p->type & TLS_DOMAIN_ANY)
+					   || tls_domain_match_socket(p, ip, port))
+					&& tls_domain_match_sname(p, sname)) {
+				LM_DBG("socket+server_name based TLS domain found\n");
+				return p;
 			}
 		}
-		p = p->next;
+	}
+
+	for(p = list; p; p = p->next) {
+		if(tls_domain_match_socket(p, ip, port)
+				&& (!has_sname || p->server_name.len <= 0)) {
+			LM_DBG("socket based TLS domain found\n");
+			return p;
+		}
 	}
 
 	/* No matching domain found, return default */

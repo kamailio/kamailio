@@ -633,6 +633,7 @@ static int tls_complete_init(struct tcp_connection *c)
 
 	/* link the extra data struct inside ssl connection*/
 	wolfSSL_set_app_data(data->ssl, data);
+	data->tcp_conn = c;
 	/* publish last: tls_fix_connection() reads extra_data unlocked */
 	membar_write();
 	c->extra_data = data;

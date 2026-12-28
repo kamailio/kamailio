@@ -67,6 +67,7 @@ typedef struct tls_extra_data
 
 	unsigned int flags;
 	enum tls_conn_states state;
+	struct tcp_connection *tcp_conn; /* socket for the SNI profile lookup */
 
 	long ssl_verify_result;
 	int ssl_peer_cert_len;
