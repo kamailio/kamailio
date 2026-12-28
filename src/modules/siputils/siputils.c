@@ -76,6 +76,7 @@
 #include "sipops.h"
 #include "config.h"
 #include "chargingvector.h"
+#include "history_info.h"
 
 MODULE_VERSION
 
@@ -219,6 +220,12 @@ static cmd_export_t cmds[] = {
 	{"hdr_date_check", (cmd_function)w_hdr_date_check, 1, fixup_igp_null,
 			fixup_free_igp_null, ANY_ROUTE},
 	{"sip_parse_headers", (cmd_function)w_sip_parse_headers, 0, 0, 0, ANY_ROUTE},
+	{"hi_add", (cmd_function)w_hi_add, 4, fixup_spve_all, fixup_free_spve_all,
+			REQUEST_ROUTE | BRANCH_ROUTE | FAILURE_ROUTE | LOCAL_ROUTE},
+	{"hi_set_reason", (cmd_function)w_hi_set_reason, 2, fixup_spve_spve,
+			fixup_free_spve_spve, REQUEST_ROUTE | BRANCH_ROUTE | FAILURE_ROUTE | ONREPLY_ROUTE},
+	{"hi_apply_privacy", (cmd_function)w_hi_apply_privacy, 1, fixup_spve_null,
+			fixup_free_spve_null, REQUEST_ROUTE | BRANCH_ROUTE | FAILURE_ROUTE | ONREPLY_ROUTE},
 
 	{"bind_siputils", (cmd_function)bind_siputils, 1, 0, 0, 0},
 
@@ -286,6 +293,7 @@ static int mod_init(void)
 
 static void mod_destroy(void)
 {
+	hi_state_destroy();
 }
 
 
@@ -672,6 +680,21 @@ static int w_sip_parse_headers(sip_msg_t *msg, char *p1, char *p2)
  */
 /* clang-format off */
 static sr_kemi_t sr_kemi_siputils_exports[] = {
+	{ str_init("siputils"), str_init("hi_add"),
+		SR_KEMIP_INT, ki_hi_add,
+		{ SR_KEMIP_STR, SR_KEMIP_STR, SR_KEMIP_STR,
+			SR_KEMIP_STR, SR_KEMIP_NONE, SR_KEMIP_NONE }
+	},
+	{ str_init("siputils"), str_init("hi_set_reason"),
+		SR_KEMIP_INT, ki_hi_set_reason,
+		{ SR_KEMIP_STR, SR_KEMIP_STR, SR_KEMIP_NONE,
+			SR_KEMIP_NONE, SR_KEMIP_NONE, SR_KEMIP_NONE }
+	},
+	{ str_init("siputils"), str_init("hi_apply_privacy"),
+		SR_KEMIP_INT, ki_hi_apply_privacy,
+		{ SR_KEMIP_STR, SR_KEMIP_NONE, SR_KEMIP_NONE,
+			SR_KEMIP_NONE, SR_KEMIP_NONE, SR_KEMIP_NONE }
+	},
 	{ str_init("siputils"), str_init("has_totag"),
 		SR_KEMIP_INT, has_totag,
 		{ SR_KEMIP_NONE, SR_KEMIP_NONE, SR_KEMIP_NONE,
