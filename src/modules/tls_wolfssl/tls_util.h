@@ -31,43 +31,39 @@
 #include "tls_cfg.h"
 #include "tls_domain.h"
 
-static inline int tls_err_ret(
-		char *s, WOLFSSL *ssl, tls_domains_cfg_t **tls_domains_cfg)
+static inline int tls_err_ret(char *s, WOLFSSL *ssl)
 {
 	long err;
 	int ret = 0;
 	const char *sn = NULL;
 	char ebuf[256];
 
-	if((*tls_domains_cfg)->srv_default->ctx
-			&& (*tls_domains_cfg)->srv_default->ctx[0]) {
-		if(ssl) {
-			sn = wolfSSL_get_servername(ssl, WOLFSSL_SNI_HOST_NAME);
-		}
-		while((err = ERR_get_error())) {
-			ret = 1;
-			/* own buffer: mode 2 pool threads log here at the same time */
-			wolfSSL_ERR_error_string_n(err, ebuf, sizeof(ebuf));
-			ERR("%s%s (sni: %s)\n", s ? s : "", ebuf, (sn) ? sn : "unknown");
-		}
+	if(ssl) {
+		sn = wolfSSL_get_servername(ssl, WOLFSSL_SNI_HOST_NAME);
+	}
+	while((err = ERR_get_error())) {
+		ret = 1;
+		/* own buffer: mode 2 pool threads log here at the same time */
+		wolfSSL_ERR_error_string_n(err, ebuf, sizeof(ebuf));
+		ERR("%s%s (sni: %s)\n", s ? s : "", ebuf, (sn) ? sn : "unknown");
 	}
 	return ret;
 }
 
-#define TLS_ERR_RET(r, s)                              \
-	do {                                               \
-		(r) = tls_err_ret((s), NULL, tls_domains_cfg); \
+#define TLS_ERR_RET(r, s)             \
+	do {                              \
+		(r) = tls_err_ret((s), NULL); \
 	} while(0)
 
 
-#define TLS_ERR(s)                               \
-	do {                                         \
-		tls_err_ret((s), NULL, tls_domains_cfg); \
+#define TLS_ERR(s)              \
+	do {                        \
+		tls_err_ret((s), NULL); \
 	} while(0)
 
-#define TLS_ERR_SSL(s, ssl)                       \
-	do {                                          \
-		tls_err_ret((s), (ssl), tls_domains_cfg); \
+#define TLS_ERR_SSL(s, ssl)      \
+	do {                         \
+		tls_err_ret((s), (ssl)); \
 	} while(0)
 
 /*

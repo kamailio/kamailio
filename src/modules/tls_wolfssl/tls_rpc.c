@@ -211,7 +211,6 @@ static void tls_reload_mt(rpc_t *rpc, void *ctx, str *config_file)
 
 static void tls_reload(rpc_t *rpc, void *ctx)
 {
-	char errmsg[256];
 	str config_file;
 
 	config_file = cfg_get(tls, tls_cfg, config_file);
@@ -525,7 +524,8 @@ static void tls_options(rpc_t *rpc, void *c)
 }
 
 
-rpc_export_t tls_rpc[] = {{"tls.reload", tls_reload, tls_reload_doc, 0},
+rpc_export_t tls_rpc[] = {
+		{"tls.reload", tls_reload, tls_reload_doc, RPC_EXEC_DELTA},
 		{"tls.list", tls_list, tls_list_doc, RET_ARRAY},
 		{"tls.info", tls_info, tls_info_doc, 0},
 		{"tls.options", tls_options, tls_options_doc, 0},

@@ -1400,10 +1400,10 @@ redo_wr:
 				/* protocol level error */
 				ERR("protocol level error\n");
 				TLS_ERR_SSL(err_src, ssl);
-				memset(ip_buf, 0, sizeof(buf));
+				memset(ip_buf, 0, sizeof(ip_buf));
 				ip_addr2sbuf(&(c->rcv.src_ip), ip_buf, sizeof(ip_buf));
 				ERR("source IP: %s\n", ip_buf);
-				memset(ip_buf, 0, sizeof(buf));
+				memset(ip_buf, 0, sizeof(ip_buf));
 				ip_addr2sbuf(&(c->rcv.dst_ip), ip_buf, sizeof(ip_buf));
 				ERR("destination IP: %s\n", ip_buf);
 
