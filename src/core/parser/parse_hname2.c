@@ -57,7 +57,7 @@ static ksr_hdr_map_t _ksr_hdr_map[] = {
 		{str_init("b"), HDR_REFERREDBY_T, HDR_REFERREDBY_F},
 
 		{str_init("c"), HDR_CONTENTTYPE_T, HDR_CONTENTTYPE_F},
-		{str_init("Call-Id"), HDR_CALLID_T, HDR_CALLID_F},
+		{str_init("Call-ID"), HDR_CALLID_T, HDR_CALLID_F},
 		{str_init("Call-Info"), HDR_CALLINFO_T, HDR_CALLINFO_F},
 		{str_init("Contact"), HDR_CONTACT_T, HDR_CONTACT_F},
 		{str_init("Content-Disposition"), HDR_CONTENTDISPOSITION_T,
@@ -341,4 +341,30 @@ char *parse_hname2_short(
 char *parse_hname2_str(str *const hbuf, hdr_field_t *const hdr)
 {
 	return parse_sip_header_name(hbuf->s, hbuf->s + hbuf->len, hdr, 1, 1);
+}
+
+const str *ksr_hname_canonical(hdr_types_t type, int compact)
+{
+	const ksr_hdr_map_t *entry;
+	const str *long_name = NULL;
+
+	if(type <= HDR_OTHER_T) {
+		return NULL;
+	}
+	for(entry = _ksr_hdr_map; entry->hname.len != 0; entry++) {
+		if(entry->htype != type) {
+			continue;
+		}
+		if(entry->hname.len == 1) {
+			if(compact) {
+				return &entry->hname;
+			}
+		} else {
+			long_name = &entry->hname;
+			if(!compact) {
+				break;
+			}
+		}
+	}
+	return long_name;
 }

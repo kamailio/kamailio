@@ -52,6 +52,9 @@ char *parse_hname2_short(
 		char *const begin, const char *const end, struct hdr_field *const hdr);
 char *parse_hname2_str(str *const hbuf, hdr_field_t *const hdr);
 
+/* Return the preferred wire name, or NULL for an unknown header type. */
+const str *ksr_hname_canonical(hdr_types_t type, int compact);
+
 int ksr_hname_init_index(void);
 int ksr_hname_init_config(void);
 
