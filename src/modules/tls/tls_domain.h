@@ -140,6 +140,7 @@ typedef struct tls_domain
 	str server_id;
 	int verify_client;
 	struct tls_domain *next;
+	unsigned char sid_ctx[SSL_MAX_SID_CTX_LENGTH];
 } tls_domain_t;
 
 
