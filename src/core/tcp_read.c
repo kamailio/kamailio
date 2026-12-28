@@ -78,6 +78,7 @@
 #include <fcntl.h> /* must be included after io_wait.h if SIGIO_RT is used */
 #include "tsend.h"
 #include "forward.h"
+#include "parser/parse_crlf.h"
 #include "events.h"
 #include "stun.h"
 #include "nonsip_hooks.h"
@@ -632,6 +633,14 @@ int tcp_read_headers(
 	p = r->parsed;
 
 	while(p < r->pos && r->error == TCP_REQ_OK) {
+		/* SIP headers use CRLF, including when a read splits the pair */
+		if(unlikely(r->flproto == TCPREQ_FLPROTO_SIP && r->state != H_BODY
+					&& r->state < H_STUN_MSG
+					&& !sip_crlf_next_valid((p > r->buf) ? p[-1] : 0, *p))) {
+			LM_INFO("invalid line ending in TCP message headers\n");
+			r->error = TCP_REQ_BAD_LEN;
+			break;
+		}
 		switch((unsigned char)r->state) {
 			case H_BODY: /* read the body*/
 				remaining = r->pos - p;
@@ -646,10 +655,28 @@ int tcp_read_headers(
 				break;
 
 			case H_SKIP:
-				/* find lf, we are in this state if we are not interested
-				 * in anything till end of line*/
-				p = q_memchr(p, '\n', r->pos - p);
-				if(p) {
+				if(r->flproto == TCPREQ_FLPROTO_SIP) {
+					/* find CR or LF without skipping a malformed SIP break */
+					while(p < r->pos && *p != '\r' && *p != '\n') {
+						p++;
+					}
+					if(p < r->pos && *p == '\r') {
+						p++;
+						break;
+					}
+				} else {
+					p = q_memchr(p, '\n', r->pos - p);
+					if(p == NULL) {
+						p = r->pos;
+					}
+				}
+				if(p < r->pos) {
+					if(r->flproto == TCPREQ_FLPROTO_SIP
+							&& !sip_crlf_next_valid(
+									(p > r->buf) ? p[-1] : 0, *p)) {
+						r->error = TCP_REQ_BAD_LEN;
+						break;
+					}
 #ifdef READ_MSRP
 					if(ksr_tcp_accept_protocols & KSR_TCPAP_MSRP) {
 						/* catch if it is MSRP or not with first '\n' */
@@ -666,8 +693,6 @@ int tcp_read_headers(
 #endif
 					p++;
 					r->state = H_LF;
-				} else {
-					p = r->pos;
 				}
 				break;
 
@@ -1383,6 +1408,17 @@ int tcp_read_headers(
 			default:
 				LM_CRIT("unexpected state %d\n", r->state);
 				abort();
+		}
+		if(r->flproto == TCPREQ_FLPROTO_NONE && r->state == H_LF && p > r->start
+				&& p[-1] == '\n') {
+			r->flproto = sip_crlf_first_line_is_sip(r->start, p)
+								 ? TCPREQ_FLPROTO_SIP
+								 : TCPREQ_FLPROTO_OTHER;
+			if(r->flproto == TCPREQ_FLPROTO_SIP
+					&& !sip_crlf_span_valid(r->start, p, p, 0)) {
+				LM_ERR("invalid SIP start line ending over TCP\n");
+				r->error = TCP_REQ_BAD_LEN;
+			}
 		}
 	}
 skip:
@@ -2388,6 +2424,7 @@ again:
 		req->body = 0;
 		req->error = TCP_REQ_OK;
 		req->state = H_SKIP_EMPTY;
+		req->flproto = TCPREQ_FLPROTO_NONE;
 		req->flags = 0;
 		req->content_len = 0;
 		req->bytes_to_go = 0;

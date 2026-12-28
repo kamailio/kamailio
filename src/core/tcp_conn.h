@@ -268,6 +268,13 @@ typedef enum tcp_req_flags
 
 #define KSR_TCP_REQSTATE_DATARECV (1 << 0)
 
+typedef enum tcp_req_flproto
+{
+	TCPREQ_FLPROTO_NONE = 0,
+	TCPREQ_FLPROTO_SIP,
+	TCPREQ_FLPROTO_OTHER
+} tcp_req_flproto_t;
+
 typedef struct tcp_req
 {
 	struct tcp_req *next;
@@ -287,6 +294,7 @@ typedef struct tcp_req
 	int bytes_to_go; /* how many bytes we have still to read from the body*/
 	enum tcp_req_errors error;
 	enum tcp_req_states state;
+	enum tcp_req_flproto flproto;
 	unsigned int dxstate;
 	struct timeval tvrstart;
 } tcp_req_t;
@@ -458,6 +466,7 @@ typedef struct tcp_connection
 		(r)->parsed = (r)->pos = (r)->start = (r)->buf;          \
 		(r)->error = TCP_REQ_OK;                                 \
 		(r)->state = H_SKIP_EMPTY;                               \
+		(r)->flproto = TCPREQ_FLPROTO_NONE;                      \
 	} while(0)
 
 
