@@ -123,6 +123,7 @@ typedef struct tls_domain
 	int verify_client;
 	int verify_server_name;
 	struct tls_domain *next;
+	unsigned char sid_ctx[SSL_MAX_SID_CTX_LENGTH];
 } tls_domain_t;
 
 /* SSL_CTX per domain: one per process in mode 0, one in modes 1/2 (OpenSSL
