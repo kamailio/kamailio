@@ -29,6 +29,7 @@
 #include <openssl/opensslv.h>
 #include <openssl/bn.h>
 #include <openssl/dh.h>
+#include <openssl/rand.h>
 
 /* only OpenSSL <= 1.1.1 */
 #if !defined(OPENSSL_NO_ENGINE) && OPENSSL_VERSION_NUMBER < 0x030000000L
@@ -926,10 +927,14 @@ static int set_session_cache(tls_domain_t *d)
 {
 	int i;
 	int procs_no;
-	str tls_session_id;
 
 	procs_no = get_max_procs();
-	tls_session_id = cfg_get(tls, tls_cfg, session_id);
+	/* per-domain session id context */
+	if(RAND_bytes(d->sid_ctx, sizeof(d->sid_ctx)) != 1) {
+		LM_ERR("%s: failed to generate session id context\n",
+				tls_domain_str(d));
+		return -1;
+	}
 	for(i = 0; i < procs_no; i++) {
 		/* janakj: I am not sure if session cache makes sense in ser, session
 		 * cache is stored in SSL_CTX and we have one SSL_CTX per process,
@@ -938,9 +943,12 @@ static int set_session_cache(tls_domain_t *d)
 		SSL_CTX_set_session_cache_mode(d->ctx[i],
 				cfg_get(tls, tls_cfg, session_cache) ? SSL_SESS_CACHE_SERVER
 													 : SSL_SESS_CACHE_OFF);
-		/* not really needed is SSL_SESS_CACHE_OFF */
-		SSL_CTX_set_session_id_context(d->ctx[i],
-				(unsigned char *)tls_session_id.s, tls_session_id.len);
+		if(SSL_CTX_set_session_id_context(
+				   d->ctx[i], d->sid_ctx, sizeof(d->sid_ctx))
+				!= 1) {
+			LM_ERR("%s: failed to set session id context\n", tls_domain_str(d));
+			return -1;
+		}
 	}
 	return 0;
 }
@@ -1028,46 +1036,40 @@ static int tls_ssl_ctx_set_read_ahead(SSL_CTX *ctx, long val, void *unused)
 #ifndef OPENSSL_NO_TLSEXT
 
 /**
- * @brief SNI callback function
- *
- * callback on server_name -> trigger context switch if a TLS domain
- * for the server_name is found (checks socket too) */
-static int tls_server_name_cb(SSL *ssl, int *ad, void *private)
+ * @brief select the TLS server domain for a server_name and switch to it
+ * @return 1 on success (the default server domain when none matches), 0 if no
+ *  domain is found, -1 on error
+ */
+static int tls_server_name_select(
+		SSL *ssl, tls_domain_t *orig_domain, str *server_name)
 {
-	tls_domain_t *orig_domain, *new_domain;
-	str server_name;
-
-	orig_domain = (tls_domain_t *)private;
-	server_name.s = (char *)SSL_get_servername(ssl, TLSEXT_NAMETYPE_host_name);
-	if(server_name.s) {
-		LM_DBG("received server_name (TLS extension): '%s'\n", server_name.s);
-	} else {
-		LM_DBG("SSL_get_servername returned NULL: return "
-			   "SSL_TLSEXT_ERR_NOACK\n");
-		return SSL_TLSEXT_ERR_NOACK;
-	}
-
-	server_name.len = strlen(server_name.s);
+	tls_domain_t *new_domain;
 
 	new_domain = tls_lookup_cfg(*tls_domains_cfg, TLS_DOMAIN_SRV,
-			&orig_domain->ip, orig_domain->port, &server_name, 0);
+			&orig_domain->ip, orig_domain->port, server_name, 0);
 	if(new_domain == NULL) {
-		LM_DBG("TLS domain for socket [%s:%d] and server_name='%s' "
+		LM_DBG("TLS domain for socket [%s:%d] and server_name='%.*s' "
 			   "not found\n",
-				ip_addr2a(&orig_domain->ip), orig_domain->port, server_name.s);
-		/* we do not perform SSL_CTX switching, thus the default server domain
-		   for this socket (or the default server domain) will be used. */
-		return SSL_TLSEXT_ERR_ALERT_WARNING;
+				ip_addr2a(&orig_domain->ip), orig_domain->port,
+				server_name->len, server_name->s);
+		return 0;
 	}
 
-	LM_DBG("TLS cfg domain selected for received server name [%s]:"
+	LM_DBG("TLS cfg domain selected for received server name [%.*s]:"
 		   " socket [%s:%d] server name='%s' -"
 		   " switching SSL CTX to %p dom %p%s\n",
-			server_name.s, ip_addr2a(&new_domain->ip), new_domain->port,
-			ZSW(new_domain->server_name.s), new_domain->ctx[process_no],
-			new_domain,
+			server_name->len, server_name->s, ip_addr2a(&new_domain->ip),
+			new_domain->port, ZSW(new_domain->server_name.s),
+			new_domain->ctx[process_no], new_domain,
 			(new_domain->type & TLS_DOMAIN_DEF) ? " (default)" : "");
-	SSL_set_SSL_CTX(ssl, new_domain->ctx[process_no]);
+	if(SSL_set_SSL_CTX(ssl, new_domain->ctx[process_no]) == NULL
+			|| SSL_set_session_id_context(
+					   ssl, new_domain->sid_ctx, sizeof(new_domain->sid_ctx))
+					   != 1) {
+		LM_ERR("%s: failed to switch ssl context\n",
+				tls_domain_str(new_domain));
+		return -1;
+	}
 	/* SSL_set_SSL_CTX only sets the correct certificate parameters, but does
 	   set the proper verify options. Thus this will be done manually! */
 
@@ -1083,6 +1085,79 @@ static int tls_server_name_cb(SSL *ssl, int *ad, void *private)
 		 */
 		SSL_set_verify(ssl, SSL_CTX_get_verify_mode(SSL_get_SSL_CTX(ssl)),
 				SSL_CTX_get_verify_callback(SSL_get_SSL_CTX(ssl)));
+	}
+
+	return 1;
+}
+
+#ifdef SSL_CLIENT_HELLO_SUCCESS
+/**
+ * @brief ClientHello callback function
+ *
+ * select the TLS domain for the server_name before libssl looks up the session
+ */
+static int tls_client_hello_cb(SSL *ssl, int *al, void *arg)
+{
+	const unsigned char *p;
+	size_t len;
+	str server_name;
+
+	if(!SSL_client_hello_get0_ext(ssl, TLSEXT_TYPE_server_name, &p, &len)) {
+		return SSL_CLIENT_HELLO_SUCCESS;
+	}
+	/* server_name_list (rfc 6066): list length, name type, name length,
+	 * name; libssl validates the extension later, take a well formed
+	 * host_name here and leave the rest to it */
+	if(len < 5 || (size_t)((p[0] << 8) + p[1] + 2) != len
+			|| p[2] != TLSEXT_NAMETYPE_host_name
+			|| (size_t)((p[3] << 8) + p[4] + 5) != len
+			|| len - 5 > TLSEXT_MAXLEN_host_name
+			|| memchr(p + 5, '\0', len - 5) != NULL) {
+		LM_DBG("malformed server_name extension: left to libssl\n");
+		return SSL_CLIENT_HELLO_SUCCESS;
+	}
+	server_name.s = (char *)p + 5;
+	server_name.len = (int)(len - 5);
+	LM_DBG("received server_name (ClientHello): '%.*s'\n", server_name.len,
+			server_name.s);
+
+	if(tls_server_name_select(ssl, (tls_domain_t *)arg, &server_name) < 0) {
+		*al = SSL_AD_INTERNAL_ERROR;
+		return SSL_CLIENT_HELLO_ERROR;
+	}
+	return SSL_CLIENT_HELLO_SUCCESS;
+}
+#endif
+
+/**
+ * @brief SNI callback function
+ *
+ * callback on server_name -> trigger context switch if a TLS domain
+ * for the server_name is found (checks socket too) */
+static int tls_server_name_cb(SSL *ssl, int *ad, void *private)
+{
+	str server_name;
+	int ret;
+
+	server_name.s = (char *)SSL_get_servername(ssl, TLSEXT_NAMETYPE_host_name);
+	if(server_name.s) {
+		LM_DBG("received server_name (TLS extension): '%s'\n", server_name.s);
+	} else {
+		LM_DBG("SSL_get_servername returned NULL: return "
+			   "SSL_TLSEXT_ERR_NOACK\n");
+		return SSL_TLSEXT_ERR_NOACK;
+	}
+
+	server_name.len = strlen(server_name.s);
+	ret = tls_server_name_select(ssl, (tls_domain_t *)private, &server_name);
+	if(ret < 0) {
+		*ad = SSL_AD_INTERNAL_ERROR;
+		return SSL_TLSEXT_ERR_ALERT_FATAL;
+	}
+	if(ret == 0) {
+		/* we do not perform SSL_CTX switching, thus the default server domain
+		   for this socket (or the default server domain) will be used. */
+		return SSL_TLSEXT_ERR_ALERT_WARNING;
 	}
 
 	return SSL_TLSEXT_ERR_OK;
@@ -1216,6 +1291,9 @@ static int ksr_tls_fix_domain(tls_domain_t *d, tls_domain_t *def)
 						(d->server_name.s) ? d->server_name.s : "<default>", i);
 				return -1;
 			}
+#ifdef SSL_CLIENT_HELLO_SUCCESS
+			SSL_CTX_set_client_hello_cb(d->ctx[i], tls_client_hello_cb, d);
+#endif
 		}
 #endif
 	}
