@@ -82,6 +82,19 @@ loadmodule "tls_wolfssl.so"
 			own memory allocation. See https://github.com/wolfSSL/wolfssl/issues/5264
 			for more details.
 		</para>
+		<para>
+			When building wolfSSL 5.9.4 or newer from source, configure it with
+			<emphasis>--disable-rng-autofork</emphasis> and then rebuild this
+			module. The option is enabled by default since 5.9.4; it corrupts the
+			shared memory used by this module, so the module refuses to start
+			with such a build. wolfSSL 5.9.2 and older are not affected.
+		</para>
+		<example>
+		<title>Build wolfSSL 5.9.4 or newer for this module</title>
+		<programlisting>
+./configure --enable-distro --disable-rng-autofork
+		</programlisting>
+		</example>
 	</section>
 
 

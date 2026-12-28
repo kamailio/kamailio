@@ -43,6 +43,7 @@
 #include <string.h>
 #include <wolfssl/options.h>
 #include <wolfssl/ssl.h>
+#include <wolfssl/wolfcrypt/random.h>
 
 #include "../../core/dprint.h"
 #include "../../core/mem/shm_mem.h"
@@ -359,6 +360,16 @@ int tls_pre_init(void)
 
 #ifdef KSR_LIBSSL_STATIC
 	LM_INFO("libssl linked mode: static\n");
+#endif
+
+#ifdef WC_RNG_LOCK_ATFORK
+	/* wolfSSL links every WC_RNG in a list with a per process head; the
+	 * nodes are in shm here: connections corrupt it across processes */
+	LM_ERR("wolfSSL %s is built with rng-autofork, which corrupts shared"
+		   " memory: use wolfSSL 5.9.2 or older, or build it with"
+		   " --disable-rng-autofork, then rebuild this module\n",
+			LIBWOLFSSL_VERSION_STRING);
+	return -1;
 #endif
 
 	/*
