@@ -53,6 +53,7 @@
 #include "parse_uri.h"
 #include "parse_content.h"
 #include "parse_to.h"
+#include "parse_crlf.h"
 #include "../compiler_opt.h"
 
 #ifdef DEBUG_DMALLOC
@@ -368,7 +369,7 @@ int parse_headers(
 	 * seen on this call; lazy and none: stop once the requested flags are set */
 	while(tmp < end
 			&& ((ksr_sip_parser_mode == KSR_SIP_PARSER_MODE_STRICT_EAGER)
-							? ((msg->parsed_flag & HDR_EOH_F) == 0)
+							? (msg->eoh == NULL)
 							: ((flags & msg->parsed_flag) != flags))) {
 		prefetch_loc_r(tmp + 64, 1);
 		hf = pkg_malloc(sizeof(struct hdr_field));
@@ -395,6 +396,9 @@ int parse_headers(
 						"bad header field, no eol\n");
 				goto error;
 			}
+			if(IS_SIP_MSG(msg) && !sip_crlf_span_valid(tmp, rest, end, 1)) {
+				goto error;
+			}
 
 			LOG(cfg_get(core, core_cfg, sip_parser_log),
 					"skipping bad %.*s header field, type %d recorded as "
@@ -409,6 +413,15 @@ int parse_headers(
 			pkg_free(hf);
 			tmp = rest;
 			continue;
+		}
+		if(IS_SIP_MSG(msg)) {
+			if(hf->type == HDR_EOH_T) {
+				if(tmp + 1 >= end || tmp[0] != '\r' || tmp[1] != '\n') {
+					goto error;
+				}
+			} else if(!sip_crlf_span_valid(tmp, rest, end, 1)) {
+				goto error;
+			}
 		}
 		switch(hf->type) {
 			case HDR_ERROR_T:
@@ -777,6 +790,7 @@ int parse_msg(
 	char *tmp;
 	char *rest;
 	struct msg_start *fl;
+	char *prefix;
 	int offset;
 	hdr_flags_t flags;
 
@@ -789,6 +803,17 @@ int parse_msg(
 	offset = tmp - buf;
 	fl = &(msg->first_line);
 	rest = parse_first_line(tmp, len - offset, fl);
+	if(fl->flags & FLINE_FLAG_PROTO_SIP) {
+		for(prefix = buf; prefix < tmp; prefix++) {
+			if(!sip_crlf_next_valid((prefix > buf) ? prefix[-1] : 0, *prefix)) {
+				goto error;
+			}
+		}
+		if((tmp > buf && tmp[-1] == '\r')
+				|| !sip_crlf_span_valid(tmp, rest, buf + len, 0)) {
+			goto error;
+		}
+	}
 	offset += rest - tmp;
 	tmp = rest;
 	switch(fl->type) {
@@ -824,8 +849,16 @@ int parse_msg(
 	}
 	msg->unparsed = tmp;
 	/*find first Via: */
-	if(parse_headers(msg, flags, 0) == -1)
+	if(parse_headers(msg, flags, 0) == -1) {
 		goto error;
+	}
+	/* SIP framing must be checked through the empty CRLF before routing */
+	if(IS_SIP_MSG(msg)
+			&& (parse_headers(msg, HDR_EOH_F, 0) == -1 || msg->eoh == NULL
+					|| msg->eoh + 1 >= buf + len || msg->eoh[0] != '\r'
+					|| msg->eoh[1] != '\n')) {
+		goto error;
+	}
 
 #ifdef EXTRA_DEBUG
 	/* dump parsed data */
@@ -1523,7 +1556,7 @@ char *get_body(sip_msg_t *const msg)
 
 	if((len + 2 <= msg->len) && (strncmp(CRLF, msg->unparsed, CRLF_LEN) == 0)) {
 		offset = CRLF_LEN;
-	} else if((len + 1 <= msg->len)
+	} else if(!IS_SIP_MSG(msg) && (len + 1 <= msg->len)
 			  && (*(msg->unparsed) == '\n' || *(msg->unparsed) == '\r')) {
 		offset = 1;
 	} else {
