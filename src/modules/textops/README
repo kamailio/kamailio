@@ -77,38 +77,40 @@ Ovidiu Sas
               4.36. append_time_to_request()
               4.37. is_method(name)
               4.38. remove_hf(hname)
-              4.39. remove_hf_pv(hname)
-              4.40. remove_hf_re(re)
-              4.41. remove_hf_re_pv(re)
-              4.42. remove_hf_exp(expmatch, expskip)
-              4.43. remove_hf_exp_pv(expmatch, expskip)
-              4.44. remove_hf_idx(hname, idx)
-              4.45. remove_hf_match(hname, op, expr)
-              4.46. has_body(), has_body(mime)
-              4.47. is_audio_on_hold()
-              4.48. is_privacy(privacy_type)
-              4.49. in_list(subject, list, separator)
-              4.50. in_list_prefix(subject, list, separator)
-              4.51. cmp_str(str1, str2)
-              4.52. cmp_istr(str1, str2)
-              4.53. starts_with(txt, prefix)
-              4.54. ends_with(txt, suffix)
-              4.55. str_find(txt, needle)
-              4.56. str_ifind(txt, needle)
-              4.57. str_any_in(txt, clist)
-              4.58. str_all_in(txt, clist)
-              4.59. set_body_multipart([txt, content_type][, boundary])
-              4.60. append_body_part(txt, content_type[,
+              4.39. hdr_split(hname)
+              4.40. hdr_merge(hname)
+              4.41. remove_hf_pv(hname)
+              4.42. remove_hf_re(re)
+              4.43. remove_hf_re_pv(re)
+              4.44. remove_hf_exp(expmatch, expskip)
+              4.45. remove_hf_exp_pv(expmatch, expskip)
+              4.46. remove_hf_idx(hname, idx)
+              4.47. remove_hf_match(hname, op, expr)
+              4.48. has_body(), has_body(mime)
+              4.49. is_audio_on_hold()
+              4.50. is_privacy(privacy_type)
+              4.51. in_list(subject, list, separator)
+              4.52. in_list_prefix(subject, list, separator)
+              4.53. cmp_str(str1, str2)
+              4.54. cmp_istr(str1, str2)
+              4.55. starts_with(txt, prefix)
+              4.56. ends_with(txt, suffix)
+              4.57. str_find(txt, needle)
+              4.58. str_ifind(txt, needle)
+              4.59. str_any_in(txt, clist)
+              4.60. str_all_in(txt, clist)
+              4.61. set_body_multipart([txt, content_type][, boundary])
+              4.62. append_body_part(txt, content_type[,
                       content_disposition])
 
-              4.61. append_body_part_hex(txt, content_type[,
+              4.63. append_body_part_hex(txt, content_type[,
                       content_disposition])
 
-              4.62. get_body_part(content_type, opv)
-              4.63. get_body_part_raw(content_type, opv)
-              4.64. remove_body_part(content_type)
-              4.65. regex_substring(itext, regexp, mindex, mcount, dpv)
-              4.66. via_param_rm(name, idx)
+              4.64. get_body_part(content_type, opv)
+              4.65. get_body_part_raw(content_type, opv)
+              4.66. remove_body_part(content_type)
+              4.67. regex_substring(itext, regexp, mindex, mcount, dpv)
+              4.68. via_param_rm(name, idx)
 
    2. Developer Guide
 
@@ -156,35 +158,37 @@ Ovidiu Sas
    1.36. append_time_to_request usage
    1.37. is_method usage
    1.38. remove_hf usage
-   1.39. remove_hf_pv usage
-   1.40. remove_hf_re usage
-   1.41. remove_hf_re_pv usage
-   1.42. remove_hf_exp usage
-   1.43. remove_hf_exp_pv usage
-   1.44. remove_hf_idx usage
-   1.45. remove_hf_match usage
-   1.46. has_body usage
-   1.47. is_audio_on_hold usage
-   1.48. is_privacy usage
-   1.49. in_list usage
-   1.50. in_list_prefix usage
-   1.51. cmp_str usage
-   1.52. cmp_str usage
-   1.53. starts_with usage
-   1.54. ends_with usage
-   1.55. str_find usage
-   1.56. str_ifind usage
-   1.57. str_any_in usage
-   1.58. str_all_in usage
-   1.59. set_body_multipart usage
-   1.60. append_body_part usage
-   1.61. append_body_part with headers
-   1.62. append_body_part_hex usage
-   1.63. get_body_part usage
-   1.64. get_body_part_raw usage
-   1.65. remove_body_part usage
-   1.66. _regex_substring usage
-   1.67. via_param_rm usage
+   1.39. hdr_split usage
+   1.40. hdr_merge usage
+   1.41. remove_hf_pv usage
+   1.42. remove_hf_re usage
+   1.43. remove_hf_re_pv usage
+   1.44. remove_hf_exp usage
+   1.45. remove_hf_exp_pv usage
+   1.46. remove_hf_idx usage
+   1.47. remove_hf_match usage
+   1.48. has_body usage
+   1.49. is_audio_on_hold usage
+   1.50. is_privacy usage
+   1.51. in_list usage
+   1.52. in_list_prefix usage
+   1.53. cmp_str usage
+   1.54. cmp_str usage
+   1.55. starts_with usage
+   1.56. ends_with usage
+   1.57. str_find usage
+   1.58. str_ifind usage
+   1.59. str_any_in usage
+   1.60. str_all_in usage
+   1.61. set_body_multipart usage
+   1.62. append_body_part usage
+   1.63. append_body_part with headers
+   1.64. append_body_part_hex usage
+   1.65. get_body_part usage
+   1.66. get_body_part_raw usage
+   1.67. remove_body_part usage
+   1.68. _regex_substring usage
+   1.69. via_param_rm usage
 
 Chapter 1. Admin Guide
 
@@ -237,36 +241,38 @@ Chapter 1. Admin Guide
         4.36. append_time_to_request()
         4.37. is_method(name)
         4.38. remove_hf(hname)
-        4.39. remove_hf_pv(hname)
-        4.40. remove_hf_re(re)
-        4.41. remove_hf_re_pv(re)
-        4.42. remove_hf_exp(expmatch, expskip)
-        4.43. remove_hf_exp_pv(expmatch, expskip)
-        4.44. remove_hf_idx(hname, idx)
-        4.45. remove_hf_match(hname, op, expr)
-        4.46. has_body(), has_body(mime)
-        4.47. is_audio_on_hold()
-        4.48. is_privacy(privacy_type)
-        4.49. in_list(subject, list, separator)
-        4.50. in_list_prefix(subject, list, separator)
-        4.51. cmp_str(str1, str2)
-        4.52. cmp_istr(str1, str2)
-        4.53. starts_with(txt, prefix)
-        4.54. ends_with(txt, suffix)
-        4.55. str_find(txt, needle)
-        4.56. str_ifind(txt, needle)
-        4.57. str_any_in(txt, clist)
-        4.58. str_all_in(txt, clist)
-        4.59. set_body_multipart([txt, content_type][, boundary])
-        4.60. append_body_part(txt, content_type[, content_disposition])
-        4.61. append_body_part_hex(txt, content_type[,
+        4.39. hdr_split(hname)
+        4.40. hdr_merge(hname)
+        4.41. remove_hf_pv(hname)
+        4.42. remove_hf_re(re)
+        4.43. remove_hf_re_pv(re)
+        4.44. remove_hf_exp(expmatch, expskip)
+        4.45. remove_hf_exp_pv(expmatch, expskip)
+        4.46. remove_hf_idx(hname, idx)
+        4.47. remove_hf_match(hname, op, expr)
+        4.48. has_body(), has_body(mime)
+        4.49. is_audio_on_hold()
+        4.50. is_privacy(privacy_type)
+        4.51. in_list(subject, list, separator)
+        4.52. in_list_prefix(subject, list, separator)
+        4.53. cmp_str(str1, str2)
+        4.54. cmp_istr(str1, str2)
+        4.55. starts_with(txt, prefix)
+        4.56. ends_with(txt, suffix)
+        4.57. str_find(txt, needle)
+        4.58. str_ifind(txt, needle)
+        4.59. str_any_in(txt, clist)
+        4.60. str_all_in(txt, clist)
+        4.61. set_body_multipart([txt, content_type][, boundary])
+        4.62. append_body_part(txt, content_type[, content_disposition])
+        4.63. append_body_part_hex(txt, content_type[,
                 content_disposition])
 
-        4.62. get_body_part(content_type, opv)
-        4.63. get_body_part_raw(content_type, opv)
-        4.64. remove_body_part(content_type)
-        4.65. regex_substring(itext, regexp, mindex, mcount, dpv)
-        4.66. via_param_rm(name, idx)
+        4.64. get_body_part(content_type, opv)
+        4.65. get_body_part_raw(content_type, opv)
+        4.66. remove_body_part(content_type)
+        4.67. regex_substring(itext, regexp, mindex, mcount, dpv)
+        4.68. via_param_rm(name, idx)
 
 1. Overview
 
@@ -347,34 +353,36 @@ From: medabeda
    4.36. append_time_to_request()
    4.37. is_method(name)
    4.38. remove_hf(hname)
-   4.39. remove_hf_pv(hname)
-   4.40. remove_hf_re(re)
-   4.41. remove_hf_re_pv(re)
-   4.42. remove_hf_exp(expmatch, expskip)
-   4.43. remove_hf_exp_pv(expmatch, expskip)
-   4.44. remove_hf_idx(hname, idx)
-   4.45. remove_hf_match(hname, op, expr)
-   4.46. has_body(), has_body(mime)
-   4.47. is_audio_on_hold()
-   4.48. is_privacy(privacy_type)
-   4.49. in_list(subject, list, separator)
-   4.50. in_list_prefix(subject, list, separator)
-   4.51. cmp_str(str1, str2)
-   4.52. cmp_istr(str1, str2)
-   4.53. starts_with(txt, prefix)
-   4.54. ends_with(txt, suffix)
-   4.55. str_find(txt, needle)
-   4.56. str_ifind(txt, needle)
-   4.57. str_any_in(txt, clist)
-   4.58. str_all_in(txt, clist)
-   4.59. set_body_multipart([txt, content_type][, boundary])
-   4.60. append_body_part(txt, content_type[, content_disposition])
-   4.61. append_body_part_hex(txt, content_type[, content_disposition])
-   4.62. get_body_part(content_type, opv)
-   4.63. get_body_part_raw(content_type, opv)
-   4.64. remove_body_part(content_type)
-   4.65. regex_substring(itext, regexp, mindex, mcount, dpv)
-   4.66. via_param_rm(name, idx)
+   4.39. hdr_split(hname)
+   4.40. hdr_merge(hname)
+   4.41. remove_hf_pv(hname)
+   4.42. remove_hf_re(re)
+   4.43. remove_hf_re_pv(re)
+   4.44. remove_hf_exp(expmatch, expskip)
+   4.45. remove_hf_exp_pv(expmatch, expskip)
+   4.46. remove_hf_idx(hname, idx)
+   4.47. remove_hf_match(hname, op, expr)
+   4.48. has_body(), has_body(mime)
+   4.49. is_audio_on_hold()
+   4.50. is_privacy(privacy_type)
+   4.51. in_list(subject, list, separator)
+   4.52. in_list_prefix(subject, list, separator)
+   4.53. cmp_str(str1, str2)
+   4.54. cmp_istr(str1, str2)
+   4.55. starts_with(txt, prefix)
+   4.56. ends_with(txt, suffix)
+   4.57. str_find(txt, needle)
+   4.58. str_ifind(txt, needle)
+   4.59. str_any_in(txt, clist)
+   4.60. str_all_in(txt, clist)
+   4.61. set_body_multipart([txt, content_type][, boundary])
+   4.62. append_body_part(txt, content_type[, content_disposition])
+   4.63. append_body_part_hex(txt, content_type[, content_disposition])
+   4.64. get_body_part(content_type, opv)
+   4.65. get_body_part_raw(content_type, opv)
+   4.66. remove_body_part(content_type)
+   4.67. regex_substring(itext, regexp, mindex, mcount, dpv)
+   4.68. via_param_rm(name, idx)
 
 4.1.  search(re)
 
@@ -1106,16 +1114,54 @@ remove_hf("Contact");
 remove_hf("m");
 ...
 
-4.39.  remove_hf_pv(hname)
+4.39. hdr_split(hname)
+
+   Split each matching comma-list header into one header field per value.
+   The header name is case-insensitive and compact forms match their long
+   forms. Via comments and address-list URIs are handled separately; for
+   other headers, commas inside quoted strings or escaped with a backslash
+   are not separators. The output preserves the order of values. Known
+   single-value and authentication headers are not supported.
+
+   The name can contain pseudo-variables. Returns 1 when a header was
+   split, and -1 when nothing changed or on error. Changes are applied
+   with lumps; use msg_apply_changes() from textopsx before reading the
+   new headers in the same route.
+
+   Example 1.39. hdr_split usage
+...
+    hdr_split("Via");
+...
+
+4.40. hdr_merge(hname)
+
+   Merge matching list-valued header fields into one comma-separated
+   header at the position of the first matching field. The order of the
+   fields and their values is preserved. Compact and long header names
+   match each other. Known single-value and authentication headers and
+   Contact: * cannot be merged. For extension headers, the caller must
+   ensure the field is defined as a comma-separated list.
+
+   The name can contain pseudo-variables. Returns 1 when fields were
+   merged, and -1 when nothing changed or on error. Use
+   msg_apply_changes() from textopsx before reading the new header in the
+   same route.
+
+   Example 1.40. hdr_merge usage
+...
+hdr_merge("Via");
+...
+
+4.41.  remove_hf_pv(hname)
 
    Same as remove_hf() function, but the parameter can contain variables.
 
-   Example 1.39. remove_hf_pv usage
+   Example 1.41. remove_hf_pv usage
 ...
 remove_hf_pv("$var(hname)");
 ...
 
-4.40.  remove_hf_re(re)
+4.42.  remove_hf_re(re)
 
    Remove from message all headers with name matching regular expression
    “re”
@@ -1127,7 +1173,7 @@ remove_hf_pv("$var(hname)");
 
    This function can be used from ANY_ROUTE.
 
-   Example 1.40. remove_hf_re usage
+   Example 1.42. remove_hf_re usage
 ...
 if(remove_hf_re("^P-"))
 {
@@ -1135,12 +1181,12 @@ if(remove_hf_re("^P-"))
 }
 ...
 
-4.41.  remove_hf_re_pv(re)
+4.43.  remove_hf_re_pv(re)
 
    Same as remove_hf_re() function, but the parameter can contain
    variables.
 
-   Example 1.41. remove_hf_re_pv usage
+   Example 1.43. remove_hf_re_pv usage
 ...
 if(remove_hf_re_pv("^$var(prefix)"))
 {
@@ -1148,7 +1194,7 @@ if(remove_hf_re_pv("^$var(prefix)"))
 }
 ...
 
-4.42.  remove_hf_exp(expmatch, expskip)
+4.44.  remove_hf_exp(expmatch, expskip)
 
    Remove from message all headers with name matching regular expression
    “expmatch”, but not matching regular expression “expskip”.
@@ -1163,7 +1209,7 @@ if(remove_hf_re_pv("^$var(prefix)"))
 
    This function can be used from ANY_ROUTE.
 
-   Example 1.42. remove_hf_exp usage
+   Example 1.44. remove_hf_exp usage
 ...
 if(remove_hf_exp("^P-", "^P-Keep-"))
 {
@@ -1172,12 +1218,12 @@ if(remove_hf_exp("^P-", "^P-Keep-"))
 }
 ...
 
-4.43.  remove_hf_exp_pv(expmatch, expskip)
+4.45.  remove_hf_exp_pv(expmatch, expskip)
 
    Same as remove_hf_exp() function, but the parameters can contain
    variables.
 
-   Example 1.43. remove_hf_exp_pv usage
+   Example 1.45. remove_hf_exp_pv usage
 ...
 if(remove_hf_exp_pv("^$var(match)", "^$var(keep)"))
 {
@@ -1186,7 +1232,7 @@ if(remove_hf_exp_pv("^$var(match)", "^$var(keep)"))
 }
 ...
 
-4.44.  remove_hf_idx(hname, idx)
+4.46.  remove_hf_idx(hname, idx)
 
    Remove from message the headers matching by name 'hname' with the index
    'idx'.
@@ -1203,12 +1249,12 @@ if(remove_hf_exp_pv("^$var(match)", "^$var(keep)"))
 
    This function can be used from ANY_ROUTE.
 
-   Example 1.44. remove_hf_idx usage
+   Example 1.46. remove_hf_idx usage
 ...
 remove_hf_idx("X-My-Header", "-1");
 ...
 
-4.45.  remove_hf_match(hname, op, expr)
+4.47.  remove_hf_match(hname, op, expr)
 
    Remove from message all headers with name 'hname' matching the body
    with expression “expr”, based on operator “op”.
@@ -1223,7 +1269,7 @@ remove_hf_idx("X-My-Header", "-1");
 
    This function can be used from ANY_ROUTE.
 
-   Example 1.45. remove_hf_match usage
+   Example 1.47. remove_hf_match usage
 ...
 if(remove_hf_match("X-Info", "in", "^data")) {
     # all headers with name "X-Info" that have the body matching regular
@@ -1231,7 +1277,7 @@ if(remove_hf_match("X-Info", "in", "^data")) {
 }
 ...
 
-4.46.  has_body(), has_body(mime)
+4.48.  has_body(), has_body(mime)
 
    The function returns true if the SIP message has a body attached. The
    check includes also the “Content-Length” header presence and value.
@@ -1246,7 +1292,7 @@ if(remove_hf_match("X-Info", "in", "^data")) {
    This function can be used from REQUEST_ROUTE, ONREPLY_ROUTE,
    FAILURE_ROUTE and BRANCH_ROUTE.
 
-   Example 1.46. has_body usage
+   Example 1.48. has_body usage
 ...
 if(has_body("application/sdp"))
 {
@@ -1254,7 +1300,7 @@ if(has_body("application/sdp"))
 }
 ...
 
-4.47.  is_audio_on_hold()
+4.49.  is_audio_on_hold()
 
    The function returns true if the SIP message has a body attached and at
    least one audio stream in on hold. The return code of the function
@@ -1265,7 +1311,7 @@ if(has_body("application/sdp"))
    This function can be used from REQUEST_ROUTE, ONREPLY_ROUTE,
    FAILURE_ROUTE and BRANCH_ROUTE.
 
-   Example 1.47. is_audio_on_hold usage
+   Example 1.49. is_audio_on_hold usage
 ...
 if(is_audio_on_hold())
 {
@@ -1281,7 +1327,7 @@ if(is_audio_on_hold())
 }
 ...
 
-4.48.  is_privacy(privacy_type)
+4.50.  is_privacy(privacy_type)
 
    The function returns true if the SIP message has a Privacy header field
    that includes the given privacy_type among its privacy values. See
@@ -1291,7 +1337,7 @@ if(is_audio_on_hold())
    This function can be used from REQUEST_ROUTE, ONREPLY_ROUTE,
    FAILURE_ROUTE and BRANCH_ROUTE.
 
-   Example 1.48. is_privacy usage
+   Example 1.50. is_privacy usage
 ...
 if(is_privacy("id"))
 {
@@ -1299,7 +1345,7 @@ if(is_privacy("id"))
 }
 ...
 
-4.49.  in_list(subject, list, separator)
+4.51.  in_list(subject, list, separator)
 
    Function checks if subject string is found in list string where list
    items are separated by separator string. Subject and list strings may
@@ -1308,7 +1354,7 @@ if(is_privacy("id"))
 
    Function can be used from all kinds of routes.
 
-   Example 1.49. in_list usage
+   Example 1.51. in_list usage
 ...
 $var(subject) = "fi";
 $var(list) = "dk,fi,no,se";
@@ -1317,7 +1363,7 @@ if (in_list("$var(subject)", "$var(list)", ",")) {
 }
 ...
 
-4.50.  in_list_prefix(subject, list, separator)
+4.52.  in_list_prefix(subject, list, separator)
 
    Function checks if any element in list string is a prefix for subject
    string where list items are separated by separator string. Subject and
@@ -1326,7 +1372,7 @@ if (in_list("$var(subject)", "$var(list)", ",")) {
 
    Function can be used from all kinds of routes.
 
-   Example 1.50. in_list_prefix usage
+   Example 1.52. in_list_prefix usage
 ...
 $var(subject) = "final";
 $var(list) = "dk,fi,no,se";
@@ -1335,7 +1381,7 @@ if (in_list_prefix("$var(subject)", "$var(list)", ",")) {
 }
 ...
 
-4.51.  cmp_str(str1, str2)
+4.53.  cmp_str(str1, str2)
 
    The function returns true if the two parameters matches as string case
    sensitive comparison.
@@ -1343,7 +1389,7 @@ if (in_list_prefix("$var(subject)", "$var(list)", ",")) {
    This function can be used from REQUEST_ROUTE, ONREPLY_ROUTE,
    FAILURE_ROUTE and BRANCH_ROUTE.
 
-   Example 1.51. cmp_str usage
+   Example 1.53. cmp_str usage
 ...
 if(cmp_str("$rU", "kamailio"))
 {
@@ -1351,7 +1397,7 @@ if(cmp_str("$rU", "kamailio"))
 }
 ...
 
-4.52.  cmp_istr(str1, str2)
+4.54.  cmp_istr(str1, str2)
 
    The function returns true if the two parameters matches as string case
    insensitive comparison.
@@ -1359,7 +1405,7 @@ if(cmp_str("$rU", "kamailio"))
    This function can be used from REQUEST_ROUTE, ONREPLY_ROUTE,
    FAILURE_ROUTE and BRANCH_ROUTE.
 
-   Example 1.52. cmp_str usage
+   Example 1.54. cmp_str usage
 ...
 if(cmp_istr("$rU@you", "kamailio@YOU"))
 {
@@ -1367,7 +1413,7 @@ if(cmp_istr("$rU@you", "kamailio@YOU"))
 }
 ...
 
-4.53.  starts_with(txt, prefix)
+4.55.  starts_with(txt, prefix)
 
    The function returns true if the txt string starts with the prefix
    string.
@@ -1375,7 +1421,7 @@ if(cmp_istr("$rU@you", "kamailio@YOU"))
    This function can be used from REQUEST_ROUTE, ONREPLY_ROUTE,
    FAILURE_ROUTE and BRANCH_ROUTE.
 
-   Example 1.53. starts_with usage
+   Example 1.55. starts_with usage
 ...
 if (starts_with("$rU", "+358"))
 {
@@ -1383,7 +1429,7 @@ if (starts_with("$rU", "+358"))
 }
 ...
 
-4.54.  ends_with(txt, suffix)
+4.56.  ends_with(txt, suffix)
 
    The function returns true if the txt string ends with the suffix
    string. The parameters can contain variables.
@@ -1391,7 +1437,7 @@ if (starts_with("$rU", "+358"))
    This function can be used from REQUEST_ROUTE, ONREPLY_ROUTE,
    FAILURE_ROUTE and BRANCH_ROUTE.
 
-   Example 1.54. ends_with usage
+   Example 1.56. ends_with usage
 ...
 if (ends_with("$rU", "8800"))
 {
@@ -1399,63 +1445,63 @@ if (ends_with("$rU", "8800"))
 }
 ...
 
-4.55.  str_find(txt, needle)
+4.57.  str_find(txt, needle)
 
    The function returns true (greater than 0) if the needle string is
    found in txt string, case sensitive comparison.
 
    This function can be used from ANY_ROUTE.
 
-   Example 1.55. str_find usage
+   Example 1.57. str_find usage
 ...
 if (str_find("$rU", "8800")) {
     # do interesting stuff here
 }
 ...
 
-4.56.  str_ifind(txt, needle)
+4.58.  str_ifind(txt, needle)
 
    The function returns true (greater than 0) if the needle string is
    found in txt string, case insensitive comparison.
 
    This function can be used from ANY_ROUTE.
 
-   Example 1.56. str_ifind usage
+   Example 1.58. str_ifind usage
 ...
 if (str_ifind("$rU", "Alice")) {
     # do interesting stuff here
 }
 ...
 
-4.57.  str_any_in(txt, clist)
+4.59.  str_any_in(txt, clist)
 
    Return 1 (true) if any character in "clist" is found inside "txt". Both
    parameters can contain variables.
 
    This function can be used from ANY_ROUTE.
 
-   Example 1.57. str_any_in usage
+   Example 1.59. str_any_in usage
 ...
 if (str_any_in("$hdr(X-Hdr)", ";',:")) {
     # do interesting stuff here
 }
 ...
 
-4.58.  str_all_in(txt, clist)
+4.60.  str_all_in(txt, clist)
 
    Return 1 (true) if all character in "clist" are found inside "txt".
    Both paramters can contain variables.
 
    This function can be used from ANY_ROUTE.
 
-   Example 1.58. str_all_in usage
+   Example 1.60. str_all_in usage
 ...
 if (str_all_in("$hdr(X-Hdr)", ".;-")) {
     # do interesting stuff here
 }
 ...
 
-4.59.  set_body_multipart([txt, content_type][, boundary])
+4.61.  set_body_multipart([txt, content_type][, boundary])
 
    Set multipart body to a SIP message. If called with no parameters, will
    convert present body to multipart.
@@ -1476,7 +1522,7 @@ if (str_all_in("$hdr(X-Hdr)", ".;-")) {
    Note: it may be required that msg_apply_changes() from textopsx module
    has to be executed if there are other operations over the new body.
 
-   Example 1.59. set_body_multipart usage
+   Example 1.61. set_body_multipart usage
 ...
 set_body_multipart("test", "text/plain", "delimiter");
 msg_apply_changes();
@@ -1499,7 +1545,7 @@ text
 --delimiter
 ...
 
-4.60.  append_body_part(txt, content_type[, content_disposition])
+4.62.  append_body_part(txt, content_type[, content_disposition])
 
    Append a part on multipart body SIP message. Will use
    "unique-boundary-1" as boundary.
@@ -1520,7 +1566,7 @@ text
    Note: it may be required that msg_apply_changes() from textopsx module
    has to be executed if there are other operations over the new body.
 
-   Example 1.60. append_body_part usage
+   Example 1.62. append_body_part usage
 ...
 $var(b) = "7e Od 04 55 75 69 20 4d 61 6b 65 43 61 6c 6c";
 append_body_part("$var(b)", "application/vnd.cirpack.isdn-ext", "signal;handling
@@ -1543,7 +1589,7 @@ Content-Disposition: signal;handling=required
    appended after the value of the content-type parameter, separated by
    `\r\n` (at the very end do not add the '\r\n').
 
-   Example 1.61. append_body_part with headers
+   Example 1.63. append_body_part with headers
 ...
 $var(b) = "7e Od 04 55 75 69 20 4d 61 6b 65 43 61 6c 6c";
 append_body_part("$var(b)", "application/vnd.cirpack.isdn-ext\r\nX-Header: xyz",
@@ -1563,7 +1609,7 @@ Content-Disposition: signal;handling=required
 --unique-boundary-1
 ...
 
-4.61.  append_body_part_hex(txt, content_type[, content_disposition])
+4.63.  append_body_part_hex(txt, content_type[, content_disposition])
 
    Append a part on multipart body SIP message, with the content provided
    in hexa format. Will use "unique-boundary-1" as boundary.
@@ -1587,7 +1633,7 @@ Content-Disposition: signal;handling=required
    Note: it may be required that msg_apply_changes() from textopsx module
    has to be executed if there are other operations over the new body.
 
-   Example 1.62. append_body_part_hex usage
+   Example 1.64. append_body_part_hex usage
 ...
 $var(b) = "6b 61 6d 61 69 6c 69 6f";
 append_body_part_hex("$var(b)", "application/my-custom-ext");
@@ -1607,7 +1653,7 @@ kamailio
    If other headers should be added to a MIME body part, see the docs for
    append_body_part(...) function.
 
-4.62.  get_body_part(content_type, opv)
+4.64.  get_body_part(content_type, opv)
 
    Return the content of a multipart body SIP message, storing it in opv.
 
@@ -1620,12 +1666,12 @@ kamailio
    This function can be used from REQUEST_ROUTE, FAILURE_ROUTE,
    BRANCH_ROUTE, ONREPLY_ROUTE.
 
-   Example 1.63. get_body_part usage
+   Example 1.65. get_body_part usage
 ...
 get_body_part("application/vnd.cirpack.isdn-ext", "$var(pbody)");
 ...
 
-4.63.  get_body_part_raw(content_type, opv)
+4.65.  get_body_part_raw(content_type, opv)
 
    Return the content of a multipart body SIP message, including headers
    and boundary string, storing it in opv.
@@ -1639,12 +1685,12 @@ get_body_part("application/vnd.cirpack.isdn-ext", "$var(pbody)");
    This function can be used from REQUEST_ROUTE, FAILURE_ROUTE,
    BRANCH_ROUTE, ONREPLY_ROUTE.
 
-   Example 1.64. get_body_part_raw usage
+   Example 1.66. get_body_part_raw usage
 ...
 get_body_part("application/vnd.cirpack.isdn-ext", "$var(hbody)");
 ...
 
-4.64.  remove_body_part(content_type)
+4.66.  remove_body_part(content_type)
 
    Remove a part on a multipart body SIP message.
 
@@ -1662,13 +1708,13 @@ get_body_part("application/vnd.cirpack.isdn-ext", "$var(hbody)");
    Note: it may be required that msg_apply_changes() from textopsx module
    has to be executed if there are other operations over the new body.
 
-   Example 1.65. remove_body_part usage
+   Example 1.67. remove_body_part usage
 ...
 remove_body_part("application/vnd.cirpack.isdn-ext");
 msg_apply_changes();
 ...
 
-4.65.  regex_substring(itext, regexp, mindex, mcount, dpv)
+4.67.  regex_substring(itext, regexp, mindex, mcount, dpv)
 
    Search in text with given regular expression then set dpv
    pseudo-variable with the matched token at provided index.
@@ -1688,7 +1734,7 @@ msg_apply_changes();
    Note that the regular expression extended is used. More info at:
    https://www.regular-expressions.info/posix.html.
 
-   Example 1.66. _regex_substring usage
+   Example 1.68. _regex_substring usage
         ...
         regex_substring("___ abc123def ___ ghi456 ___", "([a-z]*)([0-9]+)([a-z]*
 )",
@@ -1700,7 +1746,7 @@ msg_apply_changes();
         ----
         ...
 
-4.66.  via_param_rm(name, idx)
+4.68.  via_param_rm(name, idx)
 
    Remove parameter matching by name from Via body at the specified index.
    The index starts from 0 (first Via body). Negative index counts from
@@ -1714,7 +1760,7 @@ msg_apply_changes();
 
    This function can be used from ANY_ROUTE.
 
-   Example 1.67. via_param_rm usage
+   Example 1.69. via_param_rm usage
 ...
 via_param_rm("p1", "0");
 ...
