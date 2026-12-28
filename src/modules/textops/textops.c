@@ -69,6 +69,7 @@
 #include <sys/time.h>
 
 #include "textops.h"
+#include "txt_hdr.h"
 #include "txt_var.h"
 #include "api.h"
 
@@ -147,6 +148,8 @@ static int str_ifind_f(sip_msg_t *msg, char *str1, char *str2);
 static int str_any_in_f(sip_msg_t *msg, char *str1, char *str2);
 static int str_all_in_f(struct sip_msg *msg, char *str1, char *str2);
 static int remove_hf_re_f(struct sip_msg *msg, char *key, char *foo);
+static int hdr_split_f(struct sip_msg *msg, char *name, char *unused);
+static int hdr_merge_f(struct sip_msg *msg, char *name, char *unused);
 static int remove_hf_exp_f(sip_msg_t *msg, char *ematch, char *eskip);
 static int is_present_hf_re_f(struct sip_msg *msg, char *key, char *foo);
 static int remove_hf_pv_f(sip_msg_t *msg, char *phf, char *foo);
@@ -231,6 +234,10 @@ static cmd_export_t cmds[] = {
 			REQUEST_ROUTE | FAILURE_ROUTE | BRANCH_ROUTE},
 	{"remove_hf", (cmd_function)remove_hf_f, 1, hname_fixup,
 			free_hname_fixup, ANY_ROUTE},
+	{"hdr_split", (cmd_function)hdr_split_f, 1, fixup_spve_null,
+		fixup_free_spve_null, ANY_ROUTE},
+	{"hdr_merge", (cmd_function)hdr_merge_f, 1, fixup_spve_null,
+		fixup_free_spve_null, ANY_ROUTE},
 	{"remove_hf_idx", (cmd_function)remove_hf_idx_f, 2, fixup_spve_igp,
 			fixup_free_spve_igp, ANY_ROUTE},
 	{"remove_hf_re", (cmd_function)remove_hf_re_f, 1, fixup_regexp_null,
@@ -1866,6 +1873,24 @@ int remove_hf_f(struct sip_msg *msg, char *str_hf, char *foo)
 		cnt++;
 	}
 	return cnt == 0 ? -1 : 1;
+}
+
+static int hdr_split_f(struct sip_msg *msg, char *name, char *unused)
+{
+	str hname;
+	if(fixup_get_svalue(msg, (gparam_p)name, &hname) < 0) {
+		return -1;
+	}
+	return textops_hdr_split(msg, &hname);
+}
+
+static int hdr_merge_f(struct sip_msg *msg, char *name, char *unused)
+{
+	str hname;
+	if(fixup_get_svalue(msg, (gparam_p)name, &hname) < 0) {
+		return -1;
+	}
+	return textops_hdr_merge(msg, &hname);
 }
 
 static int ki_remove_hf_idx(sip_msg_t *msg, str *hname, int idx)
@@ -5522,6 +5547,16 @@ static sr_kemi_t sr_kemi_textops_exports[] = {
 	},
 	{ str_init("textops"), str_init("remove_hf"),
 		SR_KEMIP_INT, ki_remove_hf,
+		{ SR_KEMIP_STR, SR_KEMIP_NONE, SR_KEMIP_NONE,
+			SR_KEMIP_NONE, SR_KEMIP_NONE, SR_KEMIP_NONE }
+	},
+	{ str_init("textops"), str_init("hdr_split"),
+		SR_KEMIP_INT, textops_hdr_split,
+		{ SR_KEMIP_STR, SR_KEMIP_NONE, SR_KEMIP_NONE,
+			SR_KEMIP_NONE, SR_KEMIP_NONE, SR_KEMIP_NONE }
+	},
+	{ str_init("textops"), str_init("hdr_merge"),
+		SR_KEMIP_INT, textops_hdr_merge,
 		{ SR_KEMIP_STR, SR_KEMIP_NONE, SR_KEMIP_NONE,
 			SR_KEMIP_NONE, SR_KEMIP_NONE, SR_KEMIP_NONE }
 	},
