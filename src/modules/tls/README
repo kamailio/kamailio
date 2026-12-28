@@ -1329,6 +1329,12 @@ modparam("tls", "use_shared_context", 1)
    2, match only the subdomains. If set to 0 (or anything else), match
    only the domain given in server_name.
 
+   The profile of a connection is, in this order: the one with a matching
+   server_id (client profiles); one whose server_name matches the SNI, on
+   the socket or with the address "any"; one for the socket without
+   server_name, or any one for the socket if there is no SNI; the default
+   profile.
+
    A server profile matched by server_name is selected from the
    ClientHello, before the TLS version is negotiated, so its tls_method,
    cipher_list and verification attributes apply to the connection. This
