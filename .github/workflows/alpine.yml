@@ -126,6 +126,7 @@ jobs:
           }
 
           set -eux
+          doas apk --no-cache upgrade
           apkArch="$(apk --print-arch)"
           cp -R /usr/src/kamailio ~
           cd ~/kamailio
@@ -156,6 +157,7 @@ jobs:
         options: --platform ${{ matrix.platform }} -v ${{ runner.temp }}/context:/mnt/context
         run: |
           set -eu
+          doas apk --no-cache upgrade
           BUILD_ROOT=/tmp/kamailio
           FILELIST=/tmp/filelist
           FILELIST_BINARY=/tmp/filelist_binary
