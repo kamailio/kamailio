@@ -1771,10 +1771,12 @@ redo_read:
      */
 	if(unlikely(tls_c->enc_rd_buf)) {
 		/* use queued data */
-		/* safe to use without locks, because only read changes it and
-         * there can't be parallel reads on the same connection */
+		/* one reader per connection owns it; detach under write_lock:
+		 * tls.list reads it */
+		lock_get(&c->write_lock);
 		enc_rd_buf = tls_c->enc_rd_buf;
 		tls_c->enc_rd_buf = 0;
+		lock_release(&c->write_lock);
 		TLS_RD_TRACE("(%p, %p) using queued data (%p: %p %d bytes)\n", c, flags,
 				enc_rd_buf, enc_rd_buf->buf + enc_rd_buf->pos,
 				enc_rd_buf->size - enc_rd_buf->pos);
@@ -1968,6 +1970,11 @@ continue_ssl_read:
 			goto error_send;
 		}
 	}
+	/* log under write_lock: it reads the ssl */
+	if(unlikely(ssl_error == SSL_ERROR_SSL)) {
+		ERR("protocol level error\n");
+		TLS_ERR_SSL(err_src, ssl);
+	}
 	/* quickly catch bugs: segfault if accessed and not set */
 	tls_set_mbufs(c, 0, 0);
 	lock_release(&c->write_lock);
@@ -2017,9 +2024,7 @@ continue_ssl_read:
 			BUG("write buffer too small (%d/%d bytes)\n", wr.used, wr.size);
 			goto bug;
 		case SSL_ERROR_SSL:
-			/* protocol level error */
-			ERR("protocol level error\n");
-			TLS_ERR_SSL(err_src, ssl);
+			/* protocol level error, logged above under write_lock */
 			memset(ip_buf, 0, sizeof(ip_buf));
 			ip_addr2sbuf(&(c->rcv.src_ip), ip_buf, sizeof(ip_buf));
 			ERR("src addr: %s:%d\n", ip_buf, c->rcv.src_port);
@@ -2058,7 +2063,7 @@ continue_ssl_read:
 			}
 			goto error;
 		default:
-			TLS_ERR_SSL(err_src, ssl);
+			TLS_ERR(err_src);
 			BUG("unexpected SSL error %d\n", ssl_error);
 			goto bug;
 	}
@@ -2119,9 +2124,10 @@ continue_ssl_read:
 			}
 			if(unlikely(tls_c->enc_rd_buf))
 				BUG("tls_c->enc_rd_buf!=0 (%p)\n", tls_c->enc_rd_buf);
-			/* there can't be 2 reads in parallel, so no locking is needed
-             * here */
+			/* attach under write_lock: tls.list reads it */
+			lock_get(&c->write_lock);
 			tls_c->enc_rd_buf = enc_rd_buf;
+			lock_release(&c->write_lock);
 			enc_rd_buf = 0;
 			*flags |= RD_CONN_REPEAT_READ;
 		}
