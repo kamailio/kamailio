@@ -1457,6 +1457,58 @@ remove_hf("m");
 		</example>
 	</section>
 
+	<section id="textops.f.hdr_split">
+		<title><function>hdr_split(hname)</function></title>
+		<para>
+		Split each matching comma-list header into one header field per value.
+		The header name is case-insensitive and compact forms match their long
+		forms. Via comments and address-list URIs are handled separately;
+		for other headers, commas inside quoted strings or escaped with a
+		backslash are not separators. The output preserves the order of values.
+		Known single-value and authentication headers are not supported.
+		</para>
+		<para>
+		The name can contain pseudo-variables. Returns 1 when a header was
+		split, and -1 when nothing changed or on error. Changes are applied
+		with lumps; use msg_apply_changes() from textopsx before reading the
+		new headers in the same route.
+		</para>
+		<example>
+			<title><function>hdr_split</function> usage</title>
+			<programlisting format="linespecific">
+...
+    hdr_split("Via");
+...
+</programlisting>
+		</example>
+	</section>
+
+	<section id="textops.f.hdr_merge">
+		<title><function>hdr_merge(hname)</function></title>
+		<para>
+		Merge matching list-valued header fields into one comma-separated
+		header at the position of the first matching field. The order of the
+		fields and their values is preserved. Compact and long header names
+		match each other. Known single-value and authentication headers and
+		Contact: * cannot be merged. For extension headers, the caller must
+		ensure the field is defined as a comma-separated list.
+		</para>
+		<para>
+		The name can contain pseudo-variables. Returns 1 when fields were
+		merged, and -1 when nothing changed or on error. Use
+		msg_apply_changes() from textopsx before reading the new header in
+		the same route.
+		</para>
+		<example>
+			<title><function>hdr_merge</function> usage</title>
+			<programlisting format="linespecific">
+...
+hdr_merge("Via");
+...
+</programlisting>
+		</example>
+	</section>
+
 	<section id="textops.f.remove_hf_pv">
 		<title>
 		<function moreinfo="none">remove_hf_pv(hname)</function>
