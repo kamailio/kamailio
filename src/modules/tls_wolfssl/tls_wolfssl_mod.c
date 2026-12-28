@@ -284,6 +284,11 @@ static int mod_init(void)
 				"(set enable_tls=1 in the config to enable it)\n");
 		return 0;
 	}
+	/* wolfSSL in one process: modes 1/2 */
+	if(ksr_tcp_main_threads == 0) {
+		LM_ERR("tls_wolfssl requires tcp_main_threads = 1 or 2\n");
+		return -1;
+	}
 	if(fix_tls_cfg(&default_tls_cfg) < 0) {
 		LM_ERR("initial tls configuration fixup failed\n");
 		return -1;

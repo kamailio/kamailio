@@ -183,11 +183,6 @@ int tls_pre_init(void)
 	LM_INFO("libssl linked mode: static\n");
 #endif
 
-	if(ksr_tcp_main_threads == 0) {
-		LM_ERR("tls_wolfssl requires tcp_main_threads = 1 or 2\n");
-		return -1;
-	}
-
 	init_tls_compression();
 	return 0;
 }
