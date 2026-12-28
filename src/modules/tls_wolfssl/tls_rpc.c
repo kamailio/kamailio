@@ -378,6 +378,8 @@ static void tls_list(rpc_t *rpc, void *c)
 	struct tm timestamp;
 	char timestamp_s[128];
 	const char *sni, *dom;
+	char sni_buf[256];
+	char tls_info_buf[sizeof(((struct tls_extra_data *)0)->ssl_cipher_desc)];
 
 	TCPCONN_LOCK;
 	for(i = 0; i < TCP_ID_HASH_SIZE; i++) {
@@ -409,10 +411,19 @@ static void tls_list(rpc_t *rpc, void *c)
 			}
 
 			if(tls_d) {
-				sni = tls_d->ssl_servername;
-				if(sni == NULL) {
+				/* copy out of the ssl cache: a handshake can fill it now */
+				tls_ssl_cache_lock(tls_d);
+				if(tls_d->ssl_servername != NULL) {
+					snprintf(sni_buf, sizeof(sni_buf), "%s",
+							tls_d->ssl_servername);
+					sni = sni_buf;
+				} else {
 					sni = "N/A";
 				}
+				memcpy(tls_info_buf, tls_d->ssl_cipher_desc,
+						sizeof(tls_info_buf));
+				tls_info_buf[sizeof(tls_info_buf) - 1] = '\0';
+				tls_ssl_cache_unlock(tls_d);
 				dom = tls_d->dom.s;
 			} else {
 				sni = "N/A";
@@ -424,7 +435,7 @@ static void tls_list(rpc_t *rpc, void *c)
 					"src_ip", src_ip, "src_port", con->rcv.src_port, "dst_ip",
 					dst_ip, "dst_port", con->rcv.dst_port);
 			if(tls_d) {
-				tls_info = tls_d->ssl_cipher_desc;
+				tls_info = tls_info_buf;
 				/* tls data; try the write lock: under TCPCONN_LOCK, a holder
 				 * can wait for TCPCONN_LOCK */
 				if(lock_try(&con->write_lock) != 0) {

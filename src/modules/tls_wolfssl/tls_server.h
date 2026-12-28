@@ -31,6 +31,7 @@
 #include <stdio.h>
 #include "../../core/tcp_conn.h"
 #include "../../core/tcp_read.h"
+#include "../../core/locking.h"
 #include "tls_domain.h"
 #include "tls_ct_wrq.h"
 #include "tls_bio.h"
@@ -79,7 +80,14 @@ typedef struct tls_extra_data
 	char ssl_cipher_desc[128];
 	int ssl_cipher_bits;
 	char *ssl_servername;
+
+	/* protects the ssl_* cache above: filled at the end of the handshake in
+	 * tcp main, read by tls.list in another process */
+	gen_lock_t cache_lock;
 } tls_extra_data_t;
+
+#define tls_ssl_cache_lock(ed) lock_get(&(ed)->cache_lock)
+#define tls_ssl_cache_unlock(ed) lock_release(&(ed)->cache_lock)
 
 
 /* return true if write wants read */

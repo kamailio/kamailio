@@ -232,6 +232,48 @@ static void tls_free_ssl_cache(struct tls_extra_data *data)
 		shm_free(data->ssl_cert_chain);
 }
 
+/* fill the ssl cache at the end of the handshake: build it aside, swap it in
+ * under cache_lock (tls.list reads it from another process) */
+static void tls_refresh_ssl_cache(
+		struct tls_extra_data *data, WOLFSSL_X509 *cert)
+{
+	struct tls_extra_data tmp_data;
+	struct tls_extra_data *tmp = &tmp_data;
+
+	memset(tmp, 0, sizeof(*tmp));
+	tmp->ssl = data->ssl;
+	tls_init_ssl_cache(tmp);
+	tls_build_ssl_cache(tmp, cert);
+
+#define TLS_CACHE_SWAP(f)   \
+	do {                    \
+		void *_p = data->f; \
+		data->f = tmp->f;   \
+		tmp->f = _p;        \
+	} while(0)
+
+	tls_ssl_cache_lock(data);
+	TLS_CACHE_SWAP(ssl_servername);
+	TLS_CACHE_SWAP(ssl_cipher_name);
+	TLS_CACHE_SWAP(ssl_my_cert);
+	TLS_CACHE_SWAP(ssl_peer_cert);
+	TLS_CACHE_SWAP(ssl_cert_chain);
+	data->ssl_my_cert_len = tmp->ssl_my_cert_len;
+	data->ssl_peer_cert_len = tmp->ssl_peer_cert_len;
+	data->ssl_cert_chain_len = tmp->ssl_cert_chain_len;
+	data->ssl_verify_result = tmp->ssl_verify_result;
+	data->ssl_cipher_bits = tmp->ssl_cipher_bits;
+	memcpy(data->ssl_version, tmp->ssl_version, sizeof(data->ssl_version));
+	memcpy(data->ssl_cipher_desc, tmp->ssl_cipher_desc,
+			sizeof(data->ssl_cipher_desc));
+	tls_ssl_cache_unlock(data);
+
+#undef TLS_CACHE_SWAP
+
+	/* tmp now holds the old buffers */
+	tls_free_ssl_cache(tmp);
+}
+
 /* copy the outbound tls xavp of the calling process (server_name,
  * server_id) into ci as shm strings; without a server_id in the xavp, the
  * one set by tls_set_connect_server_id() in this process
@@ -542,6 +584,13 @@ static int tls_complete_init(struct tcp_connection *c)
 		goto error;
 	}
 	memset(data, '\0', sizeof(struct tls_extra_data));
+	tls_init_ssl_cache(data);
+	if(lock_init(&data->cache_lock) == NULL) {
+		LM_ERR("failed to init ssl cache lock\n");
+		shm_free(data);
+		data = NULL;
+		goto error;
+	}
 	data->ssl = wolfSSL_new(dom->ctx[0]);
 	data->cfg = cfg;
 	data->state = state;
@@ -591,8 +640,10 @@ static int tls_complete_init(struct tcp_connection *c)
 
 error:
 	atomic_dec(&cfg->ref_count);
-	if(data)
+	if(data) {
+		lock_destroy(&data->cache_lock);
 		shm_free(data);
+	}
 
 	return -1;
 }
@@ -713,7 +764,6 @@ int tls_accept(struct tcp_connection *c, int *error)
 	}
 
 	ret = wolfSSL_accept(ssl);
-	tls_init_ssl_cache(tls_c);
 	if(unlikely(ret == 1)) {
 		DBG("TLS accept successful\n");
 		tls_c->state = S_TLS_ESTABLISHED;
@@ -725,7 +775,7 @@ int tls_accept(struct tcp_connection *c, int *error)
 		LOG(tls_log, "tls_accept: local socket: %s:%d\n",
 				ip_addr2a(&c->rcv.dst_ip), c->rcv.dst_port);
 		cert = wolfSSL_get_peer_certificate(ssl);
-		tls_build_ssl_cache(tls_c, cert);
+		tls_refresh_ssl_cache(tls_c, cert);
 		if(cert != 0) {
 			tls_dump_cert_info("tls_accept: client certificate", cert);
 			if(wolfSSL_get_verify_result(ssl) != X509_V_OK) {
@@ -779,7 +829,6 @@ int tls_connect(struct tcp_connection *c, int *error)
 	}
 
 	ret = wolfSSL_connect(ssl);
-	tls_init_ssl_cache(tls_c);
 	if(unlikely(ret == 1)) {
 		DBG("TLS connect successful\n");
 		tls_c->state = S_TLS_ESTABLISHED;
@@ -791,7 +840,7 @@ int tls_connect(struct tcp_connection *c, int *error)
 		LOG(tls_log, "tls_connect: sending socket: %s:%d \n",
 				ip_addr2a(&c->rcv.dst_ip), c->rcv.dst_port);
 		cert = wolfSSL_get_peer_certificate(ssl);
-		tls_build_ssl_cache(tls_c, cert);
+		tls_refresh_ssl_cache(tls_c, cert);
 		if(cert != 0) {
 			tls_dump_cert_info("tls_connect: server certificate", cert);
 			if(wolfSSL_get_verify_result(ssl) != X509_V_OK) {
@@ -933,6 +982,7 @@ void tls_h_tcpconn_clean_direct(struct tcp_connection *c)
 		extra = (struct tls_extra_data *)c->extra_data;
 		wolfSSL_free(extra->ssl);
 		tls_free_ssl_cache(extra);
+		lock_destroy(&extra->cache_lock);
 		atomic_dec(&extra->cfg->ref_count);
 		if(extra->ct_wq)
 			tls_ct_wq_free(&extra->ct_wq);
@@ -1816,6 +1866,11 @@ continue_ssl_read:
 			goto error_send;
 		}
 	}
+	/* log under write_lock: it reads the ssl */
+	if(unlikely(ssl_error == WOLFSSL_ERROR_SSL)) {
+		ERR("protocol level error\n");
+		TLS_ERR_SSL(err_src, ssl);
+	}
 	/* quickly catch bugs: segfault if accessed and not set */
 	tls_set_mbufs(c, 0, 0);
 	lock_release(&c->write_lock);
@@ -1865,9 +1920,7 @@ continue_ssl_read:
 			BUG("write buffer too small (%d/%d bytes)\n", wr.used, wr.size);
 			goto bug;
 		case WOLFSSL_ERROR_SSL:
-			/* protocol level error */
-			ERR("protocol level error\n");
-			TLS_ERR_SSL(err_src, ssl);
+			/* protocol level error, logged above under write_lock */
 			memset(ip_buf, 0, sizeof(ip_buf));
 			ip_addr2sbuf(&(c->rcv.src_ip), ip_buf, sizeof(ip_buf));
 			ERR("src addr: %s:%d\n", ip_buf, c->rcv.src_port);
@@ -1906,7 +1959,7 @@ continue_ssl_read:
 			}
 			goto error;
 		default:
-			TLS_ERR_SSL(err_src, ssl);
+			TLS_ERR(err_src);
 			BUG("unexpected SSL error %d\n", ssl_error);
 			goto bug;
 	}
