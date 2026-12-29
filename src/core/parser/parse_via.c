@@ -99,10 +99,11 @@ enum
 
 /** \brief param related states
  * WARNING: keep in sync with parse_via.h, PARAM_HIDDEN, ...
+ * WARNING: the states before FIN_HIDDEN must have lower values than it
  */
 enum
 {
-	L_VALUE = 200,
+	L_VALUE = 170,
 	F_VALUE,
 	P_VALUE,
 	P_STRING,
@@ -943,6 +944,12 @@ static /*inline*/ char *parse_via_param(char *const p, const char *const end,
 find_value:
 	tmp++;
 	for(; tmp < end && *tmp; tmp++) {
+		if(state == P_STRING && *tmp == '\\' && tmp + 1 < end && tmp[1] != '\0'
+				&& tmp[1] != '\r' && tmp[1] != '\n') {
+			/* quoted pair - skip the escaped char */
+			tmp++;
+			continue;
+		}
 		switch(*tmp) {
 			case ' ':
 			case '\t':
@@ -1232,7 +1239,9 @@ find_value:
 					case P_STRING:
 						state = L_PARAM;
 						param->value.len = tmp - param->value.s;
-						goto endofvalue;
+						/* include the closing quote */
+						param->size = tmp + 1 - param->start;
+						goto normal_exit;
 					case F_LF:
 					case F_CR:
 					case F_CRLF:
@@ -2409,7 +2418,8 @@ main_via:
 					case L_PARAM:
 					case L_VIA:
 						state = F_COMMENT;
-						vb->params.len = tmp - vb->params.s;
+						if(vb->params.s)
+							vb->params.len = tmp - vb->params.s;
 						c_nest++;
 						break;
 					case P_COMMENT:
@@ -2435,7 +2445,8 @@ main_via:
 							c_nest--;
 							if(c_nest == 0) {
 								state = L_VIA;
-								vb->comment.len = tmp - vb->comment.s;
+								if(vb->comment.s)
+									vb->comment.len = tmp - vb->comment.s;
 								break;
 							}
 						} else {
@@ -2671,8 +2682,16 @@ endofpacket:
 	/* check if error*/
 	switch(state) {
 		case P_HOST:
-		case L_PORT:
+			/* end of buffer right after the host */
+			if(vb->host.s)
+				vb->host.len = tmp - vb->host.s;
+			break;
 		case P_PORT:
+			/* end of buffer right after the port */
+			if(vb->port_str.s)
+				vb->port_str.len = tmp - vb->port_str.s;
+			break;
+		case L_PORT:
 		case L_PARAM:
 		case P_PARAM:
 		case P_VALUE:
@@ -2708,15 +2727,8 @@ endofpacket:
 		}
 	}
 	if(vb->params.s != NULL && vb->params.len == 0 && vb->last_param != NULL) {
-		if(vb->last_param->name.len > 0) {
-			if(vb->last_param->value.len > 0) {
-				vb->params.len = vb->last_param->value.s
-								 + vb->last_param->value.len - vb->params.s;
-			} else {
-				vb->params.len = vb->last_param->name.s
-								 + vb->last_param->name.len - vb->params.s;
-			}
-		}
+		vb->params.len =
+				vb->last_param->start + vb->last_param->size - vb->params.s;
 	}
 	if(parse_rc)
 		*parse_rc = E_OK;
@@ -2735,15 +2747,8 @@ nextvia:
 		}
 	}
 	if(vb->params.s != NULL && vb->params.len == 0 && vb->last_param != NULL) {
-		if(vb->last_param->name.len > 0) {
-			if(vb->last_param->value.len > 0) {
-				vb->params.len = vb->last_param->value.s
-								 + vb->last_param->value.len - vb->params.s;
-			} else {
-				vb->params.len = vb->last_param->name.s
-								 + vb->last_param->name.len - vb->params.s;
-			}
-		}
+		vb->params.len =
+				vb->last_param->start + vb->last_param->size - vb->params.s;
 	}
 
 	vb->next = pkg_malloc(sizeof(struct via_body));
