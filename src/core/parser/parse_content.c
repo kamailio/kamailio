@@ -399,6 +399,7 @@ error:
 char *decode_mime_type(
 		char *const start, const char *const end, unsigned int *const mime_type)
 {
+	int quoted;
 	int node;
 	char *mark;
 	char *p;
@@ -503,10 +504,16 @@ char *decode_mime_type(
 		p++;
 
 	/* if there are params, ignore them!! -> eat everything to
-	 * the end or to the first ',' */
-	if(p < end && *p == ';')
-		for(p++; p < end && *p != ','; p++)
-			;
+	 * the end or to the first ',' outside of quotes */
+	if(p < end && *p == ';') {
+		quoted = 0;
+		for(p++; p < end && (quoted || *p != ','); p++) {
+			if(*p == '"')
+				quoted = !quoted;
+			else if(quoted && *p == '\\' && p + 1 < end)
+				p++; /* skip the escaped char */
+		}
+	}
 
 	/* is this the correct end? */
 	if(p != end && *p != ',')

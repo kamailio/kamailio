@@ -104,11 +104,12 @@ static int rfc1123totm(char *stime, struct tm *ttm)
 		return -3;
 
 	if(*(ptime + 1) == ' ') {
-		if(onechar2int(ptime, &ttm->tm_mday) || ttm->tm_mday > 9)
+		if(onechar2int(ptime, &ttm->tm_mday) || ttm->tm_mday < 1)
 			return -4;
 		ptime += 1;
 	} else {
-		if(char2int(ptime, &ttm->tm_mday) || ttm->tm_mday > 31)
+		if(char2int(ptime, &ttm->tm_mday) || ttm->tm_mday < 1
+				|| ttm->tm_mday > 31)
 			return -4;
 		ptime += 2;
 	}
