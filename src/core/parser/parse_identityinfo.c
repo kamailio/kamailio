@@ -76,6 +76,7 @@ void parse_identityinfo(char *buffer, char *end, struct identityinfo_body *ii_b)
 						status = II_URI_DOMAIN;
 						break;
 					case II_URI_DOMAIN:
+						ii_b->domain.s = p;
 						status = II_URI_IPV4;
 					case II_URI_IPV4:
 					case II_URI_IPV6:
@@ -109,7 +110,9 @@ void parse_identityinfo(char *buffer, char *end, struct identityinfo_body *ii_b)
 				}
 				break;
 			case '>':
-				if(status == II_URI_PATH) {
+				if(status == II_URI_PATH || status == II_URI_IPV4) {
+					if(status == II_URI_IPV4) /* no path after the domain */
+						ii_b->domain.len = p - ii_b->domain.s;
 					ii_b->uri.len = p - ii_b->uri.s;
 					status = II_URI_END;
 					mainstatus = II_M_URI_END;
@@ -119,6 +122,10 @@ void parse_identityinfo(char *buffer, char *end, struct identityinfo_body *ii_b)
 			case ' ':
 			case '\t':
 				switch(status) {
+					case II_TOKEN:
+						ii_b->alg.len = p - ii_b->alg.s;
+						status = II_LWS;
+						break;
 					case II_EQUAL:
 					case II_TAG:
 					case II_SEMIC:
@@ -210,11 +217,16 @@ void parse_identityinfo(char *buffer, char *end, struct identityinfo_body *ii_b)
 							if(end - p <= 3
 									|| strncasecmp(p, "alg", strlen("alg")))
 								goto parseerror;
+							/* the name must end after 'alg' */
+							if(p[3] != '=' && p[3] != ' ' && p[3] != '\t'
+									&& p[3] != '\r' && p[3] != '\n')
+								goto parseerror;
 							p += 2;
 						} else
 							goto parseerror;
 						break;
 					case II_URI_DOMAIN:
+						ii_b->domain.s = p;
 						status = II_URI_IPV4;
 					case II_URI_IPV4:
 					case II_URI_IPV6:
