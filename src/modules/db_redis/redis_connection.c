@@ -248,8 +248,8 @@ int db_redis_connect(km_redis_con_t *con)
 #endif
 	status = redisClusterConnect2(con->con);
 	if(status != REDIS_OK) {
-		LM_ERR("cannot open connection to cluster with hosts: %s, error: %s\n",
-				hosts, con->con->errstr);
+		LM_ERR("cannot open connection to cluster at %s, error: %s\n",
+				db_url_hide_pass(&con->id->url), con->con->errstr);
 		goto err;
 	}
 #else
@@ -277,13 +277,12 @@ int db_redis_connect(km_redis_con_t *con)
 
 	con->con = redisConnectWithTimeout(con->id->host, con->id->port, tv);
 	if(!con->con) {
-		LM_ERR("cannot open connection: %.*s\n", con->id->url.len,
-				con->id->url.s);
+		LM_ERR("cannot open connection: %s\n", db_url_hide_pass(&con->id->url));
 		goto err;
 	}
 	if(con->con->err) {
-		LM_ERR("cannot open connection to %.*s: %s\n", con->id->url.len,
-				con->id->url.s, con->con->errstr);
+		LM_ERR("cannot open connection to %s: %s\n",
+				db_url_hide_pass(&con->id->url), con->con->errstr);
 		goto err;
 	}
 #ifdef WITH_SSL
@@ -300,13 +299,13 @@ int db_redis_connect(km_redis_con_t *con)
 #ifndef WITH_HIREDIS_CLUSTER
 	reply = redisCommand(con->con, "PING");
 	if(!reply) {
-		LM_ERR("cannot ping server on connection %.*s: %s\n", con->id->url.len,
-				con->id->url.s, con->con->errstr);
+		LM_ERR("cannot ping server on connection %s: %s\n",
+				db_url_hide_pass(&con->id->url), con->con->errstr);
 		goto err;
 	}
 	if(reply->type == REDIS_REPLY_ERROR) {
-		LM_ERR("cannot ping server on connection %.*s: %s\n", con->id->url.len,
-				con->id->url.s, reply->str);
+		LM_ERR("cannot ping server on connection %s: %s\n",
+				db_url_hide_pass(&con->id->url), reply->str);
 		goto err;
 	}
 	freeReplyObject(reply);
@@ -314,13 +313,13 @@ int db_redis_connect(km_redis_con_t *con)
 
 	reply = redisCommand(con->con, "SELECT %i", db);
 	if(!reply) {
-		LM_ERR("cannot select db on connection %.*s: %s\n", con->id->url.len,
-				con->id->url.s, con->con->errstr);
+		LM_ERR("cannot select db on connection %s: %s\n",
+				db_url_hide_pass(&con->id->url), con->con->errstr);
 		goto err;
 	}
 	if(reply->type == REDIS_REPLY_ERROR) {
-		LM_ERR("cannot select db on connection %.*s: %s\n", con->id->url.len,
-				con->id->url.s, reply->str);
+		LM_ERR("cannot select db on connection %s: %s\n",
+				db_url_hide_pass(&con->id->url), reply->str);
 		goto err;
 	}
 	freeReplyObject(reply);
@@ -335,23 +334,23 @@ int db_redis_connect(km_redis_con_t *con)
 		reply = redisCommand(con->con, "SCRIPT LOAD %s", SREM_KEY_LUA);
 	}
 	if(!reply) {
-		LM_ERR("failed to load LUA script to server %.*s: %s\n",
-				con->id->url.len, con->id->url.s, con->con->errstr);
+		LM_ERR("failed to load LUA script to server %s: %s\n",
+				db_url_hide_pass(&con->id->url), con->con->errstr);
 		goto err;
 	}
 	if(reply->type == REDIS_REPLY_ERROR) {
-		LM_ERR("failed to load LUA script to server %.*s: %s\n",
-				con->id->url.len, con->id->url.s, reply->str);
+		LM_ERR("failed to load LUA script to server %s: %s\n",
+				db_url_hide_pass(&con->id->url), reply->str);
 		goto err;
 	}
 	if(reply->type != REDIS_REPLY_STRING) {
-		LM_ERR("failed to load LUA script to server %.*s: %i\n",
-				con->id->url.len, con->id->url.s, reply->type);
+		LM_ERR("failed to load LUA script to server %s: %i\n",
+				db_url_hide_pass(&con->id->url), reply->type);
 		goto err;
 	}
 	if(reply->len >= sizeof(con->srem_key_lua)) {
-		LM_ERR("failed to load LUA script to server %.*s: %i >= %i\n",
-				con->id->url.len, con->id->url.s, (int)reply->len,
+		LM_ERR("failed to load LUA script to server %s: %i >= %i\n",
+				db_url_hide_pass(&con->id->url), (int)reply->len,
 				(int)sizeof(con->srem_key_lua));
 		goto err;
 	}
