@@ -33,6 +33,7 @@
 #include "msg_parser.h"
 #include "parse_uri.h"
 #include "../ut.h"
+#include "../trim.h"
 #include "../mem/mem.h"
 
 
@@ -241,6 +242,7 @@ static char *parse_to_param(char *const buffer, const char *const end,
 							default:
 								tmp++;
 						}
+						break;
 					default:
 						LM_ERR("unexpected char [%c] in status %d: [%.*s] .\n",
 								*tmp, status, (int)(tmp - buffer), ZSW(buffer));
@@ -698,8 +700,9 @@ char *parse_addr_spec_ex(char *const buffer, const char *const end,
 			case 0:
 				switch(status) {
 					case URI_OR_TOKEN:
+						foo = tmp;
 					case MAYBE_URI_END:
-						to_b->uri.len = tmp - to_b->uri.s;
+						to_b->uri.len = foo - to_b->uri.s;
 					case END:
 						saved_status = status = END;
 						goto endofheader;
@@ -714,6 +717,12 @@ char *parse_addr_spec_ex(char *const buffer, const char *const end,
 			case '\\':
 				switch(status) {
 					case DISPLAY_QUOTED:
+						if(tmp + 1 >= end) {
+							LM_ERR("unexpected end of data in status %d: "
+								   "[%.*s]\n",
+									status, (int)(tmp - buffer), ZSW(buffer));
+							goto error;
+						}
 						tmp++; /* jump over next char */
 						break;
 					default:
@@ -902,10 +911,10 @@ char *parse_addr_spec_ex(char *const buffer, const char *const end,
 	/* Reached end of buffer */
 	switch(status) {
 		case URI_OR_TOKEN:
+			foo = tmp;
 		case MAYBE_URI_END:
 		case END:
 			saved_status = status;
-			foo = tmp;
 			break;
 		case S_URI_ENCLOSED:
 		case URI_ENCLOSED:
@@ -926,6 +935,8 @@ endofheader:
 			to_b->uri.len = foo - to_b->uri.s;
 		case END:
 			to_b->body.len = tmp - to_b->body.s;
+			/* without the end of line and white spaces before it */
+			trim_trailing(&to_b->body);
 		case E_PARA_VALUE:
 			break;
 		default:
@@ -963,6 +974,7 @@ void free_to_params(struct to_body *const tb)
 		tp = foo;
 	}
 	tb->param_lst = NULL;
+	tb->last_param = NULL;
 }
 
 
