@@ -386,13 +386,13 @@ int check_nonce(auth_body_t *auth, str *secret1, str *secret2,
 		pf = b_nonce.n_small.nid_pf;
 		n_id = ntohl(b_nonce.n_small.nid_i);
 	}
-#ifdef UE_NC
-	if(unlikely(nc_enabled && !(pf & NF_VALID_NC_ID)))
+#ifdef USE_NC
+	if(unlikely(nc_enabled && !(pf & NF_VALID_NC_ID))) {
 		/* nounce count enabled, but nonce is not marked as nonce count ready
 		 * or is too short => either an old nonce (should
 		 * be caught by the ser start time  check) or truncated nonce  */
 		return 4; /* return stale for now */
-}
+	}
 #endif /* USE_NC */
 #ifdef USE_OT_NONCE
 if(unlikely(otn_enabled && !(pf & NF_VALID_OT_ID))) {
