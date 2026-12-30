@@ -4300,6 +4300,7 @@ int ds_add_dst(int group, str *address, int flags, int priority, str *attrs)
 
 error:
 	lock_release(ds_list_write_lock);
+	ds_put_list(cur);
 	ds_free_list(next);
 	return -1;
 }
@@ -5040,6 +5041,7 @@ finish:
 int ds_get_state(int group, str *address, str *iuid)
 {
 	int i = 0;
+	int state = 0;
 	ds_set_t *idx = NULL;
 	str *fmatch;
 	str *vmatch;
@@ -5070,8 +5072,9 @@ int ds_get_state(int group, str *address, str *iuid)
 		if(fmatch->len == vmatch->len
 				&& strncasecmp(fmatch->s, vmatch->s, vmatch->len) == 0) {
 			/* destination address found */
+			state = idx->dlist[i].flags;
 			ds_put_list(list);
-			return idx->dlist[i].flags;
+			return state;
 		}
 		i++;
 	}
@@ -5936,6 +5939,7 @@ int ds_is_active_uri(sip_msg_t *msg, int group, str *uri)
 				if(uri == NULL || uri->s == NULL || uri->len <= 0) {
 					LM_DBG("one destination active: %d %.*s\n", group,
 							list->dlist[j].uri.len, list->dlist[j].uri.s);
+					ds_put_list(g_list);
 					return 1;
 				}
 				if((list->dlist[j].uri.len == uri->len)
@@ -5943,6 +5947,7 @@ int ds_is_active_uri(sip_msg_t *msg, int group, str *uri)
 								== 0)) {
 					LM_DBG("destination active: %d %.*s\n", group,
 							list->dlist[j].uri.len, list->dlist[j].uri.s);
+					ds_put_list(g_list);
 					return 1;
 				}
 			}
