@@ -40,6 +40,7 @@
 
 #include "../../core/str.h"
 #include "../../core/dprint.h"
+#include "../../core/strutils.h"
 #include "../../core/pvar.h"
 #include "../../core/mod_fix.h"
 #include "../../core/parser/parse_uri.h"
@@ -49,6 +50,24 @@
 #include "../../modules/xcap_client/xcap_callbacks.h"
 #include "utils.h"
 #include "pidf.h"
+
+/* check if the id attribute of a rule is the uri of the watcher */
+static int match_rule_uri(char *id, str *uri)
+{
+	str sid;
+
+	sid.s = id;
+	sid.len = strlen(id);
+
+	return cmp_aor_str(&sid, uri) == 0;
+}
+
+/* check if the domain attribute of a rule is the domain of the watcher */
+static int match_rule_domain(char *attr, str *domain)
+{
+	return strlen(attr) == domain->len
+		   && strncasecmp(attr, domain->s, domain->len) == 0;
+}
 
 xmlNodePtr get_rule_node(subs_t *subs, xmlDocPtr xcap_tree)
 {
@@ -92,6 +111,7 @@ xmlNodePtr get_rule_node(subs_t *subs, xmlDocPtr xcap_tree)
 			LM_DBG("found validity tag\n");
 
 			t = time(NULL);
+			valid = 0;
 
 			/* search all from-until pair */
 			for(time_node = validity_node->children; time_node;
@@ -163,8 +183,7 @@ xmlNodePtr get_rule_node(subs_t *subs, xmlDocPtr xcap_tree)
 					LM_ERR("while extracting attribute\n");
 					goto error;
 				}
-				if((strlen(id) == w_uri.len
-						   && (strncmp(id, w_uri.s, w_uri.len) == 0))) {
+				if(match_rule_uri(id, &w_uri)) {
 					apply_rule = 1;
 					xmlFree(id);
 					break;
@@ -186,9 +205,7 @@ xmlNodePtr get_rule_node(subs_t *subs, xmlDocPtr xcap_tree)
 					LM_DBG("No domain attribute to many\n");
 				} else {
 					LM_DBG("<many domain= %s>\n", domain);
-					if((strlen(domain) != subs->from_domain.len
-							   && strncmp(domain, subs->from_domain.s,
-									   subs->from_domain.len))) {
+					if(!match_rule_domain(domain, &subs->from_domain)) {
 						xmlFree(domain);
 						continue;
 					}
@@ -206,8 +223,7 @@ xmlNodePtr get_rule_node(subs_t *subs, xmlDocPtr xcap_tree)
 
 					id = xmlNodeGetAttrContentByName(except_node, "id");
 					if(id != NULL) {
-						if((strlen(id) - 1 == w_uri.len
-								   && (strncmp(id, w_uri.s, w_uri.len) == 0))) {
+						if(match_rule_uri(id, &w_uri)) {
 							xmlFree(id);
 							apply_rule = 0;
 							break;
@@ -221,10 +237,7 @@ xmlNodePtr get_rule_node(subs_t *subs, xmlDocPtr xcap_tree)
 							LM_DBG("Found except domain= %s\n- strlen(domain)= "
 								   "%d\n",
 									domain, (int)strlen(domain));
-							if(strlen(domain) == subs->from_domain.len
-									&& (strncmp(domain, subs->from_domain.s,
-												subs->from_domain.len)
-											== 0)) {
+							if(match_rule_domain(domain, &subs->from_domain)) {
 								LM_DBG("except domain match\n");
 								xmlFree(domain);
 								apply_rule = 0;
