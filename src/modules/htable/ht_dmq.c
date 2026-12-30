@@ -696,10 +696,10 @@ int ht_dmq_handle_sync(srjson_doc_t *jdoc)
 				/* lm > 0: gated apply; lm == 0: old-peer fallback */
 				if(lm > 0) {
 					rc = ht_set_cell_lww(
-							ht, &cname, type, &val, 0, expire - now, lm);
+							ht, &cname, type, &val, 1, expire - now, lm);
 				} else {
 					rc = ht_set_cell_ex(
-							ht, &cname, type, &val, 0, expire - now);
+							ht, &cname, type, &val, 1, expire - now);
 				}
 				if(rc < 0) {
 					LM_WARN("unable to set cell %.*s in table %.*s\n",
