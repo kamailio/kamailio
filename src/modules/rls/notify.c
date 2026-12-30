@@ -625,7 +625,7 @@ error:
 str *rls_notify_extra_hdr(subs_t *subs, char *start_cid, char *boundary_string)
 {
 	str *str_hdr = NULL;
-	int len = 0, expires;
+	int len = 0, expires, size;
 
 	str_hdr = (str *)pkg_malloc(sizeof(str));
 	if(str_hdr == NULL) {
@@ -633,7 +633,12 @@ str *rls_notify_extra_hdr(subs_t *subs, char *start_cid, char *boundary_string)
 	}
 	memset(str_hdr, 0, sizeof(str));
 
-	str_hdr->s = (char *)pkg_malloc(RLS_HDR_LEN * sizeof(char));
+	/* RLS_HDR_LEN covers the fixed text, add the parts of variable length */
+	size = RLS_HDR_LEN + subs->event->name.len + subs->local_contact.len;
+	if(start_cid && boundary_string)
+		size += strlen(start_cid) + strlen(boundary_string);
+
+	str_hdr->s = (char *)pkg_malloc(size * sizeof(char));
 	if(str_hdr->s == NULL) {
 		ERR_MEM(PKG_MEM_STR);
 	}
@@ -685,10 +690,6 @@ str *rls_notify_extra_hdr(subs_t *subs, char *start_cid, char *boundary_string)
 		str_hdr->len += sprintf(str_hdr->s + str_hdr->len,
 				";start=\"<%s>\";boundary=\"%s\"\r\n", start_cid,
 				boundary_string);
-	}
-	if(str_hdr->len > RLS_HDR_LEN) {
-		LM_ERR("buffer size overflow\n");
-		goto error;
 	}
 	str_hdr->s[str_hdr->len] = '\0';
 
@@ -1050,10 +1051,15 @@ char *generate_string(int length)
 char *generate_cid(char *uri, int uri_len)
 {
 	static char cid[512];
-	int len;
+	/* room for the uri: two integers, two dots and the ending zero go around
+	 * it. The time and random parts make the id unique, the uri can be cut. */
+	const int max_uri_len = sizeof(cid) - 2 * INT2STR_MAX_LEN - 3;
 
-	len = sprintf(cid, "%d.%.*s.%d", (int)time(NULL), uri_len, uri, kam_rand());
-	cid[len] = '\0';
+	if(uri_len > max_uri_len)
+		uri_len = max_uri_len;
+
+	snprintf(cid, sizeof(cid), "%d.%.*s.%d", (int)time(NULL), uri_len, uri,
+			kam_rand());
 
 	return cid;
 }

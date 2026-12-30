@@ -34,6 +34,13 @@ str *normalize_sip_uri(const str *uri)
 	static str null_str = {NULL, 0};
 	static char buf[MAX_URI_SIZE];
 
+	/* the unescaped uri is never longer than the escaped one, keep room for
+	 * the prefix and the ending zero */
+	if(uri->len < 0 || uri->len > (int)(sizeof(buf) - (SIP_PREFIX_LEN)-1)) {
+		LM_ERR("URI is too long (%d)\n", uri->len);
+		return &null_str;
+	}
+
 	normalized_uri.s = buf;
 	if(un_escape((str *)uri, &normalized_uri) < 0) {
 		LM_ERR("un-escaping URI\n");
