@@ -549,6 +549,35 @@ static int stirshaken_handle_cache(stir_shaken_context_t *ss,
 	return 0;
 }
 
+/**
+ * Check that PASSporT applies to the current moment in time
+ */
+static int stirshaken_check_iat(
+		stir_shaken_context_t *ss, stir_shaken_passport_t *passport)
+{
+	stir_shaken_error_t error_code = 0;
+
+	if(STIR_SHAKEN_STATUS_OK
+			== stir_shaken_passport_validate_iat_against_freshness(
+					ss, passport, stirshaken_vs_identity_expire_s)) {
+		return 0;
+	}
+
+	stir_shaken_get_error(ss, &error_code);
+
+	if(error_code == STIR_SHAKEN_ERROR_PASSPORT_INVALID_IAT_VALUE_FUTURE) {
+		LM_ERR("PASSporT not valid yet\n");
+	} else if(error_code
+			  == STIR_SHAKEN_ERROR_PASSPORT_INVALID_IAT_VALUE_EXPIRED) {
+		LM_ERR("PASSporT expired\n");
+	} else if(error_code == STIR_SHAKEN_ERROR_PASSPORT_INVALID_IAT) {
+		LM_ERR("PASSporT is missing @iat grant\n");
+	}
+
+	LM_ERR("PASSporT doesn't apply to the current moment in time\n");
+	return -1;
+}
+
 #define STIRSHAKEN_HDR_IDENTITY "Identity"
 #define STIRSHAKEN_HDR_IDENTITY_LEN (sizeof(STIRSHAKEN_HDR_IDENTITY) - 1)
 
@@ -592,24 +621,7 @@ static int ki_stirshaken_check_identity(sip_msg_t *msg)
 		stirshaken_handle_cache(&ss, passport_out, cert_out);
 	}
 
-	// Check that PASSporT applies to the current moment in time
-	if(STIR_SHAKEN_STATUS_OK
-			!= stir_shaken_passport_validate_iat_against_freshness(
-					&ss, passport_out, stirshaken_vs_identity_expire_s)) {
-
-		stir_shaken_error_t error_code = 0;
-		stir_shaken_get_error(&ss, &error_code);
-
-		if(error_code == STIR_SHAKEN_ERROR_PASSPORT_INVALID_IAT_VALUE_FUTURE) {
-			LM_ERR("PASSporT not valid yet\n");
-		} else if(error_code
-				  == STIR_SHAKEN_ERROR_PASSPORT_INVALID_IAT_VALUE_EXPIRED) {
-			LM_ERR("PASSporT expired\n");
-		} else if(error_code == STIR_SHAKEN_ERROR_PASSPORT_INVALID_IAT) {
-			LM_ERR("PASSporT is missing @iat grant\n");
-		}
-
-		LM_ERR("PASSporT doesn't apply to the current moment in time\n");
+	if(stirshaken_check_iat(&ss, passport_out) < 0) {
 		goto fail;
 	}
 
@@ -754,24 +766,7 @@ static int ki_stirshaken_check_identity_with_cert(
 		goto fail;
 	}
 
-	// Check that PASSporT applies to the current moment in time
-	if(STIR_SHAKEN_STATUS_OK
-			!= stir_shaken_passport_validate_iat_against_freshness(
-					&ss, passport_out, stirshaken_vs_identity_expire_s)) {
-
-		stir_shaken_error_t error_code = 0;
-		stir_shaken_get_error(&ss, &error_code);
-
-		if(error_code == STIR_SHAKEN_ERROR_PASSPORT_INVALID_IAT_VALUE_FUTURE) {
-			LM_ERR("PASSporT not valid yet\n");
-		} else if(error_code
-				  == STIR_SHAKEN_ERROR_PASSPORT_INVALID_IAT_VALUE_EXPIRED) {
-			LM_ERR("PASSporT expired\n");
-		} else if(error_code == STIR_SHAKEN_ERROR_PASSPORT_INVALID_IAT) {
-			LM_ERR("PASSporT is missing @iat grant\n");
-		}
-
-		LM_ERR("PASSporT doesn't apply to the current moment in time\n");
+	if(stirshaken_check_iat(&ss, passport_out) < 0) {
 		goto fail;
 	}
 
@@ -858,6 +853,10 @@ static int ki_stirshaken_check_identity_with_key(sip_msg_t *msg, str *keypath)
 					&ss, ibody.s, key, key_len, &passport_out)) {
 		LM_ERR("SIP Identity Header did not pass verification against key\n");
 		stirshaken_print_error_details(&ss);
+		goto fail;
+	}
+
+	if(stirshaken_check_iat(&ss, passport_out) < 0) {
 		goto fail;
 	}
 
