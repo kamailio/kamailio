@@ -1182,6 +1182,23 @@ modparam("dispatcher", "ds_load_mode", 1)
 		</example>
 	</section>
 
+	<section id="dispatcher.p.reload_delta">
+		<title><varname>reload_delta</varname> (int)</title>
+		<para>
+		Obsolete parameter, without any effect. It is still accepted to keep
+		existing configuration files working. Reloads are safe at any interval
+		and are no longer rate limited.
+		</para>
+		<example>
+		<title>Set <varname>reload_delta</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("dispatcher", "reload_delta", 1)
+...
+		</programlisting>
+		</example>
+	</section>
+
 	<section id="dispatcher.p.ds_dns_mode">
 		<title><varname>ds_dns_mode</varname> (int)</title>
 		<para>
