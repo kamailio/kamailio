@@ -84,12 +84,13 @@ int bin_to_base16(char *from, int len, char *to)
  * @param from - buffer containing the input data
  * @param len - the size of from
  * @param to - the output buffer  !!! must have at least len/2 allocated memory
+ * An unpaired last digit is ignored.
  * @returns the written length
  */
 int base16_to_bin(char *from, int len, char *to)
 {
 	int i, j;
-	for(i = 0, j = 0; j < len; i++, j += 2) {
+	for(i = 0, j = 0; j + 1 < len; i++, j += 2) {
 		to[i] = (unsigned char)(HEX_DIGIT(from[j]) << 4
 								| HEX_DIGIT(from[j + 1]));
 	}
