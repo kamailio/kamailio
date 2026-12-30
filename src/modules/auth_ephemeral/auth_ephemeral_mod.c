@@ -262,7 +262,8 @@ static int secret_param(modparam_t _type, void *_val)
 		return -1;
 	}
 
-	LM_INFO("adding %s to secret list\n", (char *)_val);
+	LM_INFO("adding a secret to the list\n");
+	LM_DBG("added secret: %s\n", (char *)_val);
 
 	sval.len = strlen((char *)_val);
 	sval.s = (char *)shm_malloc(sizeof(char) * sval.len);
