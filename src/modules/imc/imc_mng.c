@@ -97,7 +97,7 @@ int imc_htable_destroy(void)
 		irp = _imc_htable[i].rooms;
 		while(irp) {
 			irp_temp = irp->next;
-			imc_del_room(&irp->name, &irp->domain);
+			imc_del_room(irp);
 			irp = irp_temp;
 		}
 	}
@@ -562,57 +562,40 @@ imc_room_p imc_get_room(str *name, str *domain)
 
 /**
  * delete room
+ * - the room has to be locked, as returned by imc_get_room()
+ * - the lock is released here, the room cannot be used afterwards
  */
-int imc_del_room(str *name, str *domain)
+int imc_del_room(imc_room_p room)
 {
-	imc_room_p irp = NULL;
 	imc_member_p imp = NULL, imp_temp = NULL;
-	unsigned int hashid;
 	int hidx;
 
-	if(name == NULL || name->s == NULL || name->len <= 0 || domain == NULL
-			|| domain->s == NULL || domain->len <= 0) {
+	if(room == NULL) {
 		LM_ERR("invalid parameters\n");
 		return -1;
 	}
 
-	hashid = core_case_hash(name, domain, 0);
+	hidx = imc_get_hentry(room->hashid, imc_hash_size);
 
-	hidx = imc_get_hentry(hashid, imc_hash_size);
+	if(room->prev == NULL) {
+		_imc_htable[hidx].rooms = room->next;
+	} else {
+		room->prev->next = room->next;
+	}
+	if(room->next != NULL) {
+		room->next->prev = room->prev;
+	}
+	lock_release(&_imc_htable[hidx].lock);
 
-	lock_get(&_imc_htable[hidx].lock);
-	irp = _imc_htable[hidx].rooms;
-	while(irp) {
-		if(irp->hashid == hashid && irp->name.len == name->len
-				&& irp->domain.len == domain->len
-				&& !strncasecmp(irp->name.s, name->s, name->len)
-				&& !strncasecmp(irp->domain.s, domain->s, domain->len)) {
-			if(irp->prev == NULL) {
-				_imc_htable[hidx].rooms = irp->next;
-			} else {
-				irp->prev->next = irp->next;
-			}
-			if(irp->next != NULL) {
-				irp->next->prev = irp->prev;
-			}
-
-			/* delete members */
-			imp = irp->members;
-			while(imp) {
-				imp_temp = imp->next;
-				shm_free(imp);
-				imp = imp_temp;
-			}
-
-			shm_free(irp);
-
-			goto done;
-		}
-		irp = irp->next;
+	/* delete members */
+	imp = room->members;
+	while(imp) {
+		imp_temp = imp->next;
+		shm_free(imp);
+		imp = imp_temp;
 	}
 
-done:
-	lock_release(&_imc_htable[hidx].lock);
+	shm_free(room);
 
 	return 0;
 }

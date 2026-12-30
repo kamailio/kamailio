@@ -995,6 +995,7 @@ int imc_handle_remove(struct sip_msg *msg, imc_cmd_t *cmd, struct imc_uri *src,
 		struct imc_uri *dst)
 {
 	int rv = -1;
+	int dbret = 0;
 	imc_room_p rm = 0;
 	imc_member_p member = 0;
 	str body;
@@ -1051,19 +1052,22 @@ int imc_handle_remove(struct sip_msg *msg, imc_cmd_t *cmd, struct imc_uri *src,
 	imc_send_message(
 			&rm->uri, &member->uri, build_headers(msg), &msg_user_removed);
 
-	member->flags |= IMC_MEMBER_DELETED;
-	imc_del_member(rm, &user.parsed.user, &user.parsed.host);
-
-	if(db_mode == 2) {
-		if(remove_room_member_from_db(member, rm) < 0) {
-			LM_ERR("failed to remove room member\n");
-			goto error;
-		}
-	}
-
 	body.s = imc_body_buf;
 	body.len = snprintf(body.s, sizeof(imc_body_buf), MSG_USER_LEFT_FMT,
 			STR_FMT(format_uri(member->uri)));
+
+	if(db_mode == 2) {
+		dbret = remove_room_member_from_db(member, rm);
+	}
+
+	/* the member is freed here */
+	imc_del_member(rm, &user.parsed.user, &user.parsed.host);
+	member = NULL;
+
+	if(dbret < 0) {
+		LM_ERR("failed to remove room member\n");
+		goto error;
+	}
 
 	if(body.len < 0) {
 		LM_ERR("Error while building response\n");
@@ -1092,6 +1096,7 @@ int imc_handle_reject(struct sip_msg *msg, imc_cmd_t *cmd, struct imc_uri *src,
 		struct imc_uri *dst)
 {
 	int rv = -1;
+	int dbret = 0;
 	imc_room_p rm = 0;
 	imc_member_p member = 0;
 	struct imc_uri room;
@@ -1125,13 +1130,17 @@ int imc_handle_reject(struct sip_msg *msg, imc_cmd_t *cmd, struct imc_uri *src,
 	LM_DBG("User [%.*s] rejected invitation to room [%.*s]!\n",
 			STR_FMT(&src->uri), STR_FMT(&rm->uri));
 
-	imc_del_member(rm, &src->parsed.user, &src->parsed.host);
-
 	if(db_mode == 2) {
-		if(remove_room_member_from_db(member, rm) < 0) {
-			LM_ERR("failed to remove room member\n");
-			goto error;
-		}
+		dbret = remove_room_member_from_db(member, rm);
+	}
+
+	/* the member is freed here */
+	imc_del_member(rm, &src->parsed.user, &src->parsed.host);
+	member = NULL;
+
+	if(dbret < 0) {
+		LM_ERR("failed to remove room member\n");
+		goto error;
 	}
 
 	rv = 0;
@@ -1305,6 +1314,7 @@ int imc_handle_leave(struct sip_msg *msg, imc_cmd_t *cmd, struct imc_uri *src,
 		struct imc_uri *dst)
 {
 	int rv = -1;
+	int dbret = 0;
 	imc_room_p rm = 0;
 	imc_member_p member = 0;
 	str body;
@@ -1350,14 +1360,17 @@ int imc_handle_leave(struct sip_msg *msg, imc_cmd_t *cmd, struct imc_uri *src,
 	if(body.len >= sizeof(imc_body_buf))
 		LM_ERR("Truncated message '%.*s'\n", STR_FMT(&body));
 
-	member->flags |= IMC_MEMBER_DELETED;
-	imc_del_member(rm, &src->parsed.user, &src->parsed.host);
-
 	if(db_mode == 2) {
-		if(remove_room_member_from_db(member, rm) < 0) {
-			LM_ERR("failed to remove room member\n");
-			goto error;
-		}
+		dbret = remove_room_member_from_db(member, rm);
+	}
+
+	/* the member is freed here */
+	imc_del_member(rm, &src->parsed.user, &src->parsed.host);
+	member = NULL;
+
+	if(dbret < 0) {
+		LM_ERR("failed to remove room member\n");
+		goto error;
 	}
 
 done:
@@ -1419,9 +1432,8 @@ int imc_handle_destroy(struct sip_msg *msg, imc_cmd_t *cmd, struct imc_uri *src,
 	}
 
 	LM_DBG("Deleting room [%.*s] from htable\n", STR_FMT(&room.uri));
-	imc_del_room(&room.parsed.user, &room.parsed.host);
-
-	imc_release_room(rm);
+	/* it releases the lock of the room */
+	imc_del_room(rm);
 	rm = NULL;
 
 	rv = 0;
@@ -1621,7 +1633,7 @@ int imc_handle_modify(struct sip_msg *msg, imc_cmd_t *cmd, struct imc_uri *src,
 	member = imc_get_member(rm, &user.parsed.user, &user.parsed.host);
 	if(member == NULL) {
 		LM_ERR("User [%.*s] is not member of room [%.*s]!\n",
-				STR_FMT(&member->uri), STR_FMT(&room.uri));
+				STR_FMT(&user.uri), STR_FMT(&room.uri));
 		goto error;
 	}
 

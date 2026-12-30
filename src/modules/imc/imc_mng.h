@@ -120,7 +120,7 @@ int imc_del_member(imc_room_p room, str *user, str *domain);
 
 imc_room_p imc_add_room(str *name, str *domain, int flags);
 imc_room_p imc_get_room(str *name, str *domain);
-int imc_del_room(str *name, str *domain);
+int imc_del_room(imc_room_p room);
 int imc_release_room(imc_room_p room);
 
 int imc_htable_init(void);
