@@ -64,6 +64,9 @@ http_m_time_t ah_time = {0};
 async_http_worker_t *workers = NULL;
 int num_workers = 1;
 
+/* the worker run by this process, NULL in the other processes */
+static async_http_worker_t *own_worker = NULL;
+
 struct query_params ah_params;
 unsigned int q_idx;
 char q_id[MAX_ID_LEN + 1];
@@ -97,6 +100,7 @@ int async_http_init_worker(int prank, async_http_worker_t *worker)
 void async_http_run_worker(async_http_worker_t *worker)
 {
 	int ret;
+	own_worker = worker;
 	init_http_multi(worker->evbase, worker->g);
 	ret = event_base_dispatch(worker->evbase);
 	LM_ERR("event base dispatch failed - ret: %d (errno: %d - %s)\n", ret,
@@ -294,32 +298,14 @@ done:
 	return;
 }
 
-void notification_socket_cb(int fd, short event, void *arg)
+static void dispatch_query(async_query_t *aq)
 {
-	(void)fd;	 /* unused */
-	(void)event; /* unused */
-	const async_http_worker_t *worker = (async_http_worker_t *)arg;
-
-	int received;
 	int i, len;
-	async_query_t *aq;
 	int dispatched = 0;
 
 	http_m_params_t query_params;
 
 	str query;
-
-	if((received = recvfrom(worker->notication_socket[0], &aq,
-				sizeof(async_query_t *), 0, NULL, 0))
-			< 0) {
-		LM_ERR("failed to read from socket (%d: %s)\n", errno, strerror(errno));
-		return;
-	}
-
-	if(received != sizeof(async_query_t *)) {
-		LM_ERR("invalid query size %d\n", received);
-		return;
-	}
 
 	query = ((str)aq->query);
 
@@ -459,6 +445,38 @@ done:
 	}
 
 	return;
+}
+
+void notification_socket_cb(int fd, short event, void *arg)
+{
+	(void)fd;	 /* unused */
+	(void)event; /* unused */
+	const async_http_worker_t *worker = (async_http_worker_t *)arg;
+
+	int received;
+	async_query_t *aq;
+
+	if((received = recvfrom(worker->notication_socket[0], &aq,
+				sizeof(async_query_t *), 0, NULL, 0))
+			< 0) {
+		LM_ERR("failed to read from socket (%d: %s)\n", errno, strerror(errno));
+		return;
+	}
+
+	if(received != sizeof(async_query_t *)) {
+		LM_ERR("invalid query size %d\n", received);
+		return;
+	}
+
+	dispatch_query(aq);
+}
+
+static void own_query_cb(int fd, short event, void *arg)
+{
+	(void)fd;	 /* unused */
+	(void)event; /* unused */
+
+	dispatch_query((async_query_t *)arg);
 }
 
 int init_socket(async_http_worker_t *worker)
@@ -679,6 +697,21 @@ int async_push_query(async_query_t *aq)
 	str query;
 
 	query = ((str)aq->query);
+
+	if(own_worker != NULL) {
+		/* A worker must not write to the notification sockets: when they are
+		 * full it would wait for a reader that is itself (or another worker
+		 * waiting for this one). Run the query from its own event loop. */
+		if(event_base_once(
+				   own_worker->evbase, -1, EV_TIMEOUT, own_query_cb, aq, NULL)
+				< 0) {
+			LM_ERR("failed to schedule the query in the async worker\n");
+			return -1;
+		}
+		LM_DBG("query scheduled [%.*s] (%p) in its own worker\n", query.len,
+				query.s, aq);
+		return 0;
+	}
 
 	worker = rr++ % num_workers;
 	len = write(
