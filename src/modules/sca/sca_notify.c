@@ -156,20 +156,23 @@ static int sca_notify_append_subscription_state_header(
 
 	sca_subscription_state_to_str(sub->state, &state_str);
 	len = snprintf(hdrbuf, maxlen, "Subscription-State: %s", state_str.s);
-	if(len >= maxlen) {
+	if(len < 0 || len >= maxlen) {
 		goto error;
 	}
 	total += len;
 
 	if(ttl > 0) {
 		len = snprintf(hdrbuf + total, maxlen - total, ";expires=%d", ttl);
-		if(len >= maxlen) {
+		if(len < 0 || len >= maxlen - total) {
 			goto error;
 		}
 		total += len;
 	}
 
 	len = snprintf(hdrbuf + total, maxlen - total, "%s", CRLF);
+	if(len < 0 || len >= maxlen - total) {
+		goto error;
+	}
 	total += len;
 
 	return (total);
