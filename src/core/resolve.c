@@ -424,12 +424,18 @@ struct hostent *_resolvehost(char *name)
 struct dns_counters_h dns_cnts_h;
 counter_def_t dns_cnt_defs[] = {
 		{&dns_cnts_h.failed_dns_req, "failed_dns_request", 0, 0, 0,
-				"incremented each time a DNS request has failed."},
+				"incremented each time a DNS request did not complete "
+				"successfully (timeout, SERVFAIL, or another transport "
+				"or resolver error)."},
 		{&dns_cnts_h.slow_dns_req, "slow_dns_request", 0, 0, 0,
 				"incremented each time a DNS request took longer than "
 				"dns_slow_query_ms."},
 		{&dns_cnts_h.total_dns_req, "total_dns_request", 0, 0, 0,
 				"incremented each time a DNS request is attempted."},
+		{&dns_cnts_h.dns_negative_reply, "dns_negative_reply", 0, 0, 0,
+				"incremented each time a negative reply "
+				"was received: the name does not exist (NXDOMAIN) "
+				"or has no records of the queried type (NO_DATA)."},
 		{0, 0, 0, 0, 0, 0}};
 
 
@@ -1229,7 +1235,12 @@ struct rdata *get_record(char *name, int type, int flags)
 				query_name, ksr_dns_type_name((unsigned short)type), type,
 				resolver_error, ksr_dns_herror_name(resolver_error));
 		LM_DBG("lookup(%s, %d) failed\n", name, type);
-		goto not_found;
+		if(resolver_error == HOST_NOT_FOUND || resolver_error == NO_DATA) {
+			counter_inc(dns_cnts_h.dns_negative_reply);
+		} else {
+			counter_inc(dns_cnts_h.failed_dns_req);
+		}
+		return 0;
 	} else if(unlikely(size > sizeof(buff)))
 		size = sizeof(buff);
 	head = rd = 0;
@@ -1560,7 +1571,6 @@ error:
 	LM_ERR("get_record\n");
 	if(head)
 		free_rdata_list(head);
-not_found:
 	/* increment error counter */
 	counter_inc(dns_cnts_h.failed_dns_req);
 	return 0;

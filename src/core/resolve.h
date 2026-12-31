@@ -67,13 +67,14 @@
 #define RES_ONLY_TYPE 1 /* return only the specified type records */
 #define RES_AR 2		/* return also the additional records */
 
-/* counter for failed/slow DNS requests
+/* counters for DNS resolver statistics
 */
 struct dns_counters_h
 {
 	counter_handle_t failed_dns_req;
 	counter_handle_t slow_dns_req;
 	counter_handle_t total_dns_req;
+	counter_handle_t dns_negative_reply;
 };
 
 extern struct dns_counters_h dns_cnts_h;
