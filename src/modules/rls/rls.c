@@ -33,6 +33,7 @@
 #include <time.h>
 
 #include "../../core/pt.h"
+#include "../../core/url_mask.h"
 #include "../../lib/srdb1/db.h"
 #include "../../core/sr_module.h"
 #include "../../core/dprint.h"
@@ -399,23 +400,42 @@ static int mod_init(void)
 		return -1;
 	}
 
-	LM_DBG("db_url=%s/%d/%p\n", ZSW(db_url.s), db_url.len, db_url.s);
+	{
+		char _murl[1024];
+		LM_DBG("db_url=%s\n",
+				url_mask_password(db_url.s, db_url.len, _murl, sizeof(_murl))
+								>= 0
+						? _murl
+						: "(url omitted)");
+	}
 
 	if(xcap_db_url.len == 0) {
 		xcap_db_url.s = db_url.s;
 		xcap_db_url.len = db_url.len;
 	}
 
-	LM_DBG("db_url=%s/%d/%p\n", ZSW(xcap_db_url.s), xcap_db_url.len,
-			xcap_db_url.s);
+	{
+		char _murl[1024];
+		LM_DBG("db_url=%s\n", url_mask_password(xcap_db_url.s, xcap_db_url.len,
+									  _murl, sizeof(_murl))
+											  >= 0
+									  ? _murl
+									  : "(url omitted)");
+	}
 
 	if(rlpres_db_url.len == 0) {
 		rlpres_db_url.s = db_url.s;
 		rlpres_db_url.len = db_url.len;
 	}
 
-	LM_DBG("db_url=%s/%d/%p\n", ZSW(rlpres_db_url.s), rlpres_db_url.len,
-			rlpres_db_url.s);
+	{
+		char _murl[1024];
+		LM_DBG("db_url=%s\n", url_mask_password(rlpres_db_url.s,
+									  rlpres_db_url.len, _murl, sizeof(_murl))
+											  >= 0
+									  ? _murl
+									  : "(url omitted)");
+	}
 
 
 	/* binding to mysql module  */

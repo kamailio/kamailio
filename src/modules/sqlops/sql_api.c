@@ -27,6 +27,7 @@
 
 
 #include "../../core/mem/mem.h"
+#include "../../core/url_mask.h"
 #include "../../core/dprint.h"
 #include "../../core/hashes.h"
 #include "../../core/ut.h"
@@ -654,7 +655,13 @@ int sql_parse_param(char *val)
 	tok.s = p;
 	tok.len = in.len + (int)(in.s - p);
 
-	LM_DBG("cname: [%.*s] url: [%.*s]\n", name.len, name.s, tok.len, tok.s);
+	{
+		char _murl[1024];
+		LM_DBG("cname: [%.*s] url: [%s]\n", name.len, name.s,
+				url_mask_password(tok.s, tok.len, _murl, sizeof(_murl)) >= 0
+						? _murl
+						: "(url omitted)");
+	}
 
 	return sql_init_con(&name, &tok);
 error:

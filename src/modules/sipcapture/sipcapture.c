@@ -54,6 +54,7 @@
 #include <netinet/udp.h>
 
 #include "../../core/sr_module.h"
+#include "../../core/url_mask.h"
 #include "../../core/dprint.h"
 #include "../../core/events.h"
 #include "../../core/ut.h"
@@ -606,9 +607,16 @@ int capture_mode_set_params(_capture_mode_data_t *n, str *params)
 
 			if(db_bind_mod(&n->db_url, &db_funcs)) {
 
-				LM_ERR("parsing capture_mode: could not bind db funcs for "
-					   "url:[%.*s]\n",
-						n->db_url.len, n->db_url.s);
+				{
+					char _murl[1024];
+					LM_ERR("parsing capture_mode: could not bind db funcs for "
+						   "url:[%s]\n",
+							url_mask_password(n->db_url.s, n->db_url.len, _murl,
+									sizeof(_murl))
+											>= 0
+									? _murl
+									: "(url omitted)");
+				}
 				goto error;
 			}
 			n->db_funcs = db_funcs;
@@ -1401,9 +1409,16 @@ static int child_init(int rank)
 		}
 		c->db_con = c->db_funcs.init(&c->db_url);
 		if(!c->db_con) {
-			LM_ERR("unable to connect to database [%.*s] from capture_mode "
-				   "param.\n",
-					c->db_url.len, c->db_url.s);
+			{
+				char _murl[1024];
+				LM_ERR("unable to connect to database [%s] from capture_mode "
+					   "param.\n",
+						url_mask_password(c->db_url.s, c->db_url.len, _murl,
+								sizeof(_murl))
+										>= 0
+								? _murl
+								: "(url omitted)");
+			}
 			return -1;
 		}
 		if(c->mtmode == mode_round_robin && rank > 0) {

@@ -54,6 +54,7 @@
 #include "../../core/sr_module.h"
 #include "../../core/mem/mem.h"
 #include "../../core/ut.h"
+#include "../../core/url_mask.h"
 #include "../../core/globals.h"
 #include "db_cap.h"
 #include "db_id.h"
@@ -311,7 +312,14 @@ db1_con_t *db_do_init2(const str *url, void *(*new_connection)(struct db_id *),
 
 	id = new_db_id(url, pooling);
 	if(!id) {
-		LM_ERR("cannot parse URL '%.*s'\n", url->len, url->s);
+		{
+			char _murl[1024];
+			LM_ERR("cannot parse URL '%s'\n",
+					url_mask_password(url->s, url->len, _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 		goto err;
 	}
 

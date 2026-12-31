@@ -34,6 +34,7 @@
 #include "../../core/resolve.h"
 #include "../../core/pt.h"
 #include "../../core/ut.h"
+#include "../../core/url_mask.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -378,7 +379,14 @@ struct db_id *new_db_id(const str *url, db_pooling_t pooling)
 	memset(ptr, 0, sizeof(struct db_id) + url->len + 1);
 
 	if(parse_db_url(ptr, url) < 0) {
-		LM_ERR("error while parsing database URL: '%.*s' \n", url->len, url->s);
+		{
+			char _murl[1024];
+			LM_ERR("error while parsing database URL: '%s' \n",
+					url_mask_password(url->s, url->len, _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 		goto err;
 	}
 

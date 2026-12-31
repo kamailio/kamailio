@@ -25,6 +25,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "../../core/mem/mem.h"
+#include "../../core/url_mask.h"
 #include "../../core/dprint.h"
 #include "asynch.h"
 #include "ora_con.h"
@@ -61,7 +62,14 @@ ora_con_t *db_oracle_new_connection(const struct db_id *id)
 	}
 	if(uri_len >= sizeof(buf))
 		goto bad_param;
-	LM_DBG("opening connection: oracle://xxxx:xxxx@%s\n", buf);
+	{
+		char _murl[1024];
+		LM_DBG("opening connection: %s\n",
+				url_mask_password(id->url.s, id->url.len, _murl, sizeof(_murl))
+								>= 0
+						? _murl
+						: "(url omitted)");
+	}
 
 	con = (ora_con_t *)pkg_malloc(sizeof(*con) + uri_len + 1);
 	if(!con) {

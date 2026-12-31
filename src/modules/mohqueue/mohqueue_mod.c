@@ -20,6 +20,7 @@
  */
 
 #include <sys/types.h>
+#include "../../core/url_mask.h"
 #include <stdlib.h>
 
 #include "mohqueue_mod.h"
@@ -260,13 +261,28 @@ static int init_db(void)
 
 	str *pdb_url = &pmod_data->pcfg->db_url;
 	if(db_bind_mod(pdb_url, pmod_data->pdb)) {
-		LM_ERR("Unable to bind DB API using %s!\n", pdb_url->s);
+		{
+			char _murl[1024];
+			LM_ERR("Unable to bind DB API using %s!\n",
+					url_mask_password(
+							pdb_url->s, pdb_url->len, _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 		return 0;
 	}
 	db_func_t *pdb = pmod_data->pdb;
 	if(!DB_CAPABILITY((*pdb), DB_CAP_ALL)) {
-		LM_ERR("Selected database %s lacks required capabilities!\n",
-				pdb_url->s);
+		{
+			char _murl[1024];
+			LM_ERR("Selected database %s lacks required capabilities!\n",
+					url_mask_password(
+							pdb_url->s, pdb_url->len, _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 		return 0;
 	}
 	db1_con_t *pconn = mohq_dbconnect();

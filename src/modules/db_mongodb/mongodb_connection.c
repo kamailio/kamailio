@@ -23,6 +23,7 @@
 #include "../../core/mem/mem.h"
 #include "../../core/dprint.h"
 #include "../../core/ut.h"
+#include "../../core/url_mask.h"
 #include "mongodb_connection.h"
 
 /*! \brief
@@ -50,11 +51,26 @@ km_mongodb_con_t *db_mongodb_new_connection(const struct db_id *id)
 	mongoc_init();
 	ptr->con = mongoc_client_new(id->url.s);
 	if(!ptr->con) {
-		LM_ERR("cannot open connection: %.*s\n", id->url.len, id->url.s);
+		{
+			char _murl[1024];
+			LM_ERR("cannot open connection: %s\n",
+					url_mask_password(
+							id->url.s, id->url.len, _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 		goto err;
 	}
 
-	LM_DBG("connection open to: %.*s\n", id->url.len, id->url.s);
+	{
+		char _murl[1024];
+		LM_DBG("connection open to: %s\n",
+				url_mask_password(id->url.s, id->url.len, _murl, sizeof(_murl))
+								>= 0
+						? _murl
+						: "(url omitted)");
+	}
 
 	ptr->id = (struct db_id *)id;
 	return ptr;

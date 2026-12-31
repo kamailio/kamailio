@@ -27,6 +27,7 @@
 #include "domain_mod.h"
 #include <stdio.h>
 #include "../../core/mem/shm_mem.h"
+#include "../../core/url_mask.h"
 #include "../../core/mem/mem.h"
 #include "../../core/sr_module.h"
 #include "../../core/pvar.h"
@@ -166,7 +167,15 @@ static int mod_init(void)
 
 	/* Bind database */
 	if(domain_db_bind(&d_db_url)) {
-		LM_DBG("Usign db_url [%.*s]\n", d_db_url.len, d_db_url.s);
+		{
+			char _murl[1024];
+			LM_DBG("Usign db_url [%s]\n",
+					url_mask_password(
+							d_db_url.s, d_db_url.len, _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 		LM_ERR("no database module found. Have you configure"
 			   " the \"db_url\" modparam properly?\n");
 		return -1;

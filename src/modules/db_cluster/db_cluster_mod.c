@@ -23,6 +23,7 @@
  */
 
 #include "../../core/sr_module.h"
+#include "../../core/url_mask.h"
 #include "../../core/dprint.h"
 #include "../../core/rpc_lookup.h"
 #include "../../lib/srdb1/db.h"
@@ -172,6 +173,8 @@ static void dbcl_rpc_list_connections(rpc_t *rpc, void *c)
 	void *handle;
 	dbcl_cls_t *cls = NULL;
 	str cluster;
+	str _murl;
+	char *_mbuf;
 	int i, j;
 	unsigned int ticks;
 
@@ -206,15 +209,34 @@ static void dbcl_rpc_list_connections(rpc_t *rpc, void *c)
 				else
 					ticks = 0;
 
+				/* the reply must not carry the connection password:
+				 * hand the RPC a masked copy of the URL */
+				_mbuf = (char *)pkg_malloc(
+						cls->rlist[i].clist[j]->db_url.len + 1);
+				if(_mbuf == NULL) {
+					PKG_MEM_ERROR;
+					goto error;
+				}
+				_murl.len = url_mask_password(cls->rlist[i].clist[j]->db_url.s,
+						cls->rlist[i].clist[j]->db_url.len, _mbuf,
+						cls->rlist[i].clist[j]->db_url.len + 1);
+				if(_murl.len < 0) {
+					pkg_free(_mbuf);
+					goto error;
+				}
+				_murl.s = _mbuf;
+
 				if(rpc->struct_add(handle, "SSdSdd", "connection",
-						   &cls->rlist[i].clist[j]->name, "url",
-						   &cls->rlist[i].clist[j]->db_url, "flags",
-						   cls->rlist[i].clist[j]->flags, "state",
+						   &cls->rlist[i].clist[j]->name, "url", &_murl,
+						   "flags", cls->rlist[i].clist[j]->flags, "state",
 						   dbcl_get_status_str(
 								   cls->rlist[i].clist[j]->sinfo->state),
 						   "ticks", ticks, "ref", cls->ref)
-						< 0)
+						< 0) {
+					pkg_free(_mbuf);
 					goto error;
+				}
+				pkg_free(_mbuf);
 			}
 		}
 	}

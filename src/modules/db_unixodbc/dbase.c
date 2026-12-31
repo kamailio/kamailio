@@ -169,7 +169,14 @@ void db_unixodbc_async_exec_task(void *param)
 	dbc = db_unixodbc_init(&p[0]);
 
 	if(dbc == NULL) {
-		LM_ERR("failed to open connection for [%.*s]\n", p[0].len, p[0].s);
+		{
+			char _murl[1024];
+			LM_ERR("failed to open connection for [%s]\n",
+					url_mask_password(p[0].s, p[0].len, _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 		return;
 	}
 	if(db_unixodbc_submit_query(dbc, &p[1]) < 0) {

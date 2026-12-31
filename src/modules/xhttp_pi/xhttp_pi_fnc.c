@@ -31,6 +31,7 @@
 #include <libxml/parser.h>
 
 #include "../../core/str.h"
+#include "../../core/url_mask.h"
 #include "../../core/ut.h"
 #include "../../lib/srdb1/db_ut.h"
 #include "../../core/mem/mem.h"
@@ -621,14 +622,31 @@ int ph_getDbUrlNodes(
 						&& strncmp(ph_db_urls[i].db_url.s, db_urls->db_url.s,
 								   db_urls->db_url.len)
 								   == 0) {
-					LM_ERR("duplicated %s [%.*s]\n", XHTTP_PI_XML_DB1_URL_NODE,
-							db_urls->db_url.len, db_urls->db_url.s);
+					{
+						char _murl[1024];
+						LM_ERR("duplicated %s [%s]\n",
+								XHTTP_PI_XML_DB1_URL_NODE,
+								url_mask_password(db_urls->db_url.s,
+										db_urls->db_url.len, _murl,
+										sizeof(_murl))
+												>= 0
+										? _murl
+										: "(url omitted)");
+					}
 					return -1;
 				}
 			}
 			/* */
-			LM_DBG("got node [%s]->[%.*s][%.*s]\n", node->name, db_urls->id.len,
-					db_urls->id.s, db_urls->db_url.len, db_urls->db_url.s);
+			{
+				char _murl[1024];
+				LM_DBG("got node [%s]->[%.*s][%s]\n", node->name,
+						db_urls->id.len, db_urls->id.s,
+						url_mask_password(db_urls->db_url.s,
+								db_urls->db_url.len, _murl, sizeof(_murl))
+										>= 0
+								? _murl
+								: "(url omitted)");
+			}
 			/* */
 			_ph_framework_data->ph_db_urls_size++;
 		}
@@ -639,9 +657,16 @@ int ph_getDbUrlNodes(
 	}
 	/* */
 	for(i = 0; i < _ph_framework_data->ph_db_urls_size; i++) {
-		LM_DBG("got node %s [%d][%.*s][%.*s]\n", XHTTP_PI_XML_DB1_URL_NODE, i,
-				ph_db_urls[i].id.len, ph_db_urls[i].id.s,
-				ph_db_urls[i].db_url.len, ph_db_urls[i].db_url.s);
+		{
+			char _murl[1024];
+			LM_DBG("got node %s [%d][%.*s][%s]\n", XHTTP_PI_XML_DB1_URL_NODE, i,
+					ph_db_urls[i].id.len, ph_db_urls[i].id.s,
+					url_mask_password(ph_db_urls[i].db_url.s,
+							ph_db_urls[i].db_url.len, _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 	}
 
 	/* */
@@ -946,11 +971,19 @@ int ph_getDbTables(
 	}
 	/* */
 	for(i = 0; i < _ph_framework_data->ph_db_tables_size; i++) {
-		LM_DBG("got node %s [%d][%.*s]->[%.*s/%.*s]\n",
-				XHTTP_PI_XML_DB1_TABLE_NODE, i, ph_db_tables[i].id.len,
-				ph_db_tables[i].id.s, ph_db_tables[i].db_url->db_url.len,
-				ph_db_tables[i].db_url->db_url.s, ph_db_tables[i].name.len,
-				ph_db_tables[i].name.s);
+		{
+			char _murl[1024];
+			LM_DBG("got node %s [%d][%.*s]->[%.*s/%s]\n",
+					XHTTP_PI_XML_DB1_TABLE_NODE, i, ph_db_tables[i].id.len,
+					ph_db_tables[i].id.s, ph_db_tables[i].db_url->db_url.len,
+					url_mask_password(ph_db_tables[i].db_url->db_url.s,
+							ph_db_tables[i].db_url->db_url.len, _murl,
+							sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)",
+					ph_db_tables[i].name.len, ph_db_tables[i].name.s);
+		}
 		db_tables = &ph_db_tables[i];
 		for(j = 0; j < db_tables->cols_size; j++) {
 			LM_DBG("got node %s [%.*s][%d]\n", XHTTP_PI_XML_COLUMN_NODE,

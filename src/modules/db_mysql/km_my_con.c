@@ -38,6 +38,7 @@
 #endif
 
 #include "../../core/mem/mem.h"
+#include "../../core/url_mask.h"
 #include "../../core/dprint.h"
 #include "../../core/ut.h"
 #include "db_mysql.h"
@@ -114,12 +115,13 @@ struct my_con *db_mysql_new_connection(const struct db_id *id)
 		host = id->host;
 	}
 
-	if(id->port) {
-		LM_DBG("opening connection: mysql://xxxx:xxxx@%s:%d/%s\n", ZSW(host),
-				id->port, ZSW(id->database));
-	} else {
-		LM_DBG("opening connection: mysql://xxxx:xxxx@%s/%s\n", ZSW(host),
-				ZSW(id->database));
+	{
+		char _murl[1024];
+		LM_DBG("opening connection: %s\n",
+				url_mask_password(id->url.s, id->url.len, _murl, sizeof(_murl))
+								>= 0
+						? _murl
+						: "(url omitted)");
 	}
 
 	// set connect, read and write timeout, the value counts three times

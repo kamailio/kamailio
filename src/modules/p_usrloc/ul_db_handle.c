@@ -27,6 +27,7 @@
 #include "ul_db_watch.h"
 #include "config.h"
 #include "../../core/crc.h"
+#include "../../core/url_mask.h"
 
 static ul_db_handle_list_t *db_handles = NULL;
 
@@ -211,9 +212,22 @@ int refresh_handle(
 static int release_handle(ul_db_handle_t *handle)
 {
 	int i;
-	LM_NOTICE("deactivating handle id %i, db 1:  %.*s, db2:  %.*s\n",
-			handle->id, handle->db[0].url.len, handle->db[0].url.s,
-			handle->db[1].url.len, handle->db[1].url.s);
+	{
+		char _murl1[1024];
+		char _murl2[1024];
+		LM_NOTICE("deactivating handle id %i, db 1:  %s, db2:  %s\n",
+				handle->id,
+				url_mask_password(handle->db[0].url.s, handle->db[0].url.len,
+						_murl1, sizeof(_murl1))
+								>= 0
+						? _murl1
+						: "(url omitted)",
+				url_mask_password(handle->db[1].url.s, handle->db[1].url.len,
+						_murl2, sizeof(_murl2))
+								>= 0
+						? _murl2
+						: "(url omitted)");
+	}
 	for(i = 0; i < DB_NUM; i++) {
 		if(handle->db[i].dbh) {
 			handle->db[i].dbf.close(handle->db[i].dbh);
@@ -226,9 +240,21 @@ static int release_handle(ul_db_handle_t *handle)
 
 static int activate_handle(ul_db_handle_t *handle)
 {
-	LM_NOTICE("activating handle id %i, db 1: %.*s, db2: %.*s\n", handle->id,
-			handle->db[0].url.len, handle->db[0].url.s, handle->db[1].url.len,
-			handle->db[1].url.s);
+	{
+		char _murl1[1024];
+		char _murl2[1024];
+		LM_NOTICE("activating handle id %i, db 1: %s, db2: %s\n", handle->id,
+				url_mask_password(handle->db[0].url.s, handle->db[0].url.len,
+						_murl1, sizeof(_murl1))
+								>= 0
+						? _murl1
+						: "(url omitted)",
+				url_mask_password(handle->db[1].url.s, handle->db[1].url.len,
+						_murl2, sizeof(_murl2))
+								>= 0
+						? _murl2
+						: "(url omitted)");
+	}
 	handle->active = 1;
 	return ul_register_watch_db(handle->id);
 }
@@ -392,14 +418,21 @@ int check_handle(db_func_t *dbf, db1_con_t *dbh, ul_db_handle_t *handle)
 	refresh_handle(handle, &_pusrl_db_tmp, 1);
 	for(i = 0; i < DB_NUM; i++) {
 		if(handle->db[i].url.len > 0) {
-			LM_INFO("checking id %i no %i, url %.*s, status %s\n", handle->id,
-					handle->db[i].no, handle->db[i].url.len,
-					handle->db[i].url.s,
-					(handle->db[i].status == DB_ON
-									? "ON"
-									: (handle->db[i].status == DB_OFF
-													? "OFF"
-													: "DEACTIVATED")));
+			{
+				char _murl[1024];
+				LM_INFO("checking id %i no %i, url %s, status %s\n", handle->id,
+						handle->db[i].no,
+						url_mask_password(handle->db[i].url.s,
+								handle->db[i].url.len, _murl, sizeof(_murl))
+										>= 0
+								? _murl
+								: "(url omitted)",
+						(handle->db[i].status == DB_ON
+										? "ON"
+										: (handle->db[i].status == DB_OFF
+														? "OFF"
+														: "DEACTIVATED")));
+			}
 			if(handle->db[i].status == DB_OFF) {
 				tmpurl.len = handle->db[i].url.len;
 				tmpurl.s = handle->db[i].url.s;
@@ -415,9 +448,17 @@ int check_handle(db_func_t *dbf, db1_con_t *dbh, ul_db_handle_t *handle)
 						set_must_reconnect();
 					}
 				} else {
-					LM_NOTICE("%s: db id %i, no %i url %.*s is still down\n",
-							__FUNCTION__, handle->id, handle->db[i].no,
-							handle->db[i].url.len, handle->db[i].url.s);
+					{
+						char _murl[1024];
+						LM_NOTICE("%s: db id %i, no %i url %s is still down\n",
+								__FUNCTION__, handle->id, handle->db[i].no,
+								url_mask_password(handle->db[i].url.s,
+										handle->db[i].url.len, _murl,
+										sizeof(_murl))
+												>= 0
+										? _murl
+										: "(url omitted)");
+					}
 				}
 			} else if((handle->db[i].status == DB_ON) && handle->db[i].dbh) {
 				if((handle->db[i].failover_time
@@ -459,6 +500,7 @@ static void free_handle(ul_db_handle_list_t *element)
 static int check_status(ul_db_handle_t *a, ul_db_handle_t *b)
 {
 	int i;
+	char _murl[1024];
 	if(!a->active) {
 		LM_NOTICE("id %i is inactive\n", a->id);
 		return -1;
@@ -473,27 +515,48 @@ static int check_status(ul_db_handle_t *a, ul_db_handle_t *b)
 	}
 	for(i = 0; i < DB_NUM; i++) {
 		if(strcmp(a->db[i].url.s, b->db[i].url.s) != 0) {
-			LM_NOTICE(
-					"id %i, db %s has different url\n", a->id, a->db[i].url.s);
+			LM_NOTICE("id %i, db %s has different url\n", a->id,
+					url_mask_password(a->db[i].url.s, a->db[i].url.len, _murl,
+							sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
 			return -1;
 		}
 		if(a->db[i].status != b->db[i].status) {
 			LM_NOTICE("id %i, db %s has different status\n", a->id,
-					a->db[i].url.s);
+					url_mask_password(a->db[i].url.s, a->db[i].url.len, _murl,
+							sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
 			return -1;
 		}
 		if(a->db[i].no != b->db[i].no) {
-			LM_NOTICE("id %i, db %s has different no\n", a->id, a->db[i].url.s);
+			LM_NOTICE("id %i, db %s has different no\n", a->id,
+					url_mask_password(a->db[i].url.s, a->db[i].url.len, _murl,
+							sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
 			return -1;
 		}
 		if((a->db[i].status == DB_ON) && (!a->db[i].dbh)) {
 			LM_NOTICE("id %i, db %s has inconsistent status (1)\n", a->id,
-					a->db[i].url.s);
+					url_mask_password(a->db[i].url.s, a->db[i].url.len, _murl,
+							sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
 			return -1;
 		}
 		if((a->db[i].status == DB_OFF) && (a->db[i].dbh)) {
 			LM_NOTICE("id %i, db %s has inconsistent status (2)\n", a->id,
-					a->db[i].url.s);
+					url_mask_password(a->db[i].url.s, a->db[i].url.len, _murl,
+							sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
 			return -1;
 		}
 	}

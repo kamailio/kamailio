@@ -31,6 +31,7 @@
 #include <time.h>
 
 #include "../../core/sr_module.h"
+#include "../../core/url_mask.h"
 #include "../../core/parser/parse_expires.h"
 #include "../../core/dprint.h"
 #include "../../core/mem/shm_mem.h"
@@ -186,7 +187,14 @@ static int mod_init(void)
 		return -1;
 	}
 
-	LM_DBG("db_url=%s/%d/%p\n", ZSW(db_url.s), db_url.len, db_url.s);
+	{
+		char _murl[1024];
+		LM_DBG("db_url=%s\n",
+				url_mask_password(db_url.s, db_url.len, _murl, sizeof(_murl))
+								>= 0
+						? _murl
+						: "(url omitted)");
+	}
 
 	/* binding to database module  */
 	if(db_bind_mod(&db_url, &pua_dbf)) {

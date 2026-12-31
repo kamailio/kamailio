@@ -19,6 +19,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA. 02110-1301 USA
  */
 #include "sca_common.h"
+#include "../../core/url_mask.h"
 
 #include <assert.h>
 #include <errno.h>
@@ -255,9 +256,16 @@ int sca_subscriptions_restore_from_db(sca_mod *scam)
 
 	db_con = scam->db_api->init(scam->cfg->db_url);
 	if(db_con == NULL) {
-		LM_ERR("sca_subscriptions_restore_from_db: failed to connect "
-			   "to DB %.*s\n",
-				STR_FMT(scam->cfg->db_url));
+		{
+			char _murl[1024];
+			LM_ERR("sca_subscriptions_restore_from_db: failed to connect "
+				   "to DB %s\n",
+					url_mask_password(scam->cfg->db_url->s,
+							scam->cfg->db_url->len, _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 		return (-1);
 	}
 
@@ -507,14 +515,28 @@ int sca_subscription_db_update(void)
 
 	db_con = sca_db_get_connection();
 	if(db_con == NULL) {
-		LM_ERR("sca_subscription_db_update: failed to connect to DB %.*s\n",
-				STR_FMT(sca->cfg->db_url));
+		{
+			char _murl[1024];
+			LM_ERR("sca_subscription_db_update: failed to connect to DB %s\n",
+					url_mask_password(sca->cfg->db_url->s,
+							sca->cfg->db_url->len, _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 		goto done;
 	}
 	if(sca->db_api->use_table(db_con, sca->cfg->subs_table) < 0) {
-		LM_ERR("sca_subscription_db_update: failed to in-use table "
-			   "for DB %.*s\n",
-				STR_FMT(sca->cfg->db_url));
+		{
+			char _murl[1024];
+			LM_ERR("sca_subscription_db_update: failed to in-use table "
+				   "for DB %s\n",
+					url_mask_password(sca->cfg->db_url->s,
+							sca->cfg->db_url->len, _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 		goto done;
 	}
 
@@ -567,9 +589,16 @@ done:
 void sca_subscription_db_update_timer(unsigned int ticks, void *param)
 {
 	if(sca_subscription_db_update() != 0) {
-		LM_ERR("sca_subscription_db_update_timer: failed to update "
-			   "subscriptions in DB %.*s\n",
-				STR_FMT(sca->cfg->db_url));
+		{
+			char _murl[1024];
+			LM_ERR("sca_subscription_db_update_timer: failed to update "
+				   "subscriptions in DB %s\n",
+					url_mask_password(sca->cfg->db_url->s,
+							sca->cfg->db_url->len, _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 	}
 }
 

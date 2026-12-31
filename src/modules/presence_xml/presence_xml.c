@@ -40,6 +40,7 @@
 #include <time.h>
 
 #include "../../core/sr_module.h"
+#include "../../core/url_mask.h"
 #include "../../core/dprint.h"
 #include "../../core/str.h"
 #include "../../core/ut.h"
@@ -173,8 +174,14 @@ static int mod_init(void)
 		return 0;
 	}
 
-	LM_DBG("db_url=%s (len=%d addr=%p)\n", ZSW(pxml_db_url.s), pxml_db_url.len,
-			pxml_db_url.s);
+	{
+		char _murl[1024];
+		LM_DBG("db_url=%s\n", url_mask_password(pxml_db_url.s, pxml_db_url.len,
+									  _murl, sizeof(_murl))
+											  >= 0
+									  ? _murl
+									  : "(url omitted)");
+	}
 
 	/* bind the SL API */
 	if(sl_load_api(&slb) != 0) {

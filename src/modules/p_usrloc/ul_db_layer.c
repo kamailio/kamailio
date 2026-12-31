@@ -1,4 +1,5 @@
 #include "../../lib/srdb1/db.h"
+#include "../../core/url_mask.h"
 #include "ul_db.h"
 #include "p_usrloc_mod.h"
 #include "ul_db_layer.h"
@@ -267,7 +268,14 @@ int ul_add_domain_db(str *d, int t, str *url)
 
 	if(t == DB_TYPE_SINGLE) {
 		if(url) {
-			LM_DBG("url: %.*s", url->len, url->s);
+			{
+				char _murl[1024];
+				LM_DBG("url: %s", url_mask_password(url->s, url->len, _murl,
+										  sizeof(_murl))
+												  >= 0
+										  ? _murl
+										  : "(url omitted)");
+			}
 			if((new_d->domain.url.s = pkg_malloc(url->len + 1)) == NULL) {
 				goto error;
 			}

@@ -20,6 +20,7 @@
  */
 
 #include "mohqueue_mod.h"
+#include "../../core/url_mask.h"
 #include "mohq_db.h"
 #include "mohq_funcs.h"
 
@@ -279,7 +280,15 @@ db1_con_t *mohq_dbconnect(void)
 	str *pdb_url = &pmod_data->pcfg->db_url;
 	db1_con_t *pconn = pmod_data->pdb->init(pdb_url);
 	if(!pconn) {
-		LM_ERR("Unable to connect to DB %s!\n", pdb_url->s);
+		{
+			char _murl[1024];
+			LM_ERR("Unable to connect to DB %s!\n",
+					url_mask_password(
+							pdb_url->s, pdb_url->len, _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 	}
 	return pconn;
 }

@@ -38,6 +38,7 @@
 #include <curl/curl.h>
 
 #include "../../core/mod_fix.h"
+#include "../../core/url_mask.h"
 #include "../../core/sr_module.h"
 #include "../../core/ut.h"
 #include "../../core/forward.h"
@@ -241,8 +242,15 @@ static int mod_init(void)
 	}
 
 	/* presence database */
-	LM_DBG("pres_db_url=%s/%d/%p\n", ZSW(pres_db_url.s), pres_db_url.len,
-			pres_db_url.s);
+	{
+		char _murl[1024];
+		LM_DBG("pres_db_url=%s\n",
+				url_mask_password(
+						pres_db_url.s, pres_db_url.len, _murl, sizeof(_murl))
+								>= 0
+						? _murl
+						: "(url omitted)");
+	}
 
 	if(pres_db_init() < 0) {
 		return -1;

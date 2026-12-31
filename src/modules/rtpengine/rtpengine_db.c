@@ -25,6 +25,7 @@
 #include "../../lib/srdb1/db_res.h"
 
 #include "../../core/parser/msg_parser.h"
+#include "../../core/url_mask.h"
 #include "rtpengine.h"
 
 #define RTPP_TABLE_VERSION 1
@@ -144,8 +145,15 @@ int init_rtpengine_db(void)
 		return 0;
 
 	if(db_bind_mod(&rtpp_db_url, &rtpp_dbf) < 0) {
-		LM_ERR("Unable to bind to db driver - %.*s\n", rtpp_db_url.len,
-				rtpp_db_url.s);
+		{
+			char _murl[1024];
+			LM_ERR("Unable to bind to db driver - %s\n",
+					url_mask_password(rtpp_db_url.s, rtpp_db_url.len, _murl,
+							sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 		return -1;
 	}
 	if(rtpp_connect_db() != 0) {

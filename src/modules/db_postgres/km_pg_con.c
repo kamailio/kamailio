@@ -30,6 +30,7 @@
 #include "km_pg_con.h"
 #include "pg_mod.h"
 #include "../../core/mem/mem.h"
+#include "../../core/url_mask.h"
 #include "../../core/dprint.h"
 #include "../../core/ut.h"
 #include "../../core/tls_hooks_init.h"
@@ -54,6 +55,7 @@ struct pg_con *db_postgres_new_connection(struct db_id *id)
 {
 	struct pg_con *ptr;
 	char *ports;
+	char _pg_murl[1024];
 	int i = 0;
 	const char *keywords[32], *values[32];
 	PGresult *res = NULL;
@@ -84,12 +86,20 @@ struct pg_con *db_postgres_new_connection(struct db_id *id)
 		ports = int2str(id->port, 0);
 		keywords[i] = "port";
 		values[i++] = ports;
-		LM_DBG("opening connection: postgres://xxxx:xxxx@%s:%d/%s\n",
-				ZSW(id->host), id->port, ZSW(id->database));
+		LM_DBG("opening connection: %s\n",
+				url_mask_password(
+						id->url.s, id->url.len, _pg_murl, sizeof(_pg_murl))
+								>= 0
+						? _pg_murl
+						: "(url omitted)");
 	} else {
 		ports = NULL;
-		LM_DBG("opening connection: postgres://xxxx:xxxx@%s/%s\n",
-				ZSW(id->host), ZSW(id->database));
+		LM_DBG("opening connection: %s\n",
+				url_mask_password(
+						id->url.s, id->url.len, _pg_murl, sizeof(_pg_murl))
+								>= 0
+						? _pg_murl
+						: "(url omitted)");
 	}
 
 	keywords[i] = "host";

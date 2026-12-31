@@ -23,6 +23,7 @@
 
 
 #include "../../core/mem/shm_mem.h"
+#include "../../core/url_mask.h"
 #include "../../lib/srdb1/db.h"
 #include "secfilter.h"
 
@@ -377,8 +378,15 @@ int secf_init_db(void)
 	secf_db_url.len = strlen(secf_db_url.s);
 
 	if(db_bind_mod(&secf_db_url, &db_funcs) < 0) {
-		LM_ERR("Unable to bind to db driver - %.*s\n", secf_db_url.len,
-				secf_db_url.s);
+		{
+			char _murl[1024];
+			LM_ERR("Unable to bind to db driver - %s\n",
+					url_mask_password(secf_db_url.s, secf_db_url.len, _murl,
+							sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 		return -1;
 	}
 

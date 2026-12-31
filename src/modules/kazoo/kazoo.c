@@ -30,6 +30,7 @@
 #include <stdlib.h>
 
 #include "../../core/sr_module.h"
+#include "../../core/url_mask.h"
 #include "../../lib/srdb1/db.h"
 #include "../../core/dprint.h"
 #include "../../core/cfg/cfg_struct.h"
@@ -317,8 +318,14 @@ static int mod_init(void)
 
 	if(dbk_pua_mode == 1) {
 		kz_db_url.len = kz_db_url.s ? strlen(kz_db_url.s) : 0;
-		LM_DBG("db_url=%s/%d/%p\n", ZSW(kz_db_url.s), kz_db_url.len,
-				kz_db_url.s);
+		{
+			char _murl[1024];
+			LM_DBG("db_url=%s\n", url_mask_password(kz_db_url.s, kz_db_url.len,
+										  _murl, sizeof(_murl))
+												  >= 0
+										  ? _murl
+										  : "(url omitted)");
+		}
 		kz_presentity_table.len = strlen(kz_presentity_table.s);
 
 		if(kz_db_url.len > 0) {

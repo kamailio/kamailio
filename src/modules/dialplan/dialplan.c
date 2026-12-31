@@ -44,6 +44,7 @@
 #include <stdio.h>
 #include <math.h>
 #include "../../core/sr_module.h"
+#include "../../core/url_mask.h"
 #include "../../lib/srdb1/db.h"
 #include "../../core/dprint.h"
 #include "../../core/error.h"
@@ -153,7 +154,14 @@ static int mod_init(void)
 		return -1;
 	}
 
-	LM_DBG("db_url=%s/%d/%p\n", ZSW(dp_db_url.s), dp_db_url.len, dp_db_url.s);
+	{
+		char _murl[1024];
+		LM_DBG("db_url=%s\n", url_mask_password(dp_db_url.s, dp_db_url.len,
+									  _murl, sizeof(_murl))
+											  >= 0
+									  ? _murl
+									  : "(url omitted)");
+	}
 
 	if(dp_attr_pvar_s.s && dp_attr_pvar_s.len > 0) {
 		dp_attr_pvar = pv_cache_get(&dp_attr_pvar_s);

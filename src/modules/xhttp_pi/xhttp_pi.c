@@ -37,6 +37,7 @@
 #include <stdarg.h>
 
 #include "../../core/trim.h"
+#include "../../core/url_mask.h"
 #include "../../core/sr_module.h"
 #include "../../core/nonsip_hooks.h"
 #include "../../modules/xhttp/api.h"
@@ -279,8 +280,16 @@ static int mod_init(void)
 	if(0 != ph_init_cmds(&ph_framework_data, filename.s))
 		return -1;
 	for(i = 0; i < ph_framework_data->ph_db_urls_size; i++) {
-		LM_DBG("initializing db[%d] [%s]\n", i,
-				ph_framework_data->ph_db_urls[i].db_url.s);
+		{
+			char _murl[1024];
+			LM_DBG("initializing db[%d] [%s]\n", i,
+					url_mask_password(ph_framework_data->ph_db_urls[i].db_url.s,
+							ph_framework_data->ph_db_urls[i].db_url.len, _murl,
+							sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 		if(init_http_db(ph_framework_data, i) != 0) {
 			LM_ERR("failed to initialize the DB support\n");
 			return -1;

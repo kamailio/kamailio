@@ -33,6 +33,7 @@
 #include <time.h>
 #include "../../lib/srdb1/db.h"
 #include "../../core/sr_module.h"
+#include "../../core/url_mask.h"
 #include "../../core/dprint.h"
 #include "../../core/ut.h"
 #include "../../core/timer.h"
@@ -199,7 +200,14 @@ static int mod_init(void)
 
 	if(db_mode == 2) {
 		/*  binding to mysql module */
-		LM_DBG("db_url=%s/%d/%p\n", ZSW(db_url.s), db_url.len, db_url.s);
+		{
+			char _murl[1024];
+			LM_DBG("db_url=%s\n", url_mask_password(db_url.s, db_url.len, _murl,
+										  sizeof(_murl))
+												  >= 0
+										  ? _murl
+										  : "(url omitted)");
+		}
 
 		if(db_bind_mod(&db_url, &imc_dbf)) {
 			LM_DBG("database module not found\n");

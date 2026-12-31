@@ -40,6 +40,7 @@
 #include <stdlib.h>
 
 #include "../../core/timer.h"
+#include "../../core/url_mask.h"
 #include "../../core/timer_proc.h"
 #include "../../core/mod_fix.h"
 #include "../../core/kemi.h"
@@ -220,23 +221,44 @@ static int sca_bind_srdb1(sca_mod *scam, db_func_t *db_api)
 	int rc = -1;
 
 	if(db_bind_mod(scam->cfg->db_url, db_api) != 0) {
-		LM_ERR("Failed to initialize required DB API - %.*s\n",
-				STR_FMT(scam->cfg->db_url));
+		{
+			char _murl[1024];
+			LM_ERR("Failed to initialize required DB API - %s\n",
+					url_mask_password(scam->cfg->db_url->s,
+							scam->cfg->db_url->len, _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 		goto done;
 	}
 	scam->db_api = db_api;
 
 	if(!DB_CAPABILITY((*db_api), DB_CAP_ALL)) {
-		LM_ERR("Selected database %.*s lacks required capabilities\n",
-				STR_FMT(scam->cfg->db_url));
+		{
+			char _murl[1024];
+			LM_ERR("Selected database %s lacks required capabilities\n",
+					url_mask_password(scam->cfg->db_url->s,
+							scam->cfg->db_url->len, _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 		goto done;
 	}
 
 	// ensure database exists and table schemas are correct
 	db_con = db_api->init(scam->cfg->db_url);
 	if(db_con == NULL) {
-		LM_ERR("sca_bind_srdb1: failed to connect to DB %.*s\n",
-				STR_FMT(scam->cfg->db_url));
+		{
+			char _murl[1024];
+			LM_ERR("sca_bind_srdb1: failed to connect to DB %s\n",
+					url_mask_password(scam->cfg->db_url->s,
+							scam->cfg->db_url->len, _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 		goto done;
 	}
 
@@ -476,9 +498,17 @@ void sca_mod_destroy(void)
 	// write back to the DB to retain most current subscription info
 	if(sca_subscription_db_update() != 0) {
 		if(sca && sca->cfg && sca->cfg->db_url) {
-			LM_ERR("sca_mod_destroy: failed to save current subscriptions \n"
-				   "in DB %.*s",
-					STR_FMT(sca->cfg->db_url));
+			{
+				char _murl[1024];
+				LM_ERR("sca_mod_destroy: failed to save current subscriptions "
+					   "\n"
+					   "in DB %s",
+						url_mask_password(sca->cfg->db_url->s,
+								sca->cfg->db_url->len, _murl, sizeof(_murl))
+										>= 0
+								? _murl
+								: "(url omitted)");
+			}
 		}
 	}
 

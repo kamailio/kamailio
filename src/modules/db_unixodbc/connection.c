@@ -26,6 +26,7 @@
 
 #include "connection.h"
 #include "../../core/mem/mem.h"
+#include "../../core/url_mask.h"
 #include "../../core/dprint.h"
 #include "../../core/ut.h"
 #include <time.h>
@@ -139,8 +140,14 @@ struct my_con *db_unixodbc_new_connection(struct db_id *id)
 		goto err2;
 	}
 
-	LM_DBG("opening connection: unixodbc://xxxx:xxxx@%s/%s\n", ZSW(id->host),
-			ZSW(id->database));
+	{
+		char _murl[1024];
+		LM_DBG("opening connection: %s\n",
+				url_mask_password(id->url.s, id->url.len, _murl, sizeof(_murl))
+								>= 0
+						? _murl
+						: "(url omitted)");
+	}
 
 	ret = SQLDriverConnect(ptr->dbc, NULL, (SQLCHAR *)conn_str, SQL_NTS, outstr,
 			sizeof(outstr), &outstrlen, SQL_DRIVER_COMPLETE);

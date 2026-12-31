@@ -26,6 +26,7 @@
 #include "nats_mod.h"
 #include "nats_pub.h"
 #include "../../core/kemi.h"
+#include "../../core/url_mask.h"
 
 MODULE_VERSION
 
@@ -533,7 +534,16 @@ int nats_init_connection(nats_connection_ptr c)
 			strcpy(sc, s0->url);
 			sc[len] = '\0';
 			c->servers[num_servers++] = sc;
-			LM_INFO("adding server [%s] [%d]\n", sc, num_servers);
+			{
+				char _murl[1024];
+				LM_INFO("adding server [%s] [%d]\n",
+						url_mask_password(
+								sc, (int)strlen(sc), _murl, sizeof(_murl))
+										>= 0
+								? _murl
+								: "(url omitted)",
+						num_servers);
+			}
 		}
 		s0 = s0->next;
 	}
@@ -548,7 +558,14 @@ int nats_init_connection(nats_connection_ptr c)
 		sc[len] = '\0';
 		c->servers[0] = sc;
 		num_servers = 1;
-		LM_INFO("using default server [%s]\n", sc);
+		{
+			char _murl[1024];
+			LM_INFO("using default server [%s]\n",
+					url_mask_password(sc, (int)strlen(sc), _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 	}
 
 	// nats create options
@@ -738,7 +755,15 @@ int _init_nats_server_url_add(modparam_t type, void *val)
 		return -1;
 	}
 	if(strncmp(url, "nats://", 7)) {
-		LM_ERR("invalid nats url [%s]\n", url);
+		{
+			char _murl[1024];
+			LM_ERR("invalid nats url [%s]\n",
+					url_mask_password(
+							url, (int)strlen(url), _murl, sizeof(_murl))
+									>= 0
+							? _murl
+							: "(url omitted)");
+		}
 		return -1;
 	}
 	value = pkg_malloc(len + 1);
