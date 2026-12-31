@@ -471,6 +471,11 @@ modparam("ims_dialog", "detect_spirals", 1)
                     <emphasis>3 - SHUTDOWN</emphasis> - the dialog information
                     will be flushed into DB only at shutdown - no runtime updates.
                 </para></listitem>
+                <listitem><para>
+                    <emphasis>4 - DELAYED_SHUTDOWN</emphasis> - like mode 2, and
+                    the changes since the last timer run are also flushed into DB
+                    at shutdown.
+                </para></listitem>
             </itemizedlist>
             <para>
             <emphasis>
