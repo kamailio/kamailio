@@ -1,0 +1,67 @@
+# vim:syntax=apparmor
+# AppArmor profile for the Kamailio SIP server (/usr/sbin/kamailio).
+#
+# Covers the modules loaded by the default kamailio.cfg, including the
+# WITH_MYSQL, WITH_AUTH, WITH_IPAUTH, WITH_USRLOCDB, WITH_PRESENCE, WITH_NAT,
+# WITH_ALIASDB, WITH_SPEEDDIAL, WITH_TLS, WITH_JSONRPC, WITH_ANTIFLOOD,
+# WITH_ACCDB and WITH_DEBUG defines.
+#
+# Site-specific additions (other modules, log files, scripts run by the exec
+# module, ...) belong in /etc/apparmor.d/local/usr.sbin.kamailio.
+
+abi <abi/3.0>,
+
+include <tunables/global>
+
+profile kamailio /usr/sbin/kamailio flags=(complain) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/openssl>
+  include <abstractions/ssl_certs>
+  include <abstractions/mysql>
+
+  # Only used when started as root (kamailio.init, -u/-g): write the pid file
+  # into the kamailio-owned run directory, hand the ctl socket and FIFO to the
+  # kamailio user, then drop privileges. Under the systemd unit kamailio runs
+  # as User=kamailio and holds no capabilities.
+  # Also: bind to ports < 1024, raise rlimits for many open files/sockets,
+  # raw sockets for udp4_raw and nathelper (natping_socket,
+  # udpping_from_path).
+  capability dac_override,
+  capability chown,
+  capability setuid,
+  capability setgid,
+  capability net_bind_service,
+  capability net_raw,
+  capability sys_resource,
+
+  network inet dgram,
+  network inet6 dgram,
+  network inet stream,
+  network inet6 stream,
+  network unix stream,
+  network unix dgram,
+  network netlink raw,
+  # raw IPv4 sockets: udp4_raw (probed at startup) and nathelper NAT pings
+  network inet raw,
+
+  # binary and modules
+  /usr/sbin/kamailio mr,
+  /usr/lib/@{multiarch}/kamailio/** mr,
+  /usr/lib/kamailio/** mr,
+
+  # configuration (kamailio.cfg, tls.cfg, certificates, included files);
+  # /etc/kamailio-NAME for init script copies named kamailio-NAME
+  /etc/kamailio{,-*}/ r,
+  /etc/kamailio{,-*}/** r,
+
+  # pid file, ctl socket, fifo and other runtime files;
+  # /run/kamailio-NAME for kamailio@NAME.service and kamailio-NAME init copies
+  /run/kamailio{,-*}/ rw,
+  /run/kamailio{,-*}/** rwk,
+
+  # replies to kamctl requests on the jsonrpcs FIFO (kamctl's reply FIFO)
+  /tmp/kamailio_receiver_* w,
+
+  include if exists <local/usr.sbin.kamailio>
+}

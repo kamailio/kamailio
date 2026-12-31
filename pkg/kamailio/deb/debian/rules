@@ -117,4 +117,9 @@ override_dh_auto_configure:
 execute_after_dh_auto_build:
 	cmake --build "obj-${DEB_HOST_GNU_TYPE}" -t dbschema
 
+execute_after_dh_install:
+	install -D -m 0644 debian/kamailio.apparmor \
+		debian/kamailio/etc/apparmor.d/usr.sbin.kamailio
+	dh_apparmor -pkamailio --profile-name=usr.sbin.kamailio
+
 override_dh_auto_test:
