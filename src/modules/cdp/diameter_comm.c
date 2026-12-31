@@ -198,7 +198,7 @@ AAAReturnCode AAASendMessageToPeer(AAAMessage *message, str *peer_id,
 			LM_ERR("can't add transaction callback for answer.\n");
 	}
 
-	p->last_selected = time(NULL);
+	touch_peer_selected(p);
 	if(!sm_process(p, Send_Message, message, 0, 0))
 		goto error;
 

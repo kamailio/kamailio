@@ -40,7 +40,6 @@
 #include "config.h"
 #include "peermanager.h"
 #include "diameter_api.h"
-#include "math.h"
 #include "../../core/ut.h"
 
 #define LB_MAX_PEERS \
@@ -53,22 +52,21 @@ int gcount = 0;
 
 
 /**
- * Returns if the peer advertised support for an Application ID
+ * Returns if the peer advertised support for an Application ID. The Vendor-Id
+ * the peer advertised it with does not count (RFC 6733 5.3).
  * @param p - the peer to check
  * @param app_id - the application id to look for
- * @param vendor_id - the vendor id to look for, 0 if not vendor specific
  * @returns 0 if not found, 1 if found
  */
-int peer_handles_application(peer *p, int app_id, int vendor_id)
+int peer_handles_application(peer *p, int app_id)
 {
 	int i;
-	LM_DBG("Checking if peer %.*s handles application %d for vendord %d\n",
-			p->fqdn.len, p->fqdn.s, app_id, vendor_id);
+	LM_DBG("Checking if peer %.*s handles application %d\n", p->fqdn.len,
+			p->fqdn.s, app_id);
 	if(!p || !p->applications || !p->applications_cnt)
 		return 0;
 	for(i = 0; i < p->applications_cnt; i++)
-		if(p->applications[i].id == app_id
-				&& p->applications[i].vendor == vendor_id)
+		if(p->applications[i].id == app_id)
 			return 1;
 	return 0;
 }
@@ -82,7 +80,7 @@ int peer_handles_application(peer *p, int app_id, int vendor_id)
  * @returns - the peer or null if none connected
  */
 static peer *get_first_connected_route(
-		str *sticky, routing_entry *r, int app_id, int vendor_id, peer **chosen)
+		str *sticky, routing_entry *r, int app_id, peer **chosen)
 {
 	peer *peers[LB_MAX_PEERS];
 	int peer_count = 0;
@@ -91,16 +89,15 @@ static peer *get_first_connected_route(
 	peer *p;
 	int j;
 	time_t least_recent_time;
-	struct timespec time_spec;
 
 	if(sticky->len > 0) {
 		/*try and find an already used peer for this session - sticky*/
 		//we have an old sticky peer. let's make sure it's up and connected before we use it.
 		p = get_peer_by_fqdn(sticky);
 		if(p && !p->disabled && (p->state == I_Open || p->state == R_Open)
-				&& (peer_handles_application(p, app_id, vendor_id)
-						|| peer_handles_application(p, RELAY_APP_ID, 0))) {
-			p->last_selected = time(NULL);
+				&& (peer_handles_application(p, app_id)
+						|| peer_handles_application(p, RELAY_APP_ID))) {
+			touch_peer_selected(p);
 			LM_DBG("Found a sticky peer [%.*s] for this session - "
 				   "re-using\n",
 					p->fqdn.len, p->fqdn.s);
@@ -121,8 +118,8 @@ static peer *get_first_connected_route(
 					(p->state == I_Open || p->state == R_Open) ? "opened"
 															   : "closed");
 		if(p && !p->disabled && (p->state == I_Open || p->state == R_Open)
-				&& (peer_handles_application(p, app_id, vendor_id)
-						|| peer_handles_application(p, RELAY_APP_ID, 0))) {
+				&& (peer_handles_application(p, app_id)
+						|| peer_handles_application(p, RELAY_APP_ID))) {
 			LM_DBG("The peer %.*s matches - will forward there\n", i->fqdn.len,
 					i->fqdn.s);
 			if(peer_count != 0) { //check the metric
@@ -155,11 +152,7 @@ static peer *get_first_connected_route(
 		}
 	}
 
-	ksr_clock_gettime(&time_spec);
-
-	p->last_selected = (time_spec.tv_sec * 1000000)
-					   + round(time_spec.tv_nsec
-							   / 1.0e3); // Convert nanoseconds to microseconds
+	touch_peer_selected(p);
 	LM_DBG("chosen peer [%.*s]\n", p->fqdn.len, p->fqdn.s);
 
 	*chosen = p;
@@ -226,12 +219,12 @@ static int is_sticky_peer(cdp_session_t *cdp_session, str *sticky)
 
 
 /**
- * Sub-function to route a message based on the application id and vendor id.
+ * Sub-function to route a message based on the application id.
  * This allows the main routing to try multiple times, e.g. in case it finds
- * multiple app_id/vendor_id combinations in the message.
+ * multiple application ids in the message.
  */
-static peer *get_routing_peer_by_app_id(str *sticky, str destination_realm,
-		int app_id, int vendor_id, peer **chosen)
+static peer *get_routing_peer_by_app_id(
+		str *sticky, str destination_realm, int app_id, peer **chosen)
 {
 	peer *p = 0;
 	routing_realm *rr = 0;
@@ -251,8 +244,7 @@ static peer *get_routing_peer_by_app_id(str *sticky, str destination_realm,
 							   == 0)
 				break;
 		if(rr) {
-			p = get_first_connected_route(
-					sticky, rr->routes, app_id, vendor_id, chosen);
+			p = get_first_connected_route(sticky, rr->routes, app_id, chosen);
 			if(p)
 				return p;
 			else
@@ -266,11 +258,10 @@ static peer *get_routing_peer_by_app_id(str *sticky, str destination_realm,
 	// 2. Try the DefaultRoute table
 	LM_DBG("no routing peer found, trying default route\n");
 	p = get_first_connected_route(
-			sticky, config->r_table->routes, app_id, vendor_id, chosen);
+			sticky, config->r_table->routes, app_id, chosen);
 	if(!p) {
-		LM_WARN("No connected DefaultRoute peer "
-				"found for app_id %d and vendor_id %d.\n",
-				app_id, vendor_id);
+		LM_WARN("No connected DefaultRoute peer found for app_id %d.\n",
+				app_id);
 	}
 	return p;
 }
@@ -290,10 +281,10 @@ static peer *get_routing_peer_by_app_id(str *sticky, str destination_realm,
 static peer *find_routing_peer(str *sticky, AAAMessage *m, peer **chosen)
 {
 	str destination_realm = {0, 0}, destination_host = {0, 0};
-	AAA_AVP *avp, *avp_vendor, *avp2;
+	AAA_AVP *avp, *avp2;
 	AAA_AVP_LIST group;
 	peer *p;
-	int app_id = 0, vendor_id = 0;
+	int app_id = m->applicationId;
 
 	// 1. Destination-Host routing to adjacent peer
 	avp = AAAFindMatchingAVP(m, 0, AVP_Destination_Host, 0, AAA_FORWARD_SEARCH);
@@ -303,12 +294,13 @@ static peer *find_routing_peer(str *sticky, AAAMessage *m, peer **chosen)
 	if(destination_host.len) {
 		/* There is a destination host present in the message try and route directly there */
 		p = get_peer_by_fqdn(&destination_host);
-		if(p && (p->state == I_Open || p->state == R_Open)
-				&& peer_handles_application(p, app_id, vendor_id)) {
-			p->last_selected = time(NULL);
+		if(p && !p->disabled && (p->state == I_Open || p->state == R_Open)
+				&& (peer_handles_application(p, app_id)
+						|| peer_handles_application(p, RELAY_APP_ID))) {
+			touch_peer_selected(p);
 			return p;
 		}
-		/* the destination host peer is not connected at the moment, try a normal route then */
+		/* the destination host peer is disabled or not connected at the moment, try a normal route then */
 	}
 
 	if(!config->r_table) {
@@ -326,23 +318,17 @@ static peer *find_routing_peer(str *sticky, AAAMessage *m, peer **chosen)
 			destination_realm.len, ZSW(destination_realm.s));
 
 	// 2. Try using the Vendor-Specific-Application-Id
-	app_id = m->applicationId;
 	avp = AAAFindMatchingAVP(
 			m, 0, AVP_Vendor_Specific_Application_Id, 0, AAA_FORWARD_SEARCH);
 	if(avp) {
 		group = AAAUngroupAVPS(avp->data);
-		avp_vendor =
-				AAAFindMatchingAVPList(group, group.head, AVP_Vendor_Id, 0, 0);
-		if(avp_vendor && avp_vendor->data.len >= 4) {
-			vendor_id = get_4bytes(avp_vendor->data.s);
-		}
 		// 2.1. Authorization Application-Id
 		avp2 = AAAFindMatchingAVPList(
 				group, group.head, AVP_Auth_Application_Id, 0, 0);
 		if(avp2 && avp2->data.len >= 4) {
 			app_id = get_4bytes(avp2->data.s);
 			p = get_routing_peer_by_app_id(
-					sticky, destination_realm, app_id, vendor_id, chosen);
+					sticky, destination_realm, app_id, chosen);
 			if(p) {
 				AAAFreeAVPList(&group);
 				return p;
@@ -354,7 +340,7 @@ static peer *find_routing_peer(str *sticky, AAAMessage *m, peer **chosen)
 		if(avp2 && avp2->data.len >= 4) {
 			app_id = get_4bytes(avp2->data.s);
 			p = get_routing_peer_by_app_id(
-					sticky, destination_realm, app_id, vendor_id, chosen);
+					sticky, destination_realm, app_id, chosen);
 			if(p) {
 				AAAFreeAVPList(&group);
 				return p;
@@ -363,18 +349,14 @@ static peer *find_routing_peer(str *sticky, AAAMessage *m, peer **chosen)
 		AAAFreeAVPList(&group);
 	}
 
-	// 3. Try with Vendor-Id (opt) and Auth/Acct Application-Id at top level
-	avp_vendor = AAAFindMatchingAVP(m, 0, AVP_Vendor_Id, 0, AAA_FORWARD_SEARCH);
-	if(avp_vendor && avp_vendor->data.len >= 4) {
-		vendor_id = get_4bytes(avp_vendor->data.s);
-	}
+	// 3. Try with Auth/Acct Application-Id at top level
 	// 3.1. Authorization Application-Id
 	avp = AAAFindMatchingAVP(
 			m, 0, AVP_Auth_Application_Id, 0, AAA_FORWARD_SEARCH);
 	if(avp && avp->data.len >= 4) {
 		app_id = get_4bytes(avp->data.s);
 		p = get_routing_peer_by_app_id(
-				sticky, destination_realm, app_id, vendor_id, chosen);
+				sticky, destination_realm, app_id, chosen);
 		if(p)
 			return p;
 	}
@@ -384,7 +366,7 @@ static peer *find_routing_peer(str *sticky, AAAMessage *m, peer **chosen)
 	if(avp && avp->data.len >= 4) {
 		app_id = get_4bytes(avp->data.s);
 		p = get_routing_peer_by_app_id(
-				sticky, destination_realm, app_id, vendor_id, chosen);
+				sticky, destination_realm, app_id, chosen);
 		if(p)
 			return p;
 	}
