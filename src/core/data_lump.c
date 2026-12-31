@@ -669,6 +669,9 @@ static struct lump *copy_lump_list_r(
 	}
 
 	memcpy(new_lump, l, sizeof(struct lump));
+	/* the copy and its value are in pkg memory and its own, also when the
+	 * original is the one of a transaction in shared memory */
+	new_lump->flags &= ~(LUMPFLAG_SHMEM | LUMPFLAG_DUPED);
 	new_lump->next = new_lump->before = new_lump->after = 0;
 	if(l->op == LUMP_ADD) {
 		if(l->u.value != NULL) {

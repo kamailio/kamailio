@@ -377,6 +377,21 @@ static int prepare_new_uac(struct cell *t, struct sip_msg *i_req, int branch,
 			goto error00;
 		}
 		b_req = &l_req;
+		/* the uri, path a.s.o. of this branch as the copy's own values:
+		 * free_sip_msg() releases them, so they cannot point to the ones of
+		 * the caller */
+		reset_new_uri(&l_req);
+		reset_dst_uri(&l_req);
+		reset_path_vector(&l_req);
+		reset_instance(&l_req);
+		reset_ruid(&l_req);
+		reset_ua(&l_req);
+		if(tm_branch_duplicate_msg_fields(&l_req, uri, next_hop, path, instance,
+				   ruid, location_ua, flags, &bbak)
+				< 0) {
+			ret = E_OUT_OF_MEM;
+			goto error03;
+		}
 	} else {
 		if(tm_branch_backup_msg_fields(i_req, &bbak) < 0) {
 			ret = E_OUT_OF_MEM;
@@ -486,7 +501,7 @@ static int prepare_new_uac(struct cell *t, struct sip_msg *i_req, int branch,
 		 * callbacks execution */
 		if(b_req->path_vec.s != 0 && bbak.free_path == 0)
 			bbak.free_path = 1;
-	} else {
+	} else if(l_copy == 0) {
 		/* no branch route and no TMCB_REQUEST_FWDED callback => set
 		 * msg uri and path to the new values (if needed) */
 		if(unlikely((uri->s != b_req->new_uri.s
