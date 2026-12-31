@@ -36,6 +36,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include "../../core/dset.h"
 #include "../../core/fmsg.h"
 #include "../tm/tm_load.h"
 
@@ -188,7 +189,10 @@ static void ka_run_route(sip_msg_t *msg, str *uri, char *route)
 		}
 		fmsg = faked_msg_next();
 		fmsg->parsed_orig_ruri_ok = 0;
-		fmsg->new_uri = *uri;
+		if(rewrite_uri(fmsg, uri) < 0) {
+			LM_ERR("failed to set r-uri\n");
+			return;
+		}
 	}
 
 	backup_rt = get_route_type();
@@ -196,6 +200,9 @@ static void ka_run_route(sip_msg_t *msg, str *uri, char *route)
 	init_run_actions_ctx(&ctx);
 	run_top_route(event_rt.rlist[rt], fmsg, 0);
 	set_route_type(backup_rt);
+	if(msg == NULL) {
+		reset_uri(fmsg);
+	}
 }
 
 
