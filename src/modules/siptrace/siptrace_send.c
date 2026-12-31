@@ -166,14 +166,22 @@ int sip_trace_xheaders_read(struct _siptrace_data *sto)
 	if(trace_xheaders_read == 0) {
 		return 0;
 	}
-
+	if(sto == NULL || sto->body.s == NULL || sto->body.len < 4) {
+		LM_ERR("malformed message\n");
+		return -1;
+	}
 	// Find the end-of-header marker \r\n\r\n
 	searchend = sto->body.s + sto->body.len - 3;
-	eoh = memchr(sto->body.s, '\r', searchend - eoh);
-	while(eoh != NULL && eoh < searchend) {
+	eoh = memchr(sto->body.s, '\r', searchend - sto->body.s);
+	while(eoh != NULL) {
+		//Prevent searchend - eoh - 1 from becoming negative
+		if(eoh >= searchend) {
+			eoh = NULL;
+			break;
+		}
 		if(memcmp(eoh, "\r\n\r\n", 4) == 0)
 			break;
-		eoh = memchr(eoh + 1, '\r', searchend - eoh);
+		eoh = memchr(eoh + 1, '\r', searchend - eoh - 1);
 	}
 	if(eoh == NULL) {
 		LM_ERR("malformed message\n");
@@ -190,6 +198,7 @@ int sip_trace_xheaders_read(struct _siptrace_data *sto)
 		LM_ERR("message without x-headers "
 			   "from %.*s, callid %.*s\n",
 				sto->fromip.len, sto->fromip.s, sto->callid.len, sto->callid.s);
+		*eoh = '\r';
 		return -1;
 	}
 
@@ -236,6 +245,7 @@ int sip_trace_xheaders_read(struct _siptrace_data *sto)
 	return 0;
 
 erroraftermalloc:
+	*eoh = '\r';
 	if(sto->fromip.s) {
 		pkg_free(sto->fromip.s);
 		sto->fromip.s = 0;
