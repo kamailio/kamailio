@@ -81,6 +81,7 @@
 #define DB_MODE_REALTIME 1
 #define DB_MODE_DELAYED 2
 #define DB_MODE_SHUTDOWN 3
+#define DB_MODE_DELAYED_SHUTDOWN 4
 
 
 /* Dialog table */
