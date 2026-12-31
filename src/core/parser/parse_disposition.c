@@ -131,6 +131,13 @@ int parse_disposition(str *s, struct disposition *disp)
 						saved_state = state;
 						state = F_LF;
 						break;
+					case FIND_QUOTED_VAL:
+						disp_p->body.s = tmp;
+					case QUOTED_VAL:
+						/* folding inside the quoted value */
+						saved_state = QUOTED_VAL;
+						state = F_LF;
+						break;
 					case F_CR:
 						state = F_CRLF;
 						break;
@@ -160,6 +167,13 @@ int parse_disposition(str *s, struct disposition *disp)
 					case FIND_TYPE:
 					case FIND_PARAM:
 						saved_state = state;
+						state = F_CR;
+						break;
+					case FIND_QUOTED_VAL:
+						disp_p->body.s = tmp;
+					case QUOTED_VAL:
+						/* folding inside the quoted value */
+						saved_state = QUOTED_VAL;
 						state = F_CR;
 						break;
 					default:
@@ -232,6 +246,8 @@ int parse_disposition(str *s, struct disposition *disp)
 					case FIND_VAL:
 						state = FIND_QUOTED_VAL;
 						break;
+					case FIND_QUOTED_VAL: /* empty value */
+						disp_p->body.s = tmp;
 					case QUOTED_VAL:
 						disp_p->body.len = tmp - disp_p->body.s;
 						disp_p->is_quoted = 1;
