@@ -1172,6 +1172,7 @@ int ipsec_create(struct sip_msg *m, udomain_t *d, int _cflags)
 	// was only used to build the tunnel and must be freed before returning,
 	// otherwise it leaks
 	int sec_stored = 0;
+	int sec_offered = 0; // the REGISTER has a Security-Client
 	int pend_retired = 0;
 	int deferred = 0; // s collides with est, see tunnel_deferred()
 
@@ -1229,7 +1230,12 @@ int ipsec_create(struct sip_msg *m, udomain_t *d, int _cflags)
 	}
 
 	// Parse security parameters from the REGISTER request and get some data for the new tunnels
-	req_sec_params = cscf_get_security(req);
+	req_sec_params = cscf_get_security(req, &sec_offered);
+	if(req_sec_params == NULL && sec_offered) {
+		// what save_pending() stored is from the same unusable header
+		LM_ERR("No usable offer in the Security-Client of the REGISTER\n");
+		goto cleanup;
+	}
 
 	if(!est && !pend) {
 		LM_DBG("Registration for contact with AOR [%.*s], VIA [%d://%.*s:%d], "

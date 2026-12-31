@@ -302,6 +302,7 @@ modparam("ims_ipsec_pcscf", "ipsec_preferred_alg", "hmac-sha-1-96")
 
       <para>A name of an encrytion algorithm which the Proxy-CSCF will <emphasis>prefer</emphasis> when creating IPSec tunnels.</para>
       <para><emphasis>Default value is empty string (null) - the last algorithm in the Sec-Agree header will be used. Note that the possibility of it being the "null" algorithm is not insignificant.</emphasis></para>
+      <para>With <varname>ipsec_preferred_alg</varname> set too, the first mechanism of the UE that has both algorithms is used. When there is none, it is the last usable ipsec-3gpp offer: one that has alg, both SPIs and both ports.</para>
 
       <example>
         <title><varname>ipsec_preferred_ealg</varname> parameter usage</title>

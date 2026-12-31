@@ -29,10 +29,11 @@
 /**
  * Looks for the Security-Client header
  * @param msg - the sip message
- * @param params - ptr to struct sec_agree_params, where parsed values will be saved
- * @returns 0 on success, error code on failure
+ * @param found - set to 1 when the message has the header, 0 when not
+ * @returns the selected mechanism in shared memory, NULL when there is no
+ * header or no usable mechanism in it
  */
-security_t *cscf_get_security(struct sip_msg *msg);
+security_t *cscf_get_security(struct sip_msg *msg, int *found);
 
 /**
  * Free a security_t allocated by cscf_get_security(), or one a contact holds.

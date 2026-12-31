@@ -24,6 +24,7 @@
 #include "sec_agree.h"
 
 #include "../../core/str.h"
+#include "../../core/strutils.h"
 #include "../../core/parser/msg_parser.h"
 #include "../../core/mem/mem.h"
 
@@ -83,26 +84,14 @@ static void trim_whitespaces(str *string)
 	DST.len = SRC.len;
 
 
-static int process_sec_agree_param(
-		str name, str value, ipsec_t *ret, char *alg_found, char *ealg_found)
+static int process_sec_agree_param(str name, str value, ipsec_t *ret)
 {
-	trim_whitespaces(&name);
-	trim_whitespaces(&value);
-
 	if(strncasecmp(name.s, "alg", name.len) == 0) {
 		SEC_COPY_STR_PARAM(ret->r_alg, value);
-
-		if(ipsec_preferred_alg.len && STR_EQ(value, ipsec_preferred_alg)) {
-			*alg_found = 1;
-		}
 	} else if(strncasecmp(name.s, "mod", name.len) == 0) {
 		SEC_COPY_STR_PARAM(ret->mod, value);
 	} else if(strncasecmp(name.s, "ealg", name.len) == 0) {
 		SEC_COPY_STR_PARAM(ret->r_ealg, value);
-
-		if(ipsec_preferred_ealg.len && STR_EQ(value, ipsec_preferred_ealg)) {
-			*ealg_found = 1;
-		}
 	} else if(strncasecmp(name.s, "spi-c", name.len) == 0) {
 		ret->spi_uc = parse_digits(value);
 	} else if(strncasecmp(name.s, "spi-s", name.len) == 0) {
@@ -119,27 +108,33 @@ static int process_sec_agree_param(
 }
 
 /**
- * @brief Check whether UE IPsec parameters have been selected/populated.
- *
- * Verifies that all required fields of the provided ipsec_t structure are
- * present (non-zero for integer fields and non-zero length for length-bearing
- * fields). This function is used to decide if the UE has provided IPsec
- * parameters for use in the session.
- *
- * @param params Pointer to an ipsec_t structure to inspect. Must be non-NULL;
- *               passing NULL yields undefined behavior.
- *
- * @return 1 if all required parameters are present:
- *         0 if any of the above checks fail.
+ * Completeness: does an ipsec-3gpp mechanism have what a tunnel needs from the
+ * UE, alg, both SPIs and both ports? prot, mod and ealg have a default (TS
+ * 33.203 Annex H). It says nothing about the preferred algorithms.
+ * @returns 1 when it is complete, 0 when not
  */
-static int is_ue_ipsec_params_selected(ipsec_t *params)
+static int is_complete(ipsec_t *params)
 {
-	if(params->spi_uc == 0 || params->spi_us == 0 || params->port_uc == 0
-			|| params->port_us == 0 || params->mod.len == 0
-			|| params->r_alg.len == 0 || params->r_ealg.len == 0) {
+	return params->spi_uc != 0 && params->spi_us != 0 && params->port_uc != 0
+		   && params->port_us != 0 && params->r_alg.len != 0;
+}
+
+/**
+ * Preference: does a complete mechanism match ipsec_preferred_alg and
+ * ipsec_preferred_ealg? A parameter that is not set matches always.
+ * is_complete() is checked before, in parse_sec_mechanism().
+ * @returns 1 when it matches, 0 when not
+ */
+static int is_preferred(ipsec_t *params)
+{
+	if(ipsec_preferred_alg.len
+			&& cmpi_str(&params->r_alg, &ipsec_preferred_alg) != 0) {
 		return 0;
 	}
-
+	if(ipsec_preferred_ealg.len
+			&& cmpi_str(&params->r_ealg, &ipsec_preferred_ealg) != 0) {
+		return 0;
+	}
 	return 1;
 }
 
@@ -187,159 +182,167 @@ void free_security_t(security_t *params)
 	shm_free(params);
 }
 
-static security_t *parse_sec_agree(struct hdr_field *h)
+/**
+ * @returns the next separator from p on that is not in a quoted string
+ * (RFC 3261 25.1), or end
+ */
+static char *find_separator(char *p, char *end, char separator)
 {
-	int i = 0;
+	int quoted = 0;
 
-	str name = {0, 0};
-	str value = {0, 0};
-	str mechanism_name = {0, 0};
+	for(; p < end; p++) {
+		if(quoted && *p == '\\') {
+			// the character after it is escaped
+			if(++p == end)
+				break;
+		} else if(*p == '"') {
+			quoted = !quoted;
+		} else if(*p == separator && !quoted) {
+			break;
+		}
+	}
+	return p;
+}
+
+/**
+ * Parses one security mechanism of the Security-Client header (RFC 3329), the
+ * part between two commas.
+ * @returns the parameters in shared memory, NULL when it is not usable: it is
+ * not ipsec-3gpp, or not complete. The preferred algorithms do not matter here.
+ */
+static security_t *parse_sec_mechanism(str mech)
+{
+	static str ealg_name = str_init("ealg");
+	static str ealg_null = str_init("null");
 	security_t *params = NULL;
-	str body = h->body;
+	str param, name, value;
+	char *end = mech.s + mech.len;
+	char *p, *eq;
 
-	trim_whitespaces(&body);
+	trim_whitespaces(&mech);
 
-	// find mechanism name end
-	for(i = 0; body.s[i] != ';' && i < body.len; i++)
-		;
-
-	mechanism_name.s = body.s;
-	mechanism_name.len = i;
-
-	if(strncasecmp(mechanism_name.s, "ipsec-3gpp", 10) != 0) {
-		// unsupported mechanism
-		LM_ERR("Unsupported mechanism: %.*s\n", STR_FMT(&mechanism_name));
-		goto cleanup;
+	p = find_separator(mech.s, end, ';');
+	name.s = mech.s;
+	name.len = p - mech.s;
+	trim_whitespaces(&name);
+	if(name.len != 10 || strncasecmp(name.s, "ipsec-3gpp", 10) != 0) {
+		LM_DBG("Unsupported mechanism: %.*s\n", STR_FMT(&name));
+		return NULL;
 	}
 
-	// allocate shm memory for security_t (it will be saved in contact)
+	// it will be saved in the contact
 	if((params = shm_malloc(sizeof(security_t))) == NULL) {
-		LM_ERR("Error allocating shm memory for security_t parameters during "
-			   "sec-agree parsing\n");
+		SHM_MEM_ERROR;
 		return NULL;
 	}
 	memset(params, 0, sizeof(security_t));
+	params->type = SECURITY_IPSEC;
 
-	// allocate memory for ipsec_t in security_t
 	params->data.ipsec = shm_malloc(sizeof(ipsec_t));
 	if(!params->data.ipsec) {
-		LM_ERR("Error allocating memory for ipsec parameters during sec-agree "
-			   "parsing\n");
-		goto cleanup;
+		SHM_MEM_ERROR;
+		goto error;
 	}
 	memset(params->data.ipsec, 0, sizeof(ipsec_t));
 
+	while(p < end) {
+		// p is at the ';' before the parameter
+		param.s = p + 1;
+		p = find_separator(param.s, end, ';');
+		param.len = p - param.s;
 
-	// set security type to IPSEC
-	params->type = SECURITY_IPSEC;
+		eq = memchr(param.s, '=', param.len);
+		if(eq == NULL)
+			continue;
+		name.s = param.s;
+		name.len = eq - param.s;
+		value.s = eq + 1;
+		value.len = p - value.s;
+		trim_whitespaces(&name);
+		trim_whitespaces(&value);
+		if(name.len == 0 || value.len == 0)
+			continue;
+		if(process_sec_agree_param(name, value, params->data.ipsec))
+			goto error;
+	}
 
-	body.s = body.s + i + 1;
-	body.len = body.len - i - 1;
-
-	char preferred_alg_found = 0;
-	char preferred_ealg_found = 0;
-
-	// get the rest of the parameters
-	i = 0;
-	while(i <= body.len) {
-		//look for end of buffer or parameter separator
-		if(i == body.len || body.s[i] == ';' || body.s[i] == ','
-				|| body.s[i] == ' ') {
-			if(name.len) {
-				// if(name.len) => a param name is parsed
-				// and now i points to the end of its value
-				value.s = body.s;
-				value.len = i;
-			}
-			//else - name is not read but there is a value
-			//so there is some error - skip ahead
-			body.s = body.s + i + 1;
-			body.len = body.len - i - 1;
-
-			i = 0;
-
-			if(name.len && value.len) {
-				if(ipsec_preferred_alg.len && ipsec_preferred_ealg.len) {
-					if(preferred_alg_found && preferred_ealg_found
-							&& is_ue_ipsec_params_selected(
-									params->data.ipsec)) {
-						break;
-					}
-					preferred_alg_found = 0;
-					preferred_ealg_found = 0;
-				}
-				if(ipsec_preferred_alg.len && !ipsec_preferred_ealg.len) {
-					if(preferred_alg_found
-							&& is_ue_ipsec_params_selected(
-									params->data.ipsec)) {
-						break;
-					}
-					preferred_alg_found = 0;
-				}
-				if(!ipsec_preferred_alg.len && ipsec_preferred_ealg.len) {
-					if(preferred_ealg_found
-							&& is_ue_ipsec_params_selected(
-									params->data.ipsec)) {
-						break;
-					}
-					preferred_ealg_found = 0;
-				}
-
-				char alg_found = 0;
-				char ealg_found = 0;
-				if(process_sec_agree_param(name, value, params->data.ipsec,
-						   &alg_found, &ealg_found)) {
-					goto cleanup;
-				}
-				if(alg_found) {
-					preferred_alg_found = 1;
-				}
-				if(ealg_found) {
-					preferred_ealg_found = 1;
-				}
-			}
-			//else - something's wrong. Ignore!
-
-			//processing is done - reset
-			name.len = 0;
-			value.len = 0;
-		}
-		//look for param=value separator
-		else if(body.s[i] == '=') {
-			name.s = body.s;
-			name.len = i;
-
-			//position saved - skip ahead
-			body.s = body.s + i + 1;
-			body.len = body.len - i - 1;
-
-			i = 0;
-		}
-		//nothing interesting - move on
-		else {
-			i++;
-		}
+	if(!is_complete(params->data.ipsec)) {
+		LM_DBG("Incomplete mechanism: %.*s\n", STR_FMT(&mech));
+		goto error;
+	}
+	// without an ealg it is "null" (TS 33.203 Annex H), also for those who use
+	// the parameters later
+	if(params->data.ipsec->r_ealg.len == 0
+			&& process_sec_agree_param(
+					ealg_name, ealg_null, params->data.ipsec)) {
+		goto error;
 	}
 
 	return params;
 
-cleanup:
+error:
 	free_security_t(params);
-
 	return NULL;
+}
+
+/**
+ * Selects one of the mechanisms the UE offers: the first usable ipsec-3gpp one
+ * that matches all preferred algorithms that are set. The fallback, without a
+ * match or without any preference, is the last usable ipsec-3gpp offer.
+ * @returns the selected one in shared memory, NULL when none is usable
+ */
+static security_t *parse_sec_agree(struct hdr_field *h)
+{
+	security_t *selected = NULL;
+	security_t *params;
+	char *p = h->body.s;
+	char *end = h->body.s + h->body.len;
+	str mech;
+
+	while(p < end) {
+		mech.s = p;
+		p = find_separator(p, end, ',');
+		mech.len = p - mech.s;
+		p++;
+
+		params = parse_sec_mechanism(mech);
+		if(params == NULL)
+			continue;
+		if(selected)
+			free_security_t(selected);
+		selected = params;
+
+		if((ipsec_preferred_alg.len || ipsec_preferred_ealg.len)
+				&& is_preferred(params->data.ipsec)) {
+			return selected;
+		}
+	}
+
+	if(selected == NULL) {
+		LM_ERR("No usable mechanism in Security-Client: %.*s\n",
+				STR_FMT(&h->body));
+	} else if(ipsec_preferred_alg.len || ipsec_preferred_ealg.len) {
+		LM_NOTICE("The UE does not offer the preferred algorithms, using alg "
+				  "%.*s ealg %.*s\n",
+				STR_FMT(&selected->data.ipsec->r_alg),
+				STR_FMT(&selected->data.ipsec->r_ealg));
+	}
+	return selected;
 }
 
 static str s_security_client = {"Security-Client", 15};
 /**
  * Looks for the Security-Client header
  * @param msg - the sip message
- * @param params - ptr to struct sec_agree_params, where parsed values will be saved
- * @returns 0 on success, error code on failure
+ * @param found - set to 1 when the message has the header, 0 when not
+ * @returns the selected mechanism in shared memory, NULL when there is no
+ * header or no usable mechanism in it
  */
-security_t *cscf_get_security(struct sip_msg *msg)
+security_t *cscf_get_security(struct sip_msg *msg, int *found)
 {
 	struct hdr_field *h = NULL;
 
+	*found = 0;
 	if(!msg)
 		return NULL;
 
@@ -353,6 +356,7 @@ security_t *cscf_get_security(struct sip_msg *msg)
 				&& strncasecmp(h->name.s, s_security_client.s,
 						   s_security_client.len)
 						   == 0) {
+			*found = 1;
 			return parse_sec_agree(h);
 		}
 
