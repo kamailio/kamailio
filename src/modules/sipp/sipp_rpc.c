@@ -88,26 +88,19 @@ static void sipp_rpc_start_test(rpc_t *rpc, void *ctx)
 		return;
 	}
 
+	/* A key=value first parameter is parsed with the others, in order */
+	if(memchr(first_param.s, '=', first_param.len) != NULL) {
+		param_list[param_count++] = first_param;
+	} else {
+		scenario = first_param;
+	}
+
 	/* Collect remaining parameters (positional or key=value), max 8 */
 	while(rpc->scan(ctx, "*.S", &param) > 0) {
 		if(param_count < 8) {
 			param_list[param_count++] = param;
 		} else {
-			LM_WARN("Ignoring extra parameter beyond expected 7\n");
-		}
-	}
-
-	/* If first parameter is key=value, push it to the list; otherwise treat as scenario */
-	{
-		char *eq = memchr(first_param.s, '=', first_param.len);
-		if(eq != NULL) {
-			if(param_count < 8) {
-				param_list[param_count++] = first_param;
-			} else {
-				LM_WARN("Ignoring extra parameter beyond expected 8\n");
-			}
-		} else {
-			scenario = first_param;
+			LM_WARN("Ignoring parameter beyond the maximum of 8\n");
 		}
 	}
 
