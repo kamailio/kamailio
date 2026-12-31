@@ -23,8 +23,14 @@
  */
 
 
+#include "../../core/globals.h"
 #include "ht_dmq.h"
 #include "ht_api.h"
+
+/* upper limit for one sync message body, as in dmq_usrloc */
+#define HT_DMQ_SYNC_MSG_SIZE_MAX 60000
+/* room left for the SIP headers of the KDMQ request */
+#define HT_DMQ_SYNC_MSG_HDR_ROOM 2048
 
 typedef struct _ht_dmq_repdata
 {
@@ -50,9 +56,10 @@ static str dmq_200_rpl = str_init("OK");
 static str dmq_400_rpl = str_init("Bad Request");
 static str dmq_500_rpl = str_init("Server Internal Error");
 static int dmq_cell_group_empty_size = 12; // {"cells":[]}
-static int dmq_cell_group_max_size = 60000;
+static int dmq_cell_group_max_size = HT_DMQ_SYNC_MSG_SIZE_MAX;
 static ht_dmq_jdoc_cell_group_t ht_dmq_jdoc_cell_group;
 extern int ht_dmq_init_sync;
+extern int ht_dmq_sync_msg_size;
 extern str ht_dmq_peer_id;
 
 dmq_api_t ht_dmqb;
@@ -240,6 +247,30 @@ static void ht_dmq_cell_group_destroy()
 int ht_dmq_initialize()
 {
 	dmq_peer_t not_peer;
+
+	/* size of the sync message body: by default derived from the core
+	 * msg_recv_max_size, so that peers using the same value accept it */
+	if(ht_dmq_sync_msg_size <= 0) {
+		dmq_cell_group_max_size =
+				ksr_msg_recv_max_size - HT_DMQ_SYNC_MSG_HDR_ROOM;
+	} else {
+		dmq_cell_group_max_size = ht_dmq_sync_msg_size;
+		if(dmq_cell_group_max_size
+				> ksr_msg_recv_max_size - HT_DMQ_SYNC_MSG_HDR_ROOM) {
+			LM_WARN("dmq_sync_msg_size [%d] is close to or above"
+					" msg_recv_max_size [%d] - peers may drop sync messages"
+					" received over UDP\n",
+					dmq_cell_group_max_size, ksr_msg_recv_max_size);
+		}
+	}
+	if(dmq_cell_group_max_size > HT_DMQ_SYNC_MSG_SIZE_MAX) {
+		dmq_cell_group_max_size = HT_DMQ_SYNC_MSG_SIZE_MAX;
+	}
+	if(dmq_cell_group_max_size <= dmq_cell_group_empty_size) {
+		/* each item is sent in its own message */
+		dmq_cell_group_max_size = dmq_cell_group_empty_size + 1;
+	}
+	LM_DBG("dmq sync message size set to [%d]\n", dmq_cell_group_max_size);
 
 	/* load the DMQ API */
 	if(dmq_load_api(&ht_dmqb) != 0) {
