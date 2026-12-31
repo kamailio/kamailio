@@ -87,6 +87,15 @@ static inline int uac_auth_alg_strength(struct authenticate_body *auth)
 	return 0;
 }
 
+int uac_ha1_algs(int len)
+{
+	if(len >= HASHHEXLEN_SHA256)
+		return AUTHENTICATE_SHA256;
+	if(len >= HASHHEXLEN)
+		return AUTHENTICATE_MD5 | AUTHENTICATE_MD5SESS;
+	return 0;
+}
+
 int has_credentials(void)
 {
 	return (crd_list != 0) ? 1 : 0;
@@ -222,8 +231,8 @@ void destroy_credentials(void)
 }
 
 
-struct hdr_field *get_authenticate_hdr(
-		struct sip_msg *rpl, int rpl_code, struct authenticate_body *auth)
+struct hdr_field *get_authenticate_hdr(struct sip_msg *rpl, int rpl_code,
+		int algs, struct authenticate_body *auth)
 {
 	struct hdr_field *hdr;
 	struct hdr_field *best_hdr = NULL;
@@ -258,7 +267,8 @@ struct hdr_field *get_authenticate_hdr(
 						&& hdr->type == HDR_PROXY_AUTHENTICATE_T)) {
 			auth_hdr_found = 1;
 			if(parse_authenticate_body(&hdr->body, &tauth) == 0) {
-				if(uac_auth_alg_strength(&tauth) > best_strength) {
+				if((tauth.flags & algs)
+						&& uac_auth_alg_strength(&tauth) > best_strength) {
 					best_hdr = hdr;
 					best_strength = uac_auth_alg_strength(&tauth);
 					if(auth != NULL) {
@@ -272,8 +282,9 @@ struct hdr_field *get_authenticate_hdr(
 		return best_hdr;
 
 	if(auth_hdr_found) {
-		LM_ERR("reply has no supported auth hdr (%.*s)\n", hdr_name.len,
-				hdr_name.s);
+		LM_ERR("reply has no supported auth hdr (%.*s)%s\n", hdr_name.len,
+				hdr_name.s,
+				(algs != AUTHENTICATE_ALG_ALL) ? " for the HA1 value" : "");
 	} else {
 		LM_ERR("reply has no auth hdr (%.*s)\n", hdr_name.len, hdr_name.s);
 	}
@@ -412,7 +423,7 @@ int uac_auth_mode(sip_msg_t *msg, int mode)
 {
 	static struct authenticate_body auth;
 	struct uac_credential *crd;
-	int code, branch;
+	int code, branch, algs;
 	struct sip_msg *rpl;
 	struct cell *t;
 	struct hdr_field *hdr;
@@ -447,8 +458,11 @@ int uac_auth_mode(sip_msg_t *msg, int mode)
 		goto error;
 	}
 
+	algs = AUTHENTICATE_ALG_ALL;
+
+next_challenge:
 	memset(&auth, 0, sizeof(auth));
-	hdr = get_authenticate_hdr(rpl, code, &auth);
+	hdr = get_authenticate_hdr(rpl, code, algs, &auth);
 	if(hdr == 0) {
 		LM_ERR("failed to extract authenticate hdr\n");
 		goto error;
@@ -473,6 +487,11 @@ int uac_auth_mode(sip_msg_t *msg, int mode)
 
 	if(mode & UACAUTH_MODE_HA1) {
 		crd->aflags |= UAC_FLCRED_HA1;
+		if(!(auth.flags & uac_ha1_algs(crd->passwd.len))) {
+			/* the HA1 value is for another algorithm */
+			algs &= ~auth.flags;
+			goto next_challenge;
+		}
 	}
 
 	/* do authentication */

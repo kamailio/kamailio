@@ -59,6 +59,9 @@ typedef struct authenticate_body
 #define QOP_AUTH (1 << 4)
 #define QOP_AUTH_INT (1 << 5)
 
+#define AUTHENTICATE_ALG_ALL \
+	(AUTHENTICATE_MD5 | AUTHENTICATE_MD5SESS | AUTHENTICATE_SHA256)
+
 #define HASHLEN 16
 typedef char HASH[HASHLEN];
 
@@ -74,8 +77,12 @@ int add_credential(unsigned int type, void *val);
 
 void destroy_credentials(void);
 
-struct hdr_field *get_authenticate_hdr(
-		struct sip_msg *rpl, int rpl_code, struct authenticate_body *auth);
+/* algorithms (AUTHENTICATE_* flags) that a HA1 value of this length fits */
+int uac_ha1_algs(int len);
+
+/* select the strongest challenge using one of algs (AUTHENTICATE_* flags) */
+struct hdr_field *get_authenticate_hdr(struct sip_msg *rpl, int rpl_code,
+		int algs, struct authenticate_body *auth);
 
 int uac_auth(sip_msg_t *msg);
 int uac_auth_mode(sip_msg_t *msg, int mode);
