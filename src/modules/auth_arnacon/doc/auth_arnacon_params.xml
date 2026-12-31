@@ -74,6 +74,8 @@ modparam("auth_arnacon", "rpc_url", "https://polygon-rpc.com")
             Timeout in seconds for signature validation. Signatures older than this timeout
             will be rejected to prevent replay attacks. The timestamp is extracted from the
             X-Data header and compared against the current system time.
+            Signatures with a timestamp that is more than this timeout in the future are
+            rejected as well.
         </para>
         <para>
             <emphasis>Recommended Values:</emphasis>
