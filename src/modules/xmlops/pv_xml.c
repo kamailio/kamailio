@@ -96,12 +96,27 @@ pv_xml_t *pv_xml_get_struct(str *name)
 	return it;
 }
 
+static int pv_xpath_append(char **p, char *end, const char *s)
+{
+	size_t len;
+
+	if(s == NULL)
+		return 0;
+	len = strlen(s);
+	if(*p > end || (size_t)(end - *p) < len)
+		return -1;
+	memcpy(*p, s, len);
+	*p += len;
+	return 0;
+}
+
 int pv_xpath_nodes_eval(pv_xml_t *xdoc)
 {
 	int size;
 	int i;
 	xmlNodeSetPtr nodes;
 	char *p;
+	char *end;
 	xmlChar *keyword;
 	xmlBufferPtr psBuf;
 
@@ -117,10 +132,16 @@ int pv_xpath_nodes_eval(pv_xml_t *xdoc)
 	}
 	size = nodes->nodeNr;
 	p = xdoc->outbuf.s;
+	/* leave room for the terminating zero */
+	end = xdoc->outbuf.s + pv_xml_buf_size;
 	for(i = 0; i < size; ++i) {
 		if(nodes->nodeTab[i] == NULL)
 			continue;
 		if(i != 0) {
+			if(p >= end) {
+				LM_ERR("output buffer overflow\n");
+				goto error;
+			}
 			*p = ',';
 			p++;
 		}
@@ -128,23 +149,33 @@ int pv_xpath_nodes_eval(pv_xml_t *xdoc)
 			keyword = xmlNodeListGetString(
 					xdoc->doc, nodes->nodeTab[i]->children, 0);
 			if(keyword != NULL) {
-				strcpy(p, (char *)keyword);
-				p += strlen((char *)keyword);
+				if(pv_xpath_append(&p, end, (char *)keyword) < 0) {
+					LM_ERR("output buffer overflow\n");
+					xmlFree(keyword);
+					goto error;
+				}
 				xmlFree(keyword);
 				keyword = NULL;
 			}
 		} else {
 			if(nodes->nodeTab[i]->content != NULL) {
-				strcpy(p, (char *)nodes->nodeTab[i]->content);
-				p += strlen((char *)nodes->nodeTab[i]->content);
+				if(pv_xpath_append(&p, end, (char *)nodes->nodeTab[i]->content)
+						< 0) {
+					LM_ERR("output buffer overflow\n");
+					goto error;
+				}
 			} else {
 				psBuf = xmlBufferCreate();
 				if(psBuf != NULL
 						&& xmlNodeDump(
 								   psBuf, xdoc->doc, nodes->nodeTab[i], 0, 0)
 								   > 0) {
-					strcpy(p, (char *)xmlBufferContent(psBuf));
-					p += strlen((char *)xmlBufferContent(psBuf));
+					if(pv_xpath_append(&p, end, (char *)xmlBufferContent(psBuf))
+							< 0) {
+						LM_ERR("output buffer overflow\n");
+						xmlBufferFree(psBuf);
+						goto error;
+					}
 				}
 				if(psBuf != NULL)
 					xmlBufferFree(psBuf);
@@ -155,6 +186,11 @@ int pv_xpath_nodes_eval(pv_xml_t *xdoc)
 	xdoc->outbuf.len = p - xdoc->outbuf.s;
 	xdoc->outbuf.s[xdoc->outbuf.len] = '\0';
 	return 0;
+
+error:
+	xdoc->outbuf.len = 0;
+	xdoc->outbuf.s[0] = '\0';
+	return -1;
 }
 
 int pv_xpath_nodes_update(pv_xml_t *xdoc, str *val)
