@@ -1943,12 +1943,13 @@ int multimedia_auth_request(struct sip_msg *msg, str public_identity,
  * @param msg - SIP message to add the header to
  * @param realm - the realm
  * @param av - the authentication vector
- * @returns 1 on success, 0 on error
+ * @returns the added reply header on success, NULL on error
  */
-int pack_challenge(
+struct lump_rpl *pack_challenge(
 		struct sip_msg *msg, str realm, auth_vector *av, int is_proxy_auth)
 {
 	str x = {0, 0};
+	struct lump_rpl *challenge;
 	char ck[32], ik[32];
 	int ck_len, ik_len;
 	str *auth_prefix = is_proxy_auth ? &S_Proxy : &S_WWW;
@@ -2025,10 +2026,13 @@ int pack_challenge(
 			goto error;
 	}
 
-	if(ims_add_header_rpl(msg, &x)) {
-		pkg_free(x.s);
-		return 1;
+	challenge = add_lump_rpl(msg, x.s, x.len, LUMP_RPL_HDR);
+	if(!challenge) {
+		LM_ERR("Cannot add authentication challenge header\n");
+		goto error;
 	}
+	pkg_free(x.s);
+	return challenge;
 
 error:
 	if(x.s)

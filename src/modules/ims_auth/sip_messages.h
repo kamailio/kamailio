@@ -84,6 +84,8 @@
 	"Temporarily unavailable - Missing AVP in UAA from HSS"
 
 #define MSG_500_PACK_AV "Server Internal Error - while packing auth vectors"
+#define MSG_500_STORE_AV \
+	"Server Internal Error - Cannot store authentication vector"
 #define MSG_500_SAR_FAILED "Server Internal Error - Server Assignment failed"
 #define MSG_500_UPDATE_CONTACTS_FAILED \
 	"Server Internal Error - Update Contacts failed"

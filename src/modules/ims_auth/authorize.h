@@ -193,7 +193,7 @@ int stateful_request_reply_async(
 int multimedia_auth_request(struct sip_msg *msg, str public_identity,
 		str private_identity, int count, str auth_scheme, str nonce, str auts,
 		str servername, saved_transaction_t *transaction_data);
-int pack_challenge(
+struct lump_rpl *pack_challenge(
 		struct sip_msg *msg, str realm, auth_vector *av, int is_proxy_auth);
 int add_authinfo_resp_hdr(struct sip_msg *msg, str nextnonce, str qop,
 		HASHHEX rspauth, str cnonce, str nc);

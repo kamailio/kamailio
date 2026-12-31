@@ -44,6 +44,7 @@
  */
 
 #include "stats.h"
+#include "../../core/data_lump_rpl.h"
 #include "../cdp/cdp_load.h"
 #include "../../modules/tm/tm_load.h"
 #include "../../modules/ims_dialog/dlg_load.h"
@@ -125,6 +126,7 @@ void async_cdp_callback(
 	str public_identity = {0, 0};
 	str algorithm;
 	struct sip_msg *req;
+	struct lump_rpl *challenge;
 
 
 	if(is_timeout) {
@@ -349,6 +351,7 @@ success:
 		result = CSCF_RETURN_FALSE;
 		goto done;
 	}
+	memset(avlist, 0, sizeof(auth_vector *) * sip_number_auth_items);
 
 	sip_number_auth_items = 0;
 
@@ -428,7 +431,7 @@ success:
 
 	//MAA returns a whole list of av! Which should we use?
 	//right now we take the first and put the rest in the AV queue
-	//then we use the first one and then add it to the queue as sent!
+	//the first vector must be queued as sent before sending its challenge
 
 	for(i = 1; i < sip_number_auth_items; i++) {
 		if(!add_auth_vector(private_identity, public_identity, avlist[i]))
@@ -436,11 +439,27 @@ success:
 	}
 
 	if(!data->is_resync) {
-		if(!pack_challenge(req, data->realm, avlist[0], data->is_proxy_auth)) {
+		challenge = pack_challenge(
+				req, data->realm, avlist[0], data->is_proxy_auth);
+		if(!challenge) {
 			stateful_request_reply_async(t, req, 500, MSG_500_PACK_AV);
 			result = CSCF_RETURN_FALSE;
 			goto done;
 		}
+
+		/* add the vector to the queue as sent before the challenge goes out:
+		 * the answer can arrive before the reply function returns. From here
+		 * on the vector belongs to the queue */
+		start_reg_await_timer(avlist[0]);
+		if(!add_auth_vector(private_identity, public_identity, avlist[0])) {
+			LM_ERR("cannot store the auth vector\n");
+			unlink_lump_rpl(req, challenge);
+			free_lump_rpl(challenge);
+			stateful_request_reply_async(t, req, 500, MSG_500_STORE_AV);
+			result = CSCF_RETURN_FALSE;
+			goto done;
+		}
+		avlist[0] = NULL;
 
 		if(data->is_proxy_auth)
 			stateful_request_reply_async(t, req, 407, MSG_407_CHALLENGE);
@@ -450,13 +469,12 @@ success:
 
 done:
 
-	if(avlist) {
-		if(!data->is_resync) //only start the timer if we used the vector above - we don't use it resync mode
-			start_reg_await_timer(
-					avlist[0]); //start the timer to remove stale or unused Auth Vectors
-
-		//now we add it to the queue as sent as we have already sent the challenge and used it and set the status to SENT
-		if(!add_auth_vector(private_identity, public_identity, avlist[0]))
+	if(avlist && avlist[0]) {
+		/* a vector for a resync waits in the queue as unused, any other one
+		 * still here was not sent */
+		if(!data->is_resync
+				|| !add_auth_vector(
+						private_identity, public_identity, avlist[0]))
 			free_auth_vector(avlist[0]);
 	}
 
