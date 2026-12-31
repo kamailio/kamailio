@@ -103,7 +103,9 @@ inline static char *find_not_quoted(str *_s, char _c)
 			else if(_s->s[i] == _c)
 				return _s->s + i;
 		} else {
-			if((_s->s[i] == '\"') && (_s->s[i - 1] != '\\'))
+			if(_s->s[i] == '\\')
+				i++; /* skip the escaped char */
+			else if(_s->s[i] == '\"')
 				quoted = 0;
 		}
 	}

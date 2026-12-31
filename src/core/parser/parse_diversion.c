@@ -75,7 +75,7 @@ int parse_diversion_body(char *buf, int len, diversion_body_t **body)
 	}
 
 	if(lparam) {
-		if(lparam->value.len > 0) {
+		if(lparam->value.s != NULL) {
 			uri_b[num_uri].body.len =
 					lparam->value.s + lparam->value.len - uri_b[num_uri].body.s;
 			if(*(lparam->value.s - 1) == '"'
@@ -150,7 +150,7 @@ int parse_diversion_body(char *buf, int len, diversion_body_t **body)
 			params = params->next;
 		}
 		if(lparam) {
-			if(lparam->value.len > 0) {
+			if(lparam->value.s != NULL) {
 				uri_b[num_uri].body.len = lparam->value.s + lparam->value.len
 										  - uri_b[num_uri].body.s;
 				if(*(lparam->value.s - 1) == '"'

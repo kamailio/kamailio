@@ -193,8 +193,13 @@ static inline int skip_name(str *_s)
 				}
 			}
 		} else {
-			if((*p == '\"') && (*(p - 1) != '\\'))
+			if((*p == '\\') && (i + 1 < _s->len)) {
+				/* skip the escaped char */
+				p++;
+				i++;
+			} else if(*p == '\"') {
 				quoted = 0;
+			}
 		}
 		p++;
 	}
@@ -338,8 +343,9 @@ int parse_contacts(str *_s, contact_t **_c)
 		c = NULL;
 		n++;
 
-		if(n > KSR_MAX_CONTACTS) {
-			LM_ERR("too many contacts: %d\n", n);
+		/* another contact has to follow after the comma */
+		if(n >= KSR_MAX_CONTACTS) {
+			LM_ERR("too many contacts: %d\n", n + 1);
 			goto error;
 		}
 		if(_s->len == 0) {

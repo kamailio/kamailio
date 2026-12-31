@@ -283,7 +283,7 @@ static inline void parse_uri_class(param_hooks_t *_h, param_t *_p)
  */
 static inline int parse_quoted_param(str *_s, str *_r)
 {
-	char *end_quote;
+	char *end_quote, *end;
 	char quote;
 
 	/* The string must have at least
@@ -303,11 +303,16 @@ static inline int parse_quoted_param(str *_s, str *_r)
 	_s->len--;
 
 
-	/* Find closing quote */
-	end_quote = q_memchr(_s->s, quote, _s->len);
+	/* Find closing quote, skip escaped characters in double quotes */
+	end = _s->s + _s->len;
+	for(end_quote = _s->s; end_quote < end && *end_quote != quote;
+			end_quote++) {
+		if(quote == '\"' && *end_quote == '\\' && end_quote + 1 < end)
+			end_quote++;
+	}
 
 	/* Not found, return error */
-	if(!end_quote) {
+	if(end_quote >= end) {
 		return -2;
 	}
 
