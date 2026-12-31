@@ -856,35 +856,15 @@ error:
 	return -1;
 }
 
-/*NB remember to lock udomain prior to calling this*/
-static inline int unregister_contact(contact_t *chi, contact_state_t state)
+/* A request contact and the referenced binding selected for removal. */
+typedef struct dereg_contact
 {
-	struct ucontact *ucontact;
-	str callid = {0, 0};
-	str path = {0, 0};
-
-	if(ul.get_ucontact(&chi->uri, &callid, &path, 0 /*cseq*/, &ucontact) != 0) {
-		LM_DBG("Can't unregister contact that does not exist <%.*s>\n",
-				chi->uri.len, chi->uri.s);
-		goto error;
-	}
-
-	get_act_time();
-	if(ucontact->state == CONTACT_DELETED) {
-		LM_DBG("Contact is not valid (expired/deleted).... ignoring\n");
-		ul.release_ucontact(ucontact);
-		return 0;
-	}
-
-	ul.lock_contact_slot_i(ucontact->sl);
-	ucontact->state = state;
-	ul.unlock_contact_slot_i(ucontact->sl);
-	ul.release_ucontact(ucontact);
-	return 0;
-
-error:
-	return -1;
-}
+	contact_t *request;
+	ucontact_t *binding;
+	str private_identity;
+	int reply_offset;
+	int reply_len;
+} dereg_contact_t;
 
 /**
  * Get the number of valid contacts for an impu. Ie contacts not expired and not in deleted or delete_pending state
@@ -912,31 +892,24 @@ int get_number_of_valid_contacts(impurecord_t *impu)
 	return ret;
 }
 
-int store_explicit_dereg_contact(struct sip_msg *msg,
+static int store_explicit_dereg_contact(dereg_contact_t *dereg, int num_dereg,
 		str **explicit_dereg_contact, int *num_explicit_dereg_contact)
 {
 	int bytes_needed_explicit_dereg_contact = 0;
 	int len_num_explicit_dereg_contact = 0;
-	struct hdr_field *h;
+	int k;
 	contact_t *chi; //contact header information
 
 	LM_DBG("This is an explicit deregistration so we need to store the contact "
 		   "URI to send out NOTIFY\n");
 
 	//get lengths
-	for(h = msg->contact; h; h = h->next) {
-		if(h->type == HDR_CONTACT_T && h->parsed) {
-			for(chi = ((contact_body_t *)h->parsed)->contacts; chi;
-					chi = chi->next) {
-				LM_DBG("URI [%.*s] len [%d]\n", chi->uri.len, chi->uri.s,
-						chi->uri.len);
-				(*num_explicit_dereg_contact)++;
-				bytes_needed_explicit_dereg_contact += chi->uri.len;
-				LM_DBG("URI [%.*s] and current bytes needed [%d]\n",
-						chi->uri.len, chi->uri.s,
-						bytes_needed_explicit_dereg_contact);
-			}
-		}
+	for(k = 0; k < num_dereg; k++) {
+		chi = dereg[k].request;
+		(*num_explicit_dereg_contact)++;
+		bytes_needed_explicit_dereg_contact += chi->uri.len;
+		LM_DBG("URI [%.*s] and current bytes needed [%d]\n", chi->uri.len,
+				chi->uri.s, bytes_needed_explicit_dereg_contact);
 	}
 
 	LM_DBG("We have [%d] explicit contacts of total length [%d] to store\n",
@@ -949,32 +922,34 @@ int store_explicit_dereg_contact(struct sip_msg *msg,
 			+ bytes_needed_explicit_dereg_contact;
 
 	*explicit_dereg_contact = (str *)shm_malloc(len_num_explicit_dereg_contact);
+	if(*explicit_dereg_contact == NULL) {
+		SHM_MEM_ERROR;
+		return -1;
+	}
 	memset(*explicit_dereg_contact, 0, len_num_explicit_dereg_contact);
 
 	char *ptr = (char *)(*explicit_dereg_contact + *num_explicit_dereg_contact);
 
 	int count = 0;
 	//populate data
-	for(h = msg->contact; h; h = h->next) {
-		if(h->type == HDR_CONTACT_T && h->parsed) {
-			for(chi = ((contact_body_t *)h->parsed)->contacts; chi;
-					chi = chi->next) {
-				LM_DBG("Adding [%.*s] to list of explicit contacts that have "
-					   "been de-reged\n",
-						chi->uri.len, chi->uri.s);
-				(*explicit_dereg_contact)[count].s = ptr;
-				memcpy(ptr, chi->uri.s, chi->uri.len);
-				(*explicit_dereg_contact)[count].len = chi->uri.len;
-				ptr += chi->uri.len;
-				count++;
-			}
-		}
+	for(k = 0; k < num_dereg; k++) {
+		chi = dereg[k].request;
+		LM_DBG("Adding [%.*s] to list of explicit contacts that have "
+			   "been de-reged\n",
+				chi->uri.len, chi->uri.s);
+		(*explicit_dereg_contact)[count].s = ptr;
+		memcpy(ptr, chi->uri.s, chi->uri.len);
+		(*explicit_dereg_contact)[count].len = chi->uri.len;
+		ptr += chi->uri.len;
+		count++;
 	}
 
 	if(ptr
 			!= ((char *)*explicit_dereg_contact
 					+ len_num_explicit_dereg_contact)) {
 		LM_CRIT("buffer overflow\n");
+		shm_free(*explicit_dereg_contact);
+		*explicit_dereg_contact = NULL;
 		return -1;
 	}
 
@@ -1121,185 +1096,355 @@ static int update_contacts_sar_registration(struct sip_msg *msg, udomain_t *_d,
 	return 1;
 }
 
-static int update_contacts_sar_user_deregistration(struct sip_msg *msg,
-		udomain_t *_d, str *public_identity, int assignment_type,
-		ims_subscription **s, str *ccf1, str *ccf2, str *ecf1, str *ecf2,
-		contact_for_header_t **contact_header, int expires_hdr)
+/* TS 24.229 5.4.1.4.1: establish the contact/flow association and apply
+ * the security procedures for the authentication mechanism in use. As before,
+ * the calling route must authenticate and authorize the REGISTER as required.
+ * Reject a known IMPI mismatch. Missing credential or stored IMPI data alone
+ * is not a mismatch and does not prove ownership; preserve the existing
+ * Contact/IMPU association checks without guessing an IMPI from the record. */
+static int dereg_impi_compatible(ucontact_t *c, str *impi)
 {
-	int reg_state = IMS_USER_REGISTERED; // keep reg_state as it is;
-	impurecord_t *impu_rec = NULL, *tmp_impu_rec = NULL;
-	ims_service_profile *profile = NULL;
-	ims_public_identity *pi = NULL;
-	contact_t *chi; //contact header information
-	struct hdr_field *h = NULL;
-	int num_explicit_dereg_contact = 0;
-	qvalue_t qvalue;
-	int sos = 0, i, j, ret;
-	str *explicit_dereg_contact = NULL;
-	str callid = STR_NULL, path = STR_NULL;
-	ucontact_t *ucontact = NULL;
+	return !impi || !impi->s || impi->len <= 0 || !c->private_identity.s
+		   || c->private_identity.len <= 0
+		   || STR_EQ(c->private_identity, *impi);
+}
 
-	/*TODO: if it is not a star lets find all the contact records and remove them*/
-	//first we update the state of the contact/s
+/* The contact slot must be locked. Even without a request IMPI, do not remove
+ * a retained binding whose stored identity changed after selection. */
+static int dereg_contact_unchanged(dereg_contact_t *dereg)
+{
+	str *stored = &dereg->binding->private_identity;
+
+	if(dereg->private_identity.len > 0)
+		return stored->s && STR_EQ(*stored, dereg->private_identity);
+	return !stored->s || stored->len <= 0;
+}
+
+/* The IMPU's domain slot must be locked when following these links. */
+static int dereg_contact_linked(impurecord_t *r, ucontact_t *c)
+{
+	impu_contact_t *link;
+
+	for(link = r->linked_contacts.head; link; link = link->next) {
+		if(link->contact == c)
+			return 1;
+	}
+	return 0;
+}
+
+static void free_dereg_contacts(dereg_contact_t *dereg, int count)
+{
+	int k;
+
+	for(k = 0; k < count; k++) {
+		if(dereg[k].private_identity.s)
+			pkg_free(dereg[k].private_identity.s);
+		ul.release_ucontact(dereg[k].binding);
+	}
+	if(dereg)
+		pkg_free(dereg);
+}
+
+/* Build one removal list while the requested IMPU's domain slot is locked.
+ * Retain each matching binding, rather than looking its URI up again later.
+ * Contact validity and ownership are read under the existing contact lock;
+ * the same checks are repeated there when committing the removal. */
+static int get_dereg_contacts(struct sip_msg *msg, impurecord_t *r, str *impi,
+		dereg_contact_t **dereg)
+{
+	struct hdr_field *h;
+	contact_t *chi;
+	ucontact_t *c;
+	str callid = STR_NULL, path = STR_NULL;
+	int n = 0, k = 0, i, valid;
+	const char *skip_reason;
+
+	*dereg = NULL;
+	if(!impi || !impi->s || impi->len <= 0)
+		LM_DBG("No credential IMPI for de-registration; using the existing "
+			   "Contact/IMPU association checks\n");
 	for(h = msg->contact; h; h = h->next) {
 		if(h->type == HDR_CONTACT_T && h->parsed) {
 			for(chi = ((contact_body_t *)h->parsed)->contacts; chi;
-					chi = chi->next) {
-				if(calc_contact_q(chi->q, &qvalue) != 0) {
-					LM_ERR("error on <%.*s>\n", STR_FMT(&chi->uri));
-					return -1;
-				}
-				sos = cscf_get_sos_uri_param(chi->uri);
-				if(sos < 0) {
-					LM_ERR("Error trying to determine if this is a sos contact "
-						   "<%.*s>\n",
-							STR_FMT(&chi->uri));
-					return -1;
-				}
-				calc_contact_expires(chi, expires_hdr, sos);
-				if(!ue_unsubscribe_on_dereg) {
-					ul.lock_udomain(_d, public_identity);
-					clean_watchers(_d, public_identity, chi, NULL);
-					ul.unlock_udomain(_d, public_identity);
-				}
-				if(unregister_contact(chi, CONTACT_DELETE_PENDING) != 0) {
-					LM_DBG("Unable to remove contact <%.*s\n",
-							STR_FMT(&chi->uri));
-				}
-				//add this contact to the successful unregistered in the 200OK so the PCSCF can also see what is de-registered
-				build_expired_contact(chi, contact_header);
-			}
+					chi = chi->next)
+				n++;
 		}
 	}
-
-	if(store_explicit_dereg_contact(
-			   msg, &explicit_dereg_contact, &num_explicit_dereg_contact)
-			== -1) {
-		LM_ERR("Error trying to store explicit dereg contacts\n");
+	if(n == 0)
+		return 0;
+	*dereg = (dereg_contact_t *)pkg_malloc(n * sizeof(**dereg));
+	if(!*dereg) {
+		PKG_MEM_ERROR;
 		return -1;
 	}
-
-	for(i = 0; i < num_explicit_dereg_contact; i++) {
-		LM_DBG("Stored explicit contact to dereg: [%.*s]\n",
-				STR_FMT(&(explicit_dereg_contact)[i]));
+	memset(*dereg, 0, n * sizeof(**dereg));
+	get_act_time();
+	for(h = msg->contact; h; h = h->next) {
+		if(h->type != HDR_CONTACT_T || !h->parsed)
+			continue;
+		for(chi = ((contact_body_t *)h->parsed)->contacts; chi;
+				chi = chi->next) {
+			if(ul.get_ucontact(&chi->uri, &callid, &path, 0, &c) != 0) {
+				LM_DBG("Contact <%.*s> not found for de-registration, "
+					   "skipped\n",
+						STR_FMT(&chi->uri));
+				continue;
+			}
+			ul.lock_contact_slot_i(c->sl);
+			skip_reason = NULL;
+			if(!dereg_contact_linked(r, c))
+				skip_reason = "not linked to the requested IMPU";
+			else if(!VALID_CONTACT(c, act_time))
+				skip_reason = "expired or inactive binding";
+			else if(!dereg_impi_compatible(c, impi))
+				skip_reason = "different private identity";
+			valid = (skip_reason == NULL);
+			for(i = 0; i < k && (*dereg)[i].binding != c; i++)
+				;
+			if(valid && i == k) {
+				if(c->private_identity.s && c->private_identity.len > 0) {
+					if(pkg_str_dup(&(*dereg)[k].private_identity,
+							   &c->private_identity)
+							< 0) {
+						ul.unlock_contact_slot_i(c->sl);
+						ul.release_ucontact(c);
+						free_dereg_contacts(*dereg, k);
+						*dereg = NULL;
+						return -1;
+					}
+				} else {
+					LM_DBG("Binding <%.*s> has no stored IMPI; using the "
+						   "existing Contact/IMPU association checks\n",
+							STR_FMT(&chi->uri));
+				}
+			}
+			ul.unlock_contact_slot_i(c->sl);
+			if(!valid || i != k) {
+				LM_DBG("Contact <%.*s> excluded from de-registration: %s\n",
+						STR_FMT(&chi->uri),
+						valid ? "duplicate binding" : skip_reason);
+				ul.release_ucontact(c);
+				continue;
+			}
+			(*dereg)[k].request = chi;
+			(*dereg)[k++].binding = c;
+		}
 	}
+	if(k == 0) {
+		pkg_free(*dereg);
+		*dereg = NULL;
+	}
+	return k;
+}
 
-	//now, we get the subscription
+/* The header was allocated for the full selection before any binding changed.
+ * Compact its already formatted Contact values if commit-time revalidation
+ * dropped a binding. This cannot allocate after the first removal. */
+static void compact_dereg_reply(
+		contact_for_header_t *header, dereg_contact_t *dereg, int count)
+{
+	char *p = header->buf + sizeof("Contact: ") - 1;
+	int k;
+
+	for(k = 0; k < count; k++) {
+		if(k) {
+			memcpy(p, ", ", 2);
+			p += 2;
+		}
+		memmove(p, header->buf + dereg[k].reply_offset, dereg[k].reply_len);
+		p += dereg[k].reply_len;
+	}
+	memcpy(p, CRLF, CRLF_LEN);
+	header->data_len = p + CRLF_LEN - header->buf;
+}
+
+static int update_contacts_sar_user_deregistration(struct sip_msg *msg,
+		udomain_t *_d, str *public_identity, str *private_identity,
+		int assignment_type, ims_subscription **s, str *ccf1, str *ccf2,
+		str *ecf1, str *ecf2, contact_for_header_t **contact_header,
+		int expires_hdr)
+{
+	int reg_state = IMS_USER_REGISTERED;
+	impurecord_t *impu_rec = NULL, *tmp_impu_rec = NULL;
+	ims_subscription *subscription = NULL;
+	ims_service_profile *profile;
+	ims_public_identity *pi;
+	contact_t *chi;
+	dereg_contact_t *dereg = NULL;
+	int num_dereg = 0, num_explicit_dereg_contact = 0;
+	int k, kept, build_reply, old_len, i, j, current, remaining;
+	int sos, ret = -1;
+	qvalue_t qvalue;
+	str *explicit_dereg_contact = NULL;
+	ucontact_t *ucontact;
+
+	/* Keep this IMPU's links stable through selection, preparation and commit.
+	 * Contact locks are taken one at a time, always after the domain lock. */
 	ul.lock_udomain(_d, public_identity);
 	if(ul.get_impurecord(_d, public_identity, &impu_rec) != 0) {
-		LM_DBG("Error retrieving impu record on explicit de-reg nothing we can "
-			   "do from here on, aborting\n");
-		ul.unlock_udomain(_d, public_identity);
-		return -1;
+		LM_DBG("No record for <%.*s> on explicit de-registration\n",
+				STR_FMT(public_identity));
+		ret = 3;
+		goto unlock_domain;
 	}
-	int num_contacts = get_number_of_valid_contacts(impu_rec);
-	if(num_contacts > 0) {
-		LM_DBG("contacts still available\n");
-		//TODO: add all other remaining contacts to reply message (contacts still registered for this IMPU)
-		ret = 1;
-	} else {
-		LM_DBG("no more contacts available\n");
-		ret = 2;
+	num_dereg = get_dereg_contacts(msg, impu_rec, private_identity, &dereg);
+	if(num_dereg < 0) {
+		num_dereg = 0;
+		goto unlock_domain;
 	}
-	ims_subscription *subscription = impu_rec->s;
+	if(num_dereg == 0) {
+		ret = 3;
+		goto unlock_domain;
+	}
+	LM_DBG("Selected %d binding(s) of <%.*s> for de-registration\n", num_dereg,
+			STR_FMT(public_identity));
+	build_reply = (*contact_header == NULL);
 
-	if(!subscription) {
-		LM_WARN("subscription is null, continuing without de-registering "
-				"implicit set\n");
-	} else {
+	/* Prepare the reply and NOTIFY URI list before changing a binding.
+	 * Later SAR/transaction errors remain the existing save() lifecycle. */
+	for(k = 0; k < num_dereg; k++) {
+		chi = dereg[k].request;
+		if(calc_contact_q(chi->q, &qvalue) != 0) {
+			LM_ERR("error on <%.*s>\n", STR_FMT(&chi->uri));
+			goto unlock_domain;
+		}
+		sos = cscf_get_sos_uri_param(chi->uri);
+		if(sos < 0) {
+			LM_ERR("Error checking emergency contact <%.*s>\n",
+					STR_FMT(&chi->uri));
+			goto unlock_domain;
+		}
+		calc_contact_expires(chi, expires_hdr, sos);
+		if(build_reply) {
+			old_len = *contact_header ? (*contact_header)->data_len : 0;
+			if(build_expired_contact(chi, contact_header) < 0) {
+				LM_ERR("Error adding <%.*s> to the 200 OK\n",
+						STR_FMT(&chi->uri));
+				goto unlock_domain;
+			}
+			dereg[k].reply_offset = old_len ? old_len : sizeof("Contact: ") - 1;
+			dereg[k].reply_len = (*contact_header)->data_len
+								 - dereg[k].reply_offset - CRLF_LEN;
+		}
+	}
+	if(store_explicit_dereg_contact(dereg, num_dereg, &explicit_dereg_contact,
+			   &num_explicit_dereg_contact)
+			< 0) {
+		LM_ERR("Error preparing de-registration URI list for <%.*s>\n",
+				STR_FMT(public_identity));
+		goto unlock_domain;
+	}
+
+	/* A related IMPU can share a contact and change it during preparation.
+	 * Revalidate the retained object under its slot lock at the state change.
+	 * Compact the same list; no allocation or URI lookup is needed here. */
+	kept = 0;
+	for(k = 0; k < num_dereg; k++) {
+		ucontact = dereg[k].binding;
+		ul.lock_contact_slot_i(ucontact->sl);
+		get_act_time();
+		current = dereg_contact_linked(impu_rec, ucontact)
+				  && VALID_CONTACT(ucontact, act_time)
+				  && dereg_impi_compatible(ucontact, private_identity)
+				  && dereg_contact_unchanged(&dereg[k]);
+		if(current) {
+			ucontact->state = CONTACT_DELETE_PENDING;
+			dereg[kept] = dereg[k];
+			explicit_dereg_contact[kept++] = explicit_dereg_contact[k];
+		}
+		ul.unlock_contact_slot_i(ucontact->sl);
+		if(!current) {
+			LM_DBG("Binding <%.*s> changed before de-registration, skipped\n",
+					STR_FMT(&dereg[k].request->uri));
+			if(dereg[k].private_identity.s)
+				pkg_free(dereg[k].private_identity.s);
+			ul.release_ucontact(ucontact);
+		}
+	}
+	if(kept && kept != num_dereg && build_reply)
+		compact_dereg_reply(*contact_header, dereg, kept);
+	num_dereg = num_explicit_dereg_contact = kept;
+	if(kept == 0) {
+		ret = 3;
+		goto unlock_domain;
+	}
+	if(!ue_unsubscribe_on_dereg) {
+		for(k = 0; k < num_dereg; k++)
+			clean_watchers(_d, public_identity, NULL, dereg[k].binding);
+	}
+	/* The existing aggregate-contact SAR decision is unchanged. */
+	remaining = get_number_of_valid_contacts(impu_rec);
+	LM_DBG("After de-registration, IMPU <%.*s> has %d valid binding(s)\n",
+			STR_FMT(public_identity), remaining);
+	ret = remaining > 0 ? 1 : 2;
+	subscription = impu_rec->s;
+	if(subscription) {
 		ul.lock_subscription(subscription);
-		// this is so we can de-reg the implicit set just now without holding the lock on the current IMPU
 		subscription->ref_count++;
 		ul.unlock_subscription(subscription);
+	} else {
+		LM_WARN("subscription is null, continuing without de-registering "
+				"implicit set\n");
 	}
-
 	ul.unlock_udomain(_d, public_identity);
 
 	if(subscription) {
 		for(i = 0; i < subscription->service_profiles_cnt; i++) {
 			profile = &subscription->service_profiles[i];
 			for(j = 0; j < profile->public_identities_cnt; j++) {
-				pi = &(profile->public_identities[j]);
+				pi = &profile->public_identities[j];
 				ul.lock_udomain(_d, &pi->public_identity);
 				if(ul.get_impurecord(_d, &pi->public_identity, &tmp_impu_rec)
 						!= 0) {
-					LM_ERR("Can't find IMPU for implicit de-registration "
-						   "update, continuing\n");
+					LM_DBG("No local record for implicit identity <%.*s>, "
+						   "de-registration skipped\n",
+							STR_FMT(&pi->public_identity));
 					ul.unlock_udomain(_d, &pi->public_identity);
 					continue;
 				}
-				LM_DBG("Implicit deregistration of IMPU <%.*s>\n",
+				LM_DBG("Processing implicit de-registration of IMPU <%.*s>\n",
 						STR_FMT(&pi->public_identity));
-				for(h = msg->contact; h; h = h->next) {
-					if(h->type == HDR_CONTACT_T && h->parsed) {
-						for(chi = ((contact_body_t *)h->parsed)->contacts; chi;
-								chi = chi->next) {
-							if(ul.get_ucontact(
-									   &chi->uri, &callid, &path, 0, &ucontact)
-									!= 0) {
-								LM_DBG("Contact does not exist <%.*s>\n",
-										STR_FMT(&chi->uri));
-								ul.unlock_udomain(_d, &pi->public_identity);
-								return -1;
-							}
-							if(!ue_unsubscribe_on_dereg) {
-								clean_watchers(_d, &pi->public_identity, NULL,
-										ucontact);
-							}
-							notify_subscribers(tmp_impu_rec, ucontact,
-									(str *)explicit_dereg_contact,
-									num_explicit_dereg_contact,
-									IMS_REGISTRAR_CONTACT_UNREGISTERED);
-							ul.release_ucontact(ucontact);
-
-							if(calc_contact_q(chi->q, &qvalue) != 0) {
-								LM_ERR("error on <%.*s>\n", STR_FMT(&chi->uri));
-								ul.unlock_udomain(_d, &pi->public_identity);
-								LM_ERR("no q value of implicit de-reg, "
-									   "continuing\n");
-								continue;
-							}
-							sos = cscf_get_sos_uri_param(chi->uri);
-							if(sos < 0) {
-								LM_ERR("Error trying to determine if this is a "
-									   "sos contact <%.*s>\n",
-										STR_FMT(&chi->uri));
-								ul.unlock_udomain(_d, &pi->public_identity);
-								return -1;
-							}
-							calc_contact_expires(chi, expires_hdr, sos);
-							if(unregister_contact(chi, CONTACT_DELETED) != 0) {
-								LM_ERR("Unable to remove contact <%.*s>\n",
-										STR_FMT(&chi->uri));
-							}
-						}
-					}
-				}
-				/*now lets see if we still have any contacts left to decide on return value*/
-				int num_valid_contacts =
-						get_number_of_valid_contacts(tmp_impu_rec);
-				if(num_valid_contacts)
-					LM_DBG("contacts still available after implicit dereg for "
-						   "IMPU: <%.*s>\n",
-							STR_FMT(&pi->public_identity));
-				else {
-					LM_DBG("no contacts left after implicit dereg for IMPU: "
-						   "<%.*s>\n",
-							STR_FMT(&pi->public_identity));
-					LM_DBG("Updating impu record to not send SAR on "
-						   "delete as this is explicit dereg");
-					if(ul.update_impurecord(_d, 0 /*&pi->public_identity*/,
-							   tmp_impu_rec, reg_state,
-							   0 /*do not send sar on delete */,
-							   -1 /*do not change barring*/, 0, 0, 0, 0, 0, 0,
-							   &tmp_impu_rec)
-							!= 0) {
-						LM_ERR("Unable to update explicit impurecord for "
-							   "<%.*s>\n",
+				for(k = 0; k < num_dereg; k++) {
+					ucontact = dereg[k].binding;
+					ul.lock_contact_slot_i(ucontact->sl);
+					current =
+							dereg_contact_linked(tmp_impu_rec, ucontact)
+							&& dereg_impi_compatible(ucontact, private_identity)
+							&& dereg_contact_unchanged(&dereg[k])
+							&& (ucontact->state == CONTACT_DELETE_PENDING
+									|| ucontact->state == CONTACT_DELETED);
+					ul.unlock_contact_slot_i(ucontact->sl);
+					if(!current) {
+						LM_DBG("Binding <%.*s> no longer eligible for implicit "
+							   "de-registration of <%.*s>, skipped\n",
+								STR_FMT(&dereg[k].request->uri),
 								STR_FMT(&pi->public_identity));
+						continue;
 					}
+					if(!ue_unsubscribe_on_dereg)
+						clean_watchers(
+								_d, &pi->public_identity, NULL, ucontact);
+					notify_subscribers(tmp_impu_rec, ucontact,
+							explicit_dereg_contact, num_explicit_dereg_contact,
+							IMS_REGISTRAR_CONTACT_UNREGISTERED);
+					ul.lock_contact_slot_i(ucontact->sl);
+					if(ucontact->state == CONTACT_DELETE_PENDING
+							&& dereg_impi_compatible(ucontact, private_identity)
+							&& dereg_contact_unchanged(&dereg[k]))
+						ucontact->state = CONTACT_DELETED;
+					ul.unlock_contact_slot_i(ucontact->sl);
 				}
-
+				remaining = get_number_of_valid_contacts(tmp_impu_rec);
+				LM_DBG("After implicit de-registration, IMPU <%.*s> has %d "
+					   "valid binding(s)\n",
+						STR_FMT(&pi->public_identity), remaining);
+				if(remaining == 0
+						&& ul.update_impurecord(_d, 0, tmp_impu_rec, reg_state,
+								   0 /* do not send SAR on delete */, -1, 0, 0,
+								   0, 0, 0, 0, &tmp_impu_rec)
+								   != 0)
+					LM_ERR("Unable to update explicit impurecord for <%.*s>\n",
+							STR_FMT(&pi->public_identity));
 				ul.unlock_udomain(_d, &pi->public_identity);
 			}
 		}
@@ -1307,29 +1452,28 @@ static int update_contacts_sar_user_deregistration(struct sip_msg *msg,
 		subscription->ref_count--;
 		ul.unlock_subscription(subscription);
 	}
-
-	//TODO: clean here too - maybe do earlier with the lock on the domain already held...
 	if(ret == 2) {
-		LM_DBG("no contacts left after explicit dereg for IMPU: <%.*s>\n",
-				STR_FMT(public_identity));
-		LM_DBG("Updating impu record to not send SAR on delete as this "
-			   "is explicit dereg");
 		ul.lock_udomain(_d, public_identity);
 		if(ul.update_impurecord(_d, public_identity, 0, reg_state,
-				   0 /*do not send sar on delete */,
-				   -1 /*do not change barring*/, 0, 0, 0, 0, 0, 0,
+				   0 /* do not send SAR on delete */, -1, 0, 0, 0, 0, 0, 0,
 				   &tmp_impu_rec)
-				!= 0) {
+				!= 0)
 			LM_ERR("Unable to update explicit impurecord for <%.*s>\n",
 					STR_FMT(public_identity));
-		}
 		ul.unlock_udomain(_d, public_identity);
 	}
+	goto done;
 
-	if(explicit_dereg_contact) {
+unlock_domain:
+	ul.unlock_udomain(_d, public_identity);
+done:
+	if(ret == 3)
+		LM_DBG("No associated live binding selected for de-registration of "
+			   "<%.*s>\n",
+				STR_FMT(public_identity));
+	if(explicit_dereg_contact)
 		shm_free(explicit_dereg_contact);
-	}
-
+	free_dereg_contacts(dereg, num_dereg);
 	return ret;
 }
 
@@ -1691,9 +1835,10 @@ int update_contacts(struct sip_msg *msg, udomain_t *_d, str *public_identity,
 					ecf2, contact_header, expires_hdr);
 			break;
 		case AVP_IMS_SAR_USER_DEREGISTRATION:
+		case AVP_IMS_SAR_USER_DEREGISTRATION_STORE_SERVER_NAME:
 			ret = update_contacts_sar_user_deregistration(msg, _d,
-					public_identity, assignment_type, s, ccf1, ccf2, ecf1, ecf2,
-					contact_header, expires_hdr);
+					public_identity, private_identity, assignment_type, s, ccf1,
+					ccf2, ecf1, ecf2, contact_header, expires_hdr);
 			break;
 		case AVP_IMS_SAR_UNREGISTERED_USER:
 		case AVP_IMS_SAR_NO_ASSIGNMENT:
@@ -2093,7 +2238,14 @@ int save(struct sip_msg *msg, char *str1, char *route, int _cflags)
 			if(res <= 0) {
 				LM_DBG("Error processing REGISTER for de-registration\n");
 				free_contact_buf(contact_header);
+				contact_header = 0; /* the error reply must not use it */
 				rerrno = R_SAR_FAILED;
+				goto error;
+			} else if(res == 3) {
+				//no contact associated with the request (TS 24.229 5.4.1.4.1)
+				free_contact_buf(contact_header);
+				contact_header = 0; /* the error reply must not use it */
+				rerrno = R_NO_BINDING;
 				goto error;
 			} else if(res == 2) {
 				//send sar
@@ -2140,6 +2292,7 @@ int save(struct sip_msg *msg, char *str1, char *route, int _cflags)
 	if(!saved_t) {
 		LM_ERR("no more memory trying to save transaction state\n");
 		free_contact_buf(contact_header);
+		contact_header = 0; /* the error reply must not use it */
 		rerrno = R_SAR_FAILED;
 		goto error;
 	}
@@ -2158,6 +2311,7 @@ int save(struct sip_msg *msg, char *str1, char *route, int _cflags)
 		LM_ERR("no more memory trying to save transaction state : callid\n");
 		shm_free(saved_t);
 		free_contact_buf(contact_header);
+		contact_header = 0; /* the error reply must not use it */
 		rerrno = R_SAR_FAILED;
 		goto error;
 	}
@@ -2171,6 +2325,7 @@ int save(struct sip_msg *msg, char *str1, char *route, int _cflags)
 			   "private identity\n");
 		free_saved_transaction_data(saved_t);
 		free_contact_buf(contact_header);
+		contact_header = 0; /* the error reply must not use it */
 		rerrno = R_SAR_FAILED;
 		goto error;
 	}
@@ -2184,6 +2339,7 @@ int save(struct sip_msg *msg, char *str1, char *route, int _cflags)
 	if(tmb.t_suspend(msg, &saved_t->tindex, &saved_t->tlabel) != 0) {
 		LM_ERR("failed to suspend the TM processing\n");
 		free_saved_transaction_data(saved_t);
+		contact_header = 0; /* freed with saved_t, not for the error reply */
 		rerrno = R_SAR_FAILED;
 		goto error;
 	}
@@ -2194,6 +2350,7 @@ int save(struct sip_msg *msg, char *str1, char *route, int _cflags)
 		LM_ERR("ERR:I_MAR: Error sending SAR or SAR time-out\n");
 		tmb.t_cancel_suspend(saved_t->tindex, saved_t->tlabel);
 		free_saved_transaction_data(saved_t);
+		contact_header = 0; /* freed with saved_t, not for the error reply */
 		rerrno = R_SAR_FAILED;
 		goto error;
 	}

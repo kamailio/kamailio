@@ -185,6 +185,7 @@ static inline unsigned int calc_buf_len(impurecord_t *impurec, int gruu)
 #define MSG_200 "OK"
 #define MSG_400 "Bad Request"
 #define MSG_420 "Bad Extension"
+#define MSG_481 "Call/Transaction Does Not Exist"
 #define MSG_500 "Server Internal Error"
 #define MSG_503 "Service Unavailable"
 
@@ -222,6 +223,7 @@ static inline unsigned int calc_buf_len(impurecord_t *impurec, int gruu)
 #define EI_R_PATH_UNSUP "No support for found Path indicated" /* R_PATH_UNSUP */
 #define EI_R_SAR_FAILED "SAR failed"						  /* R_SAR_FAILED */
 #define EI_R_GRUU_CONTACT "Contact is the AOR or a GRUU" /* R_GRUU_CONTACT */
+#define EI_R_NO_BINDING "No binding to de-register"		 /* R_NO_BINDING */
 
 str error_info[] = {{EI_R_FINE, sizeof(EI_R_FINE) - 1},
 		{EI_R_UL_DEL_R, sizeof(EI_R_UL_DEL_R) - 1},
@@ -254,6 +256,7 @@ str error_info[] = {{EI_R_FINE, sizeof(EI_R_FINE) - 1},
 		{EI_R_PARSE_PATH, sizeof(EI_R_PARSE_PATH) - 1},
 		{EI_R_PATH_UNSUP, sizeof(EI_R_PATH_UNSUP) - 1},
 		{EI_R_SAR_FAILED, sizeof(EI_R_SAR_FAILED) - 1},
+		{EI_R_NO_BINDING, sizeof(EI_R_NO_BINDING) - 1},
 		{EI_R_GRUU_CONTACT, sizeof(EI_R_GRUU_CONTACT) - 1}
 
 };
@@ -290,6 +293,7 @@ int codes[] = {
 		400, /* R_PARSE_PATH */
 		420, /* R_PATH_UNSUP */
 		500, /* R_SAR_FAILED */
+		481, /* R_NO_BINDING */
 		403	 /* R_GRUU_CONTACT */
 };
 
@@ -435,48 +439,51 @@ int build_expired_contact(contact_t *chi, contact_for_header_t **contact_header)
 	int len;
 	char *tmp;
 	int old_data_len = 0;
+	int prev_data_len = 0, new_data_len;
 
-	contact_for_header_t *c_header = 0;
+	/* append to the header started for an earlier contact */
+	contact_for_header_t *c_header = *contact_header;
+	int new_header = (c_header == NULL);
 
 	len = chi->uri.len + 2 /*<>*/
 		  + chi->uri.len + EXPIRES_PARAM_LEN + INT2STR_MAX_LEN;
 
 	if(c_header && c_header->data_len > 0) {
 		//contact header has already been started
+		prev_data_len = c_header->data_len;
 		old_data_len = c_header->data_len - CRLF_LEN;
-		c_header->data_len = c_header->data_len + len + CONTACT_SEP_LEN;
+		new_data_len = c_header->data_len + len + CONTACT_SEP_LEN;
 	} else {
 		if(!c_header) { //not yet built one
 			c_header = shm_malloc(sizeof(contact_for_header_t));
 			if(!c_header) {
-				LM_ERR("no more shm mem\n");
-				return 0;
+				SHM_MEM_ERROR;
+				return -1;
 			}
 			memset(c_header, 0, sizeof(contact_for_header_t));
 		}
-		c_header->data_len = CONTACT_BEGIN_LEN + len + CRLF_LEN;
+		new_data_len = CONTACT_BEGIN_LEN + len + CRLF_LEN;
 	}
 
-	if(!c_header->data_len)
-		return 0;
-
-	if(!c_header->buf || (c_header->buf_len < c_header->data_len)) {
-		tmp = (char *)shm_malloc(c_header->data_len);
+	if(!c_header->buf || (c_header->buf_len < new_data_len)) {
+		tmp = (char *)shm_malloc(new_data_len);
 		if(!tmp) {
-			c_header->data_len = 0;
-			c_header->buf_len = 0;
-			LM_ERR("no pkg memory left\n");
+			SHM_MEM_ERROR;
+			/* keep a header built for earlier contacts as it is */
+			c_header->data_len = prev_data_len;
+			if(new_header)
+				shm_free(c_header);
 			return -1;
 		}
 		if(c_header->buf) {
 			//copy and free
 			memcpy(tmp, c_header->buf, old_data_len);
 			shm_free(c_header->buf);
-			c_header->buf = tmp;
-		} else {
-			c_header->buf = tmp;
 		}
+		c_header->buf = tmp;
+		c_header->buf_len = new_data_len;
 	}
+	c_header->data_len = new_data_len;
 	p = c_header->buf + old_data_len; //just in case we append
 
 	if(old_data_len) {
@@ -835,6 +842,10 @@ int reg_send_reply_transactional(struct sip_msg *_m,
 			msg.s = MSG_420;
 			msg.len = sizeof(MSG_420) - 1;
 			break;
+		case 481:
+			msg.s = MSG_481;
+			msg.len = sizeof(MSG_481) - 1;
+			break;
 		case 500:
 			msg.s = MSG_500;
 			msg.len = sizeof(MSG_500) - 1;
@@ -943,6 +954,10 @@ int reg_send_reply(struct sip_msg *_m, contact_for_header_t *contact_header)
 		case 420:
 			msg.s = MSG_420;
 			msg.len = sizeof(MSG_420) - 1;
+			break;
+		case 481:
+			msg.s = MSG_481;
+			msg.len = sizeof(MSG_481) - 1;
 			break;
 		case 500:
 			msg.s = MSG_500;
