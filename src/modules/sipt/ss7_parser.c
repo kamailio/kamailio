@@ -457,14 +457,14 @@ int isup_get_redirection_info(unsigned char *buf, int len)
 	int call_is_diverting = 0;
 	int diversion_reason = 0;
 
-	if(offset != -1 && len - offset > 1) {
+	if(offset != -1 && len - offset > 2) {
 		call_is_diverting = (buf[offset + 2]) & 0x7F;
 
 		if(call_is_diverting == 123) {
 			int offset1 = get_optional_header(
 					ISUP_PARM_DIVERSION_INFORMATION, buf, len);
 
-			if(offset1 != -1 && len - offset1 > 1) {
+			if(offset1 != -1 && len - offset1 > 2) {
 				diversion_reason = (buf[offset1 + 2] >> 3 & 0x0F);
 				return diversion_reason;
 			}
