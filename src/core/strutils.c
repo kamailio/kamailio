@@ -324,6 +324,7 @@ int escape_user(str *sin, str *sout)
 				case ',':
 				case ';':
 				case '?':
+				case '/':
 					*at = *p;
 					break;
 				default:
