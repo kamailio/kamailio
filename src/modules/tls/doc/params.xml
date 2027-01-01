@@ -34,7 +34,8 @@
 			<listitem>
 				<para>
 				<emphasis>TLSv1.2+</emphasis> - TLSv1.2 or newer (TLSv1.3, ...)
-				connections are accepted (available starting with openssl/libssl v1.1.1)
+				connections are accepted (available starting with openssl/libssl v1.1.1).
+				This is the default value.
 				</para>
 			</listitem>
 			<listitem>
@@ -64,7 +65,7 @@
 			<listitem>
 				<para>
 				<emphasis>TLSv1</emphasis> - only TLSv1 (TLSv1.0) connections are
-				accepted. This is the default value.
+				accepted.
 				</para>
 			</listitem>
 			<listitem>
@@ -88,7 +89,7 @@
 	    <title>Set <varname>tls_method</varname> parameter</title>
 	    <programlisting>
 ...
-modparam("tls", "tls_method", "TLSv1")
+modparam("tls", "tls_method", "TLSv1.3+")
 ...
 	    </programlisting>
 	</example>

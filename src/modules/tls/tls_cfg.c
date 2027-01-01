@@ -33,15 +33,15 @@
 #include "../../core/dprint.h"
 
 struct cfg_group_tls default_tls_cfg = {
-		0,						  /* tls_force_run */
-		STR_STATIC_INIT("TLSv1"), /* method */
-		STR_NULL,				  /* server name (sni) */
-		0,						  /* server name (sni) mode */
-		STR_NULL,				  /* server id */
-		0,						  /* verify_certificate */
-		9,						  /* verify_depth */
-		0,						  /* require_certificate */
-		STR_STATIC_INIT("off"),	  /* verify_client */
+		0,							 /* tls_force_run */
+		STR_STATIC_INIT("TLSv1.2+"), /* method */
+		STR_NULL,					 /* server name (sni) */
+		0,							 /* server name (sni) mode */
+		STR_NULL,					 /* server id */
+		0,							 /* verify_certificate */
+		9,							 /* verify_depth */
+		0,							 /* require_certificate */
+		STR_STATIC_INIT("off"),		 /* verify_client */
 		STR_NULL, /* private_key (default value set in fix_tls_cfg) */
 		STR_NULL, /* private_key_password */
 		STR_NULL, /* ca_list (default value set in fix_tls_cfg) */
