@@ -907,12 +907,22 @@ int find_group_in_domain_name_table(
 		struct domain_name_list **table, str *domain_name, unsigned int port)
 {
 	struct domain_name_list *np;
+	avp_value_t val;
 
 	for(np = table[perm_hash(*domain_name)]; np != NULL; np = np->next) {
 		if(((np->port == 0) || (np->port == port))
 				&& np->domain.len == domain_name->len
 				&& strncmp(np->domain.s, domain_name->s, domain_name->len)
 						   == 0) {
+
+			if(tag_avp.n && np->tag.s) {
+				val.s = np->tag;
+				if(add_avp(tag_avp_type | AVP_VAL_STR, tag_avp, val) != 0) {
+					LM_ERR("setting of tag_avp failed\n");
+					return -1;
+				}
+			}
+
 			return np->grp;
 		}
 	}

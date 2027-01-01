@@ -791,9 +791,13 @@ modparam("permissions", "priority_col", "column_name")
 	<section id ="permissions.p.peer_tag_avp">
 		<title><varname>peer_tag_avp</varname> (AVP string)</title>
 		<para>
-		If defined, the AVP will be
-		set as a side effect of <function moreinfo="none">allow_trusted</function>
-		call to not NULL tag column value of the matching peer.
+		If defined, the AVP is set to the non-NULL tag column value of the
+		matching record, as a side effect of
+		<function moreinfo="none">allow_trusted</function>,
+		<function moreinfo="none">allow_address</function>,
+		<function moreinfo="none">allow_source_address</function>,
+		<function moreinfo="none">allow_address_group</function> and
+		<function moreinfo="none">allow_source_address_group</function>.
 		</para>
 		<para>
 		<emphasis>
