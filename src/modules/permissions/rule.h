@@ -29,7 +29,6 @@
 #include <regex.h>
 
 #define EXPRESSION_LENGTH 256 /* maximum length of an expression */
-#define LINE_LENGTH 500		  /* maximum length of lines in the config file */
 
 
 struct rule_struct;
