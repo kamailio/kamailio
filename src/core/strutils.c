@@ -906,11 +906,13 @@ int urldecode(str *sin, str *sout)
 	at = sout->s;
 	for(i = 0; i < sin->len; i++) {
 		if(sin->s[i] == '%') {
-			if(i + 2 < sin->len) {
-				*at++ = (((unsigned char)hex_to_char(sin->s[i + 1])) << 4)
-						| (unsigned char)hex_to_char(sin->s[i + 2]);
-				i += 2;
+			if(i + 2 >= sin->len || !isxdigit((unsigned char)sin->s[i + 1])
+					|| !isxdigit((unsigned char)sin->s[i + 2])) {
+				return -1;
 			}
+			*at++ = (((unsigned char)hex_to_char(sin->s[i + 1])) << 4)
+					| (unsigned char)hex_to_char(sin->s[i + 2]);
+			i += 2;
 		} else if(sin->s[i] == '+') {
 			*at++ = ' ';
 		} else {
