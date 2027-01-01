@@ -1803,17 +1803,13 @@ static inline void init_new_t(struct cell *new_cell, struct sip_msg *p_msg)
 	new_cell->method = new_cell->uas.request->first_line.u.request.method;
 	if(p_msg->REQ_METHOD == METHOD_INVITE) {
 		/* set flags */
-		new_cell->flags |= T_IS_INVITE_FLAG
-						   | get_msgid_val(user_cell_set_flags, p_msg->id, int);
+		new_cell->flags |= T_IS_INVITE_FLAG;
 		new_cell->flags |=
 				T_AUTO_INV_100 & (!cfg_get(tm, tm_cfg, tm_auto_inv_100) - 1);
 		new_cell->flags |=
 				T_DISABLE_6xx & (!cfg_get(tm, tm_cfg, disable_6xx) - 1);
 		new_cell->flags |= T_NO_E2E_CANCEL_REASON
 						   & (!!cfg_get(tm, tm_cfg, e2e_cancel_reason) - 1);
-		/* reset flags */
-		new_cell->flags &=
-				(~get_msgid_val(user_cell_reset_flags, p_msg->id, int));
 
 		lifetime =
 				(ticks_t)get_msgid_val(user_inv_max_lifetime, p_msg->id, int);
@@ -1825,6 +1821,12 @@ static inline void init_new_t(struct cell *new_cell, struct sip_msg *p_msg)
 		if(likely(lifetime == 0))
 			lifetime = cfg_get(tm, tm_cfg, tm_max_noninv_lifetime);
 	}
+	/* apply the flags set from the script before the transaction was
+	 * created, for INVITE and non-INVITE transactions alike; the reset
+	 * flags are applied last, so they can override the INVITE defaults
+	 * set above */
+	new_cell->flags |= get_msgid_val(user_cell_set_flags, p_msg->id, int);
+	new_cell->flags &= (~get_msgid_val(user_cell_reset_flags, p_msg->id, int));
 	new_cell->on_failure = get_on_failure();
 	new_cell->on_branch_failure = get_on_branch_failure();
 	new_cell->on_reply = get_on_reply();
