@@ -21,6 +21,7 @@
 #include "../../core/rpc_lookup.h"
 #include "../../modules/rr/api.h"
 #include "../../core/kemi.h"
+#include "../../core/globals.h"
 
 #include "dlg_hash.h"
 #include "dlg_timer.h"
@@ -72,6 +73,8 @@ pv_spec_t timeout_avp;
 
 /* db stuff */
 int dlg_db_mode_param = DB_MODE_NONE;
+/* db_mode 4: PROC_MAIN also saves the dialogs at shutdown */
+static int dlg_db_save_shutdown = 0;
 static int db_fetch_rows = 200;
 static str db_url = str_init(DEFAULT_DB_URL);
 static unsigned int db_update_period = DB_DEFAULT_UPDATE_PERIOD;
@@ -640,6 +643,10 @@ static int mod_init(void)
 	}
 
 	/* if a database should be used to store the dialogs' information */
+	if(dlg_db_mode_param == DB_MODE_DELAYED_SHUTDOWN) {
+		dlg_db_mode_param = DB_MODE_DELAYED;
+		dlg_db_save_shutdown = 1;
+	}
 	dlg_db_mode = dlg_db_mode_param;
 	if(dlg_db_mode == DB_MODE_NONE) {
 		db_url.s = 0;
@@ -664,6 +671,10 @@ static int mod_init(void)
 
 	destroy_dlg_callbacks(DLGCB_LOADED);
 
+	if(dlg_db_save_shutdown) {
+		ksr_module_set_flag(KSRMOD_FLAG_POSTCHILDINIT);
+	}
+
 	return 0;
 }
 
@@ -673,7 +684,9 @@ static int child_init(int rank)
 
 	if(((dlg_db_mode == DB_MODE_REALTIME || dlg_db_mode == DB_MODE_DELAYED)
 			   && (rank > 0 || rank == PROC_TIMER))
-			|| (dlg_db_mode == DB_MODE_SHUTDOWN && (rank == PROC_MAIN))) {
+			|| (dlg_db_mode == DB_MODE_SHUTDOWN && (rank == PROC_MAIN))
+			|| (dlg_db_save_shutdown && rank == PROC_POSTCHILDINIT
+					&& !dont_fork)) {
 		if(dlg_connect_db(&db_url)) {
 			LM_ERR("failed to connect to database (rank=%d)\n", rank);
 			return -1;
