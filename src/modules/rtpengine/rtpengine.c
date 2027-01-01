@@ -2854,6 +2854,7 @@ static int build_rtpp_socks(int lmode, int rtest)
 	struct rtpp_set *rtpp_list;
 	struct rtpp_node *pnode;
 	unsigned int current_rtpp_no;
+	int vernum;
 #ifdef IP_MTU_DISCOVER
 	int ip_mtu_discover = IP_PMTUDISC_DONT;
 #endif
@@ -2866,6 +2867,8 @@ static int build_rtpp_socks(int lmode, int rtest)
 		return 0;
 	}
 
+	/* a node added after *rtpp_no is read comes with a newer version */
+	vernum = _rtpe_list_version->vernum;
 	rtpe_reload_lock_get(rtpp_no_lock);
 	current_rtpp_no = *rtpp_no;
 	rtpe_reload_lock_release(rtpp_no_lock);
@@ -2889,13 +2892,14 @@ static int build_rtpp_socks(int lmode, int rtest)
 	memset(rtpp_socks, -1, sizeof(int) * (rtpp_socks_size + 1));
 
 	rtpe_reload_lock_get(rtpp_set_list->rset_head_lock);
-	_rtpe_list_vernum_local = _rtpe_list_version->vernum;
+	_rtpe_list_vernum_local = vernum;
 	for(rtpp_list = rtpp_set_list->rset_first; rtpp_list != 0;
 			rtpp_list = rtpp_list->rset_next) {
 
 		rtpe_reload_lock_get(rtpp_list->rset_lock);
 		for(pnode = rtpp_list->rn_first; pnode != 0; pnode = pnode->rn_next) {
-			if(!pnode->rn_displayed) {
+			/* no slot for it until the next rebuild */
+			if(!pnode->rn_displayed || pnode->idx >= rtpp_socks_size) {
 				continue;
 			}
 			char *hostname;
@@ -4157,6 +4161,10 @@ static void rtpengine_ping_check_timer(unsigned int ticks, void *param)
 		for(crt_rtpp = rtpp_list->rn_first;
 				crt_rtpp != NULL && idx < total_nodes;
 				crt_rtpp = crt_rtpp->rn_next, idx++) {
+			/* no slot for it yet, leave the entry zeroed (not displayed) */
+			if(crt_rtpp->idx >= rtpp_socks_size) {
+				continue;
+			}
 			nodes[idx] = *crt_rtpp;
 			nodes[idx].rn_address = (char *)pkg_malloc(
 					sizeof(char) * (strlen(crt_rtpp->rn_address) + 1));
@@ -4455,6 +4463,10 @@ static char *send_rtpp_command(
 		pkg_free(response.s);
 	} else {
 		/* UDP or UDP6 */
+		if(node->idx >= rtpp_socks_size) {
+			LM_ERR("no socket yet for RTPEngine <%s>\n", node->rn_url.s);
+			goto badproxy;
+		}
 		fds[0].fd = rtpp_socks[node->idx];
 		fds[0].events = POLLIN;
 		fds[0].revents = 0;
@@ -4601,7 +4613,7 @@ retry:
 	lock_get(active_rtpp_set->rset_lock);
 	for(node = active_rtpp_set->rn_first; node != NULL; node = node->rn_next) {
 		/* Select only between displayed machines */
-		if(!node->rn_displayed) {
+		if(!node->rn_displayed || node->idx >= rtpp_socks_size) {
 			continue;
 		}
 
@@ -4634,7 +4646,7 @@ retry:
 		for(node = active_rtpp_set->rn_first; node != NULL;
 				node = node->rn_next) {
 			/* Select only between displayed machines */
-			if(!node->rn_displayed) {
+			if(!node->rn_displayed || node->idx >= rtpp_socks_size) {
 				continue;
 			}
 
@@ -4654,7 +4666,7 @@ retry:
 	lock_get(active_rtpp_set->rset_lock);
 	for(node = active_rtpp_set->rn_first; node != NULL; node = node->rn_next) {
 		/* Select only between displayed machines */
-		if(!node->rn_displayed) {
+		if(!node->rn_displayed || node->idx >= rtpp_socks_size) {
 			continue;
 		}
 
