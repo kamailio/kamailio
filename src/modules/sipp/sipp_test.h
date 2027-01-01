@@ -29,6 +29,7 @@
 #define SIPP_TEST_STATE_STOPPED 2
 #define SIPP_TEST_STATE_COMPLETED 3
 #define SIPP_TEST_STATE_FAILED 4
+#define SIPP_TEST_STATE_STOPPING 5 /* SIGTERM sent at max_test_duration */
 
 /* Transport types */
 #define SIPP_TRANSPORT_UDP 1
