@@ -28,6 +28,7 @@
  */
 
 
+#include <limits.h>
 #include "../comp_defs.h"
 #include "parse_retry_after.h"
 #include "parser_f.h" /* eat_space_end and so on */
@@ -51,6 +52,8 @@ char *parse_retry_after(char *const buf, const char *const end,
 		goto error;
 	for(i = 0; t < end; i++, t++) {
 		if((*t >= '0') && (*t <= '9')) {
+			if(val > (UINT_MAX - (*t - '0')) / 10) /* value too large */
+				goto error;
 			val = val * 10 + (*t - '0');
 		} else {
 			switch(*t) {
@@ -70,7 +73,7 @@ char *parse_retry_after(char *const buf, const char *const end,
 	}
 	goto error_nocrlf; /* end reached without encountering cr or lf */
 found:
-	if(i > 10 || i == 0) /* too many  or too few digits */
+	if(i == 0) /* no digits */
 		goto error;
 	*after = val;
 	/* find the end of header */

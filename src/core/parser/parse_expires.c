@@ -32,6 +32,7 @@
 
 
 #include "parse_expires.h"
+#include <limits.h>		/* UINT_MAX */
 #include <stdio.h>		/* printf */
 #include "../mem/mem.h" /* pkg_malloc, pkg_free */
 #include "../dprint.h"
@@ -59,6 +60,12 @@ static inline int expires_parser(char *_s, int _l, exp_body_t *_e)
 	_e->text.s = tmp.s;
 	_e->text.len = tmp.len;
 
+	/* leading zeros do not change the value */
+	while(tmp.len > 1 && tmp.s[0] == '0') {
+		tmp.s++;
+		tmp.len--;
+	}
+
 	/* more than 32bit/maxuint can't be valid */
 	if(tmp.len > 10) {
 		_e->valid = 0;
@@ -67,6 +74,11 @@ static inline int expires_parser(char *_s, int _l, exp_body_t *_e)
 
 	for(i = 0; i < tmp.len; i++) {
 		if((tmp.s[i] >= '0') && (tmp.s[i] <= '9')) {
+			if(_e->val > (UINT_MAX - (tmp.s[i] - '0')) / 10) {
+				_e->val = 0;
+				_e->valid = 0;
+				return 0;
+			}
 			_e->val *= 10;
 			_e->val += tmp.s[i] - '0';
 		} else {
@@ -75,7 +87,7 @@ static inline int expires_parser(char *_s, int _l, exp_body_t *_e)
 				case '\t':
 				case '\r':
 				case '\n':
-					_e->text.len = i;
+					_e->text.len = tmp.s + i - _e->text.s;
 					_e->valid = 1;
 					return 0;
 

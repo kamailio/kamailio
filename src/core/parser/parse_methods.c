@@ -418,8 +418,11 @@ unknown:
 		return 0;
 	}
 found:
-	/* check if the method really ends here (if not return 0) */
-	return (_next->s >= end) || (!token_char(*(_next->s)));
+	/* check if the method really ends here */
+	if((_next->s >= end) || (!token_char(*(_next->s))))
+		return 1;
+	/* another method that starts with the name of a known one */
+	goto unknown;
 }
 
 
@@ -466,7 +469,7 @@ int parse_methods(const str *const _body, unsigned int *const _methods)
 				trim_leading(&next);
 				if(next.len == 0) {
 					LM_ERR("Method expected\n");
-					return 0;
+					return -1;
 				}
 			} else {
 				LM_ERR("Comma expected\n");
