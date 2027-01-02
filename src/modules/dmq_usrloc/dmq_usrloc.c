@@ -48,11 +48,14 @@ int _dmq_usrloc_delete = 1;
 int _dmq_usrloc_delete_expired = 0;
 
 usrloc_api_t dmq_ul;
+extern int order_ruid;
+int revision_init(void);
 
 MODULE_VERSION
 
 /* clang-format off */
 static param_export_t params[] = {
+	{"order_ruid", PARAM_INT, &order_ruid},
 	{"enable", PARAM_INT, &dmq_usrloc_enable},
 	{"sync", PARAM_INT, &_dmq_usrloc_sync},
 	{"replicate_socket_info", PARAM_INT, &_dmq_usrloc_replicate_socket_info},
@@ -108,6 +111,11 @@ static int mod_init(void)
 		}
 		if(bind_usrloc(&dmq_ul) < 0) {
 			LM_ERR("Can't bind ul\n");
+			return -1;
+		}
+		if(revision_init() < 0) {
+			LM_ERR("could not initialise contact ordering (requires "
+				   "write-back)\n");
 			return -1;
 		}
 		if(dmq_ul.register_ulcb != NULL) {
