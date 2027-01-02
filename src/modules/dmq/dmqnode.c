@@ -527,11 +527,33 @@ dmq_node_t *find_dmq_node_ip(dmq_node_t *node)
  */
 int check_dmq_node_uri(str *uri)
 {
-	if(find_dmq_node_uri(uri) != NULL) {
-		return 1;
-	} else {
+	dmq_node_t *cur, find;
+	dmq_node_data_t *ndata;
+
+	LM_DBG("trying to check for node by URI %.*s\n", uri->len, uri->s);
+	memset(&find, 0, sizeof(find));
+	if(parse_uri(uri->s, uri->len, &find.uri) < 0) {
+		LM_ERR("error parsing uri\n");
 		return 0;
 	}
+
+	ndata = get_dmq_node_data();
+	if(!ndata) {
+		LM_ERR("could not aquire dmq node data\n");
+		return 0;
+	}
+
+	cur = ndata->list->nodes;
+	while(cur) {
+		if(cmp_dmq_node(cur, &find)) {
+			release_dmq_node_data(ndata);
+			return 1;
+		}
+		cur = cur->next;
+	}
+	release_dmq_node_data(ndata);
+	return 0;
+
 }
 
 /**
