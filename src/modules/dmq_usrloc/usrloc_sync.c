@@ -24,6 +24,8 @@
  */
 
 #include "usrloc_sync.h"
+#include "../usrloc/ucontact.h"
+#include "../../core/globals.h"
 #include "../usrloc/usrloc.h"
 #include "../usrloc/ul_callback.h"
 #include "../usrloc/dlist.h"
@@ -69,6 +71,36 @@ extern str _dmq_usrloc_peer_id;
 extern int _dmq_usrloc_delete;
 extern int _dmq_usrloc_delete_expired;
 
+extern int dmq_replace_peer_ruid;
+
+/* Compare only two generations of the same replicated address. Clocks
+ * from different origin servers must never be used to infer ownership. */
+static int same_peer_binding(ucontact_t *old, ucontact_info_t *ci)
+{
+	return dmq_replace_peer_ruid && dmq_ul.db_mode == WRITE_BACK
+		   && server_id > 0 && ci->server_id > 0 && ci->server_id != server_id
+		   && ci->server_id == old->server_id && old->tcpconn_id == -1
+		   && old->expires > 0 && ci->expires > time(NULL) && old->ruid.len > 0
+		   && ci->ruid.len > 0 && !STR_EQ(old->ruid, ci->ruid) && ci->c
+		   && ci->c->len > 0 && STR_EQ(old->c, *ci->c) && ci->callid
+		   && ci->callid->len > 0 && old->callid.len > 0
+		   && old->reg_id == ci->reg_id && old->instance.len == ci->instance.len
+		   && (!ci->instance.len || STR_EQ(old->instance, ci->instance));
+}
+
+static int replaces_peer_contact(ucontact_t *old, ucontact_info_t *ci)
+{
+	if(!same_peer_binding(old, ci) || !ci->last_modified)
+		return 0;
+
+	if(STR_EQ(old->callid, *ci->callid))
+		return ci->cseq > old->cseq && ci->last_modified >= old->last_modified;
+
+	/* A fresh Call-ID starts an independent CSeq counter. Require a
+	 * strictly newer timestamp on the same origin, even after a reset. */
+	return old->last_modified > 0 && ci->last_modified > old->last_modified;
+}
+
 static int add_contact(str aor, ucontact_info_t *ci)
 {
 	urecord_t *r = NULL;
@@ -103,8 +135,17 @@ static int add_contact(str aor, ucontact_info_t *ci)
 				dmq_ul.unlock_udomain(_d, &aor);
 				return 0;
 			}
-			LM_DBG("Found contact\n");
-			dmq_ul.update_ucontact(r, c, ci);
+			/* Write-back retains deleted keys until the next timer.
+			 * A delayed copy of the retired update must not revive it. */
+			if(!(dmq_replace_peer_ruid && dmq_ul.db_mode == WRITE_BACK
+					   && c->expires == UL_EXPIRED_TIME && c->tcpconn_id == -1
+					   && server_id > 0 && ci->server_id > 0
+					   && ci->server_id != server_id
+					   && ci->server_id == c->server_id && ci->callid->len > 0
+					   && STR_EQ(c->callid, *ci->callid)
+					   && ci->cseq <= c->cseq)) {
+				dmq_ul.update_ucontact(r, c, ci);
+			}
 			LM_DBG("Release record\n");
 			dmq_ul.release_urecord(r);
 			LM_DBG("Unlock udomain\n");
@@ -136,8 +177,25 @@ static int add_contact(str aor, ucontact_info_t *ci)
 						c->c.len, c->c.s, c->ruid.len, c->ruid.s,
 						(unsigned int)c->last_modified,
 						(unsigned int)ci->last_modified);
+			} else if(same_peer_binding(c, ci)
+					  && !STR_EQ(c->callid, *ci->callid) && c->last_modified > 0
+					  && ci->last_modified <= c->last_modified) {
+				/* Delayed or ambiguous fallback. Retain the current binding. */
+				LM_DBG("Ignoring earlier or unordered remote registration\n");
+			} else if(replaces_peer_contact(c, ci)) {
+				ucontact_t *replacement = NULL;
+				/* Keep the AoR lock. Insert first so allocation failure
+				 * leaves the old binding intact. Retire it via usrloc
+				 * so write-back still knows the original database key. */
+				if(dmq_ul.insert_ucontact(r, ci->c, ci, &replacement) < 0) {
+					dmq_ul.release_urecord(r);
+					goto error;
+				}
+				if(dmq_ul.delete_ucontact(r, c) < 0) {
+					dmq_ul.release_urecord(r);
+					goto error;
+				}
 			} else {
-				LM_DBG("Found contact\n");
 				dmq_ul.update_ucontact(r, c, ci);
 			}
 		}
