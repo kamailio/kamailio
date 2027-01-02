@@ -112,7 +112,7 @@ int update_dmq_node_status_on_timeout(
 		dmq_node_t *node, int fail_count_status);
 
 dmq_node_list_t *shm_dup_node_list(dmq_node_list_t *newlist);
-dmq_node_t *shm_dup_node(dmq_node_t *node);
+dmq_node_t *dup_dmq_node(dmq_node_t *node, int shm);
 
 void destroy_dmq_node_data(void);
 void destroy_dmq_node_list(dmq_node_list_t *nlist, int shm);

@@ -596,7 +596,7 @@ dmq_node_list_t *shm_dup_node_list(dmq_node_list_t *oldlist)
 	}
 	memset(newlist, 0, sizeof(dmq_node_list_t));
 
-	newlist->nodes = shm_dup_node(oldlist->nodes);
+	newlist->nodes = dup_dmq_node(oldlist->nodes, 1);
 	if(newlist->nodes == NULL) {
 		LM_ERR("could not copy node\n");
 		destroy_dmq_node_list(newlist, 1);
@@ -606,7 +606,7 @@ dmq_node_list_t *shm_dup_node_list(dmq_node_list_t *oldlist)
 	tmp = oldlist->nodes->next;
 
 	while(tmp) {
-		cur = shm_dup_node(tmp);
+		cur = dup_dmq_node(tmp, 1);
 		if(cur == NULL) {
 			LM_ERR("could not copy node\n");
 			destroy_dmq_node_list(newlist, 1);
@@ -626,7 +626,7 @@ dmq_node_list_t *shm_dup_node_list(dmq_node_list_t *oldlist)
 /**
  * @brief duplicate dmq node, only important parameter
  */
-dmq_node_t *shm_dup_node(dmq_node_t *node)
+dmq_node_t *dup_dmq_node(dmq_node_t *node, int shm)
 {
 	dmq_node_t *newnode;
 	if(!node) {
@@ -638,10 +638,18 @@ dmq_node_t *shm_dup_node(dmq_node_t *node)
 		return NULL;
 	}
 
-	newnode = shm_malloc(sizeof(dmq_node_t));
-	if(newnode == NULL) {
-		SHM_MEM_ERROR;
-		return NULL;
+	if (shm) {
+		newnode = shm_malloc(sizeof(dmq_node_t));
+		if(newnode == NULL) {
+			SHM_MEM_ERROR;
+			return NULL;
+		}
+	} else {
+		newnode = pkg_malloc(sizeof(dmq_node_t));
+		if(newnode == NULL) {
+			PKG_MEM_ERROR;
+			return NULL;
+		}
 	}
 	memcpy(newnode, node, sizeof(dmq_node_t));
 	newnode->orig_uri.s = NULL;
@@ -655,7 +663,7 @@ dmq_node_t *shm_dup_node(dmq_node_t *node)
 	}
 	return newnode;
 error:
-	destroy_dmq_node(newnode, 1);
+	destroy_dmq_node(newnode, shm);
 	return NULL;
 }
 

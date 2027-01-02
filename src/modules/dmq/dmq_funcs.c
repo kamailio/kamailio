@@ -76,7 +76,7 @@ void dmq_tm_callback(struct cell *t, int type, struct tmcb_params *ps)
 		}
 	}
 	LM_DBG("dmq_tm_callback done\n");
-	shm_free_node(cb_param->node);
+	destroy_dmq_node(cb_param->node, 1);
 	shm_free(cb_param);
 	*ps->param = NULL;
 }
@@ -273,7 +273,7 @@ int dmq_tm_send_message(dmq_peer_t *peer, str *body, dmq_node_t *node,
 	} else {
 		cb_param->resp_cback = *resp_cback;
 	}
-	cb_param->node = shm_dup_node(node);
+	cb_param->node = dup_dmq_node(node, 1);
 	if(cb_param->node == NULL) {
 		LM_ERR("error building callback parameter\n");
 		goto error;
@@ -302,7 +302,7 @@ int dmq_tm_send_message(dmq_peer_t *peer, str *body, dmq_node_t *node,
 	 * The callback parameter is still owned by DMQ and must be released. */
 	if(uac_r.cb_flags & TMCB_LOCAL_REQUEST_DROP) {
 		LM_DBG("local DMQ request dropped, releasing callback state\n");
-		shm_free_node(cb_param->node);
+		destroy_dmq_node(cb_param->node, 1);
 		shm_free(cb_param);
 	}
 	pkg_free(str_hdr.s);
