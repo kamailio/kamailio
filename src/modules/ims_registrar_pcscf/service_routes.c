@@ -958,19 +958,20 @@ int pcscf_unregister(
 	search_ci.received_proto =
 			contact_uri.proto ? contact_uri.proto : PROTO_UDP;
 	search_ci.searchflag = SEARCH_RECEIVED;
-	search_ci.via_host.s = received_host->s;
-	search_ci.via_host.len = received_host->len;
-	search_ci.via_port = received_port;
+	/* contacts are hashed by the address the UE uses itself, which is not the
+	 * received one behind a NAT */
+	search_ci.via_host = contact_uri.host;
+	search_ci.via_port = contact_uri.port_no ? contact_uri.port_no : SIP_PORT;
 	search_ci.via_prot = search_ci.received_proto;
 	search_ci.aor.s = uri->s;
 	search_ci.aor.len = uri->len;
 	search_ci.reg_state = PCONTACT_ANY;
 
-	if(ul.get_pcontact(_d, &search_ci, &pcontact, 0) == 0) {
-		/* Lock this record while working with the data: */
-		ul.lock_udomain(_d, &pcontact->via_host, pcontact->via_port,
-				pcontact->via_proto);
+	/* Lock before the search, so the contact cannot be deleted meanwhile */
+	ul.lock_udomain(
+			_d, &search_ci.via_host, search_ci.via_port, search_ci.via_prot);
 
+	if(ul.get_pcontact(_d, &search_ci, &pcontact, 0) == 0) {
 		LM_DBG("Updating contact [%.*s]: setting state to %s\n",
 				pcontact->aor.len, pcontact->aor.s,
 				reg_state_to_string(pcontact->reg_state));
@@ -979,10 +980,9 @@ int pcscf_unregister(
 		ci.num_service_routes = 0;
 		if(ul.update_pcontact(_d, &ci, pcontact) == 0)
 			result = 1;
-
-		/* Unlock domain */
-		ul.unlock_udomain(_d, &pcontact->via_host, pcontact->via_port,
-				pcontact->via_proto);
 	}
+
+	ul.unlock_udomain(
+			_d, &search_ci.via_host, search_ci.via_port, search_ci.via_prot);
 	return result;
 }
