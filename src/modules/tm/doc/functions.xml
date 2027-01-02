@@ -2055,7 +2055,7 @@ reply_route {
 msg_apply_changes_mode = 1;
 ...
 branch_route[OUT] {
-    append_hf("X-Hdr: abc\n");
+    append_hf("X-Hdr: abc\r\n");
     t_msg_apply_changes();
 }
 ...
