@@ -583,6 +583,7 @@ int cmp_str_params(str *s1, str *s2)
 		free_params(pl1);
 		return -1;
 	}
+	/* logic from RFC 3261, section 19.1.4 */
 	for(pit1 = pl1; pit1; pit1 = pit1->next) {
 		for(pit2 = pl2; pit2; pit2 = pit2->next) {
 			if(pit1->name.len == pit2->name.len
