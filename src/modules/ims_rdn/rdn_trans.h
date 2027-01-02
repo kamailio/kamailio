@@ -39,6 +39,19 @@
 														? ((ch) - 'a' + 10) \
 														: (-1))))
 
+/*
+ * The value of a User-to-User (UUI) header is a string of ASCII hex digits,
+ * two characters per octet. The first octet is the user-to-user protocol
+ * discriminator and selects how the functional number is carried:
+ */
+#define RDN_UUI_PD_LIST 0x00   /* a list of type/length/value elements follows */
+#define RDN_UUI_PD_DIRECT 0x04 /* the functional number follows directly */
+/* in the RDN_UUI_PD_LIST form, the element type carrying the functional number */
+#define RDN_UUI_ELEM_FN 0x05
+/* maximum length (in hex digits) of a functional number, and the size of the
+ * internal buffer used while decoding it, see base16_decode_update() */
+#define RDN_UUI_FN_MAX_DIGITS 64
+
 enum _rdn_tr_type
 {
 	RDN_TR_NONE = 0,
