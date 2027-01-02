@@ -319,7 +319,7 @@ modparam("cfgutils", "lock_set_size", 4)
    Example 1.5. rand_event() usage
 ...
 if (rand_event()) {
-  append_to_reply("Retry-After: 120\n");
+  append_to_reply("Retry-After: 120\r\n");
   sl_send_reply("503", "Try later");
   exit;
 };
@@ -767,7 +767,7 @@ if (rand_event()) {
   if ($var(value) < 10) {
      $var(value) = 10;
   }
-  append_to_reply("Retry-After: $var(value)\n");
+  append_to_reply("Retry-After: $var(value)\r\n");
   sl_send_reply("503", "Try later");
   exit;
 };
