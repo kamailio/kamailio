@@ -30,7 +30,6 @@
 #include <stdlib.h>
 #include "../../ut.h"
 #include "../msg_parser.h"
-#include "../parse_bytes.h"
 #include "../parser_f.h"
 #include "../parse_hname2.h"
 #include "sdp.h"
@@ -51,89 +50,88 @@ static struct
 		{.s = NULL, .len = 0, .is_rtp = 0}};
 
 
-#define advance(_ptr, _n, _str, _error)           \
-	do {                                          \
-		if((_ptr) + (_n) > (_str).s + (_str).len) \
-			goto _error;                          \
-		(_ptr) = (_ptr) + (_n);                   \
-	} while(0);
-#define one_of_16(_x, _t)                                                     \
-	(_x == _t[0] || _x == _t[15] || _x == _t[8] || _x == _t[2] || _x == _t[3] \
-			|| _x == _t[4] || _x == _t[5] || _x == _t[6] || _x == _t[7]       \
-			|| _x == _t[1] || _x == _t[9] || _x == _t[10] || _x == _t[11]     \
-			|| _x == _t[12] || _x == _t[13] || _x == _t[14])
-#define one_of_8(_x, _t)                                                     \
-	(_x == _t[0] || _x == _t[7] || _x == _t[1] || _x == _t[2] || _x == _t[3] \
-			|| _x == _t[4] || _x == _t[5] || _x == _t[6])
+static inline int is_param_ws(char c)
+{
+	return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
 
+/*
+ * Get the value of the boundary parameter from the Content-Type body.
+ */
 int get_mixed_part_delimiter(str *body, str *mp_delimiter)
 {
-	static unsigned int boun[16] = {0x6e756f62, 0x4e756f62, 0x6e556f62,
-			0x4e556f62, 0x6e754f62, 0x4e754f62, 0x6e554f62, 0x4e554f62,
-			0x6e756f42, 0x4e756f42, 0x6e556f42, 0x4e556f42, 0x6e754f42,
-			0x4e754f42, 0x6e554f42, 0x4e554f42};
-	static unsigned int dary[16] = {0x79726164, 0x59726164, 0x79526164,
-			0x59526164, 0x79724164, 0x59724164, 0x79524164, 0x59524164,
-			0x79726144, 0x59726144, 0x79526144, 0x59526144, 0x79724144,
-			0x59724144, 0x79524144, 0x59524144};
-	str str_type;
-	unsigned int x;
-	char *p;
+	char *p, *end;
+	str name, value;
+	int is_boundary;
+	char quote;
 
+	p = body->s;
+	end = body->s + body->len;
 
-	/* LM_DBG("<%.*s>\n",body->len,body->s); */
-	p = str_type.s = body->s;
-	str_type.len = body->len;
-	while((p < body->s + body->len) && (*p != ';'))
-		advance(p, 1, str_type, error);
-	p++;
-	str_type.s = p;
-	str_type.len = body->len - (p - body->s);
-	/* LM_DBG("string to parse: <%.*s>\n",str_type.len,str_type.s); */
-	/* skip spaces and tabs if any */
-	while(*p == ' ' || *p == '\t')
-		advance(p, 1, str_type, error);
-	advance(p, 4, str_type, error);
-	x = ksr_read_u32le(p - 4);
-	if(!one_of_16(x, boun))
-		goto other;
-	advance(p, 4, str_type, error);
-	x = ksr_read_u32le(p - 4);
-	if(!one_of_16(x, dary))
-		goto other;
+	/* skip the mime type */
+	while(p < end && *p != ';')
+		p++;
 
-	/* skip spaces and tabs if any */
-	while(*p == ' ' || *p == '\t')
-		advance(p, 1, str_type, error);
-	if(*p != '=') {
-		LM_ERR("parse error: no = found after boundary field\n");
-		goto error;
-	}
-	advance(p, 1, str_type, error);
-	while((*p == ' ' || *p == '\t') && p + 1 < str_type.s + str_type.len)
-		advance(p, 1, str_type, error);
-	mp_delimiter->len = str_type.len - (int)(p - str_type.s);
-	mp_delimiter->s = p;
-	/* check if the boundary value is enclosed in quotes */
-	if(*p == '"' || *p == '\'') {
-		if(mp_delimiter->s[mp_delimiter->len - 1] == *p) {
-			mp_delimiter->s = p + 1;
-			mp_delimiter->len -= 2;
-			if(mp_delimiter->len <= 0) {
-				LM_ERR("invalid boundary field value\n");
-				goto error;
+	while(p < end) {
+		p++; /* skip ';' */
+		while(p < end && is_param_ws(*p))
+			p++;
+		name.s = p;
+		while(p < end && *p != '=' && *p != ';' && !is_param_ws(*p))
+			p++;
+		name.len = p - name.s;
+		is_boundary =
+				(name.len == 8 && strncasecmp(name.s, "boundary", 8) == 0);
+		while(p < end && is_param_ws(*p))
+			p++;
+		if(p >= end || *p != '=') {
+			if(is_boundary) {
+				LM_ERR("parse error: no = found after boundary field\n");
+				return -1;
 			}
-		} else {
-			LM_ERR("missing closing quote in boundary field value\n");
-			goto error;
+			while(p < end && *p != ';')
+				p++;
+			continue;
 		}
-	}
-	return 1;
+		p++; /* skip '=' */
+		while(p < end && is_param_ws(*p))
+			p++;
 
-error:
-	return -1;
-other:
-	LM_DBG("'boundary' parsing error\n");
+		/* the boundary value is accepted in single quotes as well */
+		if(p < end && (*p == '"' || (is_boundary && *p == '\''))) {
+			quote = *p;
+			p++;
+			value.s = p;
+			while(p < end && *p != quote) {
+				if(*p == '\\' && quote == '"' && p + 1 < end)
+					p++;
+				p++;
+			}
+			if(p >= end) {
+				LM_ERR("missing closing quote in Content-Type parameter\n");
+				return -1;
+			}
+			value.len = p - value.s;
+			p++; /* skip closing quote */
+		} else {
+			value.s = p;
+			while(p < end && *p != ';' && !is_param_ws(*p))
+				p++;
+			value.len = p - value.s;
+		}
+		if(is_boundary) {
+			if(value.len <= 0) {
+				LM_ERR("invalid boundary field value\n");
+				return -1;
+			}
+			*mp_delimiter = value;
+			return 1;
+		}
+		while(p < end && *p != ';')
+			p++;
+	}
+
+	LM_DBG("'boundary' parameter not found\n");
 	return -1;
 }
 
@@ -191,11 +189,19 @@ int extract_rtpmap(str *body, str *rtpmap_payload, str *rtpmap_encoding,
 	}
 	len -= cp1 - cp;
 	rtpmap_encoding->len = cp1 - cp;
+	if(rtpmap_encoding->len <= 0) {
+		LM_ERR("empty encoding in `a=rtpmap'\n");
+		return -1;
+	}
 
 	cp = cp1 + 1; /* skip '/' */
 	len--;
 	rtpmap_clockrate->s = cp;
 	cp1 = (char *)ser_memmem(cp, "/", len, 1);
+	if(len <= 0 || cp1 == cp) {
+		LM_ERR("empty clock rate in `a=rtpmap'\n");
+		return -1;
+	}
 	if(cp1 == NULL) {
 		/* no encoding parameters */
 		rtpmap_clockrate->len = len;
@@ -462,6 +468,11 @@ int extract_sendrecv_mode(str *body, str *sendrecv_mode, int *is_on_hold)
 		return -1;
 	}
 	cp1 = body->s;
+	/* the attribute name must end after 'sendrecv', 'inactive', ... */
+	if(body->len > 10 && cp1[10] != '\r' && cp1[10] != '\n' && cp1[10] != ' '
+			&& cp1[10] != '\t') {
+		return -1;
+	}
 	if(!((strncasecmp(cp1, "a=sendrecv", 10) == 0)
 			   || (strncasecmp(cp1, "a=recvonly", 10) == 0))) {
 		if((strncasecmp(cp1, "a=inactive", 10) == 0)
@@ -512,8 +523,11 @@ int extract_bwidth(str *body, str *bwtype, str *bwwitdth)
 		return -1;
 	}
 	len -= cp1 - cp;
-	if(len <= 0) {
+	/* len includes the ':' */
+	if(len <= 1) {
 		LM_ERR("invalid encoding in `b=%.*s'\n", bwtype->len, bwtype->s);
+		bwtype->s = NULL;
+		bwtype->len = 0;
 		return -1;
 	}
 	bwtype->len = cp1 - cp;
@@ -679,6 +693,7 @@ int extract_media_attr(str *body, str *mediamedia, str *mediaport,
 			return 0;
 		}
 	/* Unproxyable protocol type. Generally it isn't error. */
+	*is_rtp = 0;
 	return 0;
 }
 

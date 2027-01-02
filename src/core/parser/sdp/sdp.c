@@ -406,13 +406,12 @@ static int parse_sdp_session(
 	sdp_ice_opt_t *ice_opt; /* media lvl ice options */
 	int parse_payload_attr, ice_trickle = 0;
 	str fmtp_string;
-	str remote_candidates = {"a:remote-candidates:", 20};
+	str remote_candidates = {"a=remote-candidates:", 20};
 
 	/* hook the start and length of sdp body inside structure
 	 * - shortcut useful for multi-part bodies and sdp operations
 	 */
 	_sdp->text = *sdp_body;
-	pf = AF_INET;
 
 	/*
 	 * Parsing of SDP body.
@@ -516,6 +515,8 @@ static int parse_sdp_session(
 
 		sdp_ip.s = NULL;
 		sdp_ip.len = 0;
+		/* session level "c=" is the default for the stream */
+		pf = session->pf;
 		if(c2p) {
 			/* Extract stream address */
 			tmpstr1.s = c2p;
@@ -836,6 +837,10 @@ static int parse_mixed_content(str *mixed_body, str delimiter, sdp_info_t *_sdp)
 			}
 			session_num++;
 		}
+	}
+	if(session_num == 0) {
+		LM_DBG("no application/sdp part in the multipart body\n");
+		return -1;
 	}
 	return 0;
 }
