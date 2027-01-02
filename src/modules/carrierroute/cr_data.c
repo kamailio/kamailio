@@ -259,9 +259,9 @@ int reload_route_data(void)
 			// no other thread can be checking the same table as the pointers were
 			// swapped with the lock held
 			lock_release(global_data_lock);
-			LM_ERR("data is still locked after %i seconds\n", i);
-			sleep_us(i * 1000000);
 			i++;
+			sleep_us(i * 1000000);
+			LM_NOTICE("data is still locked after %i seconds\n", i);
 			// re-obtain lock to check proc_cnt again
 			lock_get(global_data_lock);
 		}
