@@ -368,6 +368,29 @@ modparam("dmq_usrloc", "usrloc_delete_expired", 1)
 </programlisting>
 		</example>
 	</section>
+	<section id="usrloc_dmq.p.order_ruid">
+		<title><varname>order_ruid</varname> (integer)</title>
+		<para>
+			Enable per-AoR and RUID ordering in write-back mode. Enable on
+			both peers with synchronized clocks and a single active writer per
+			binding. Revisions are sent as decimal strings in mt_rev. Older,
+			duplicate and unversioned events are ignored once a revision is known.
+			The shared memory history is volatile and retains deletion revisions
+			for ten minutes. Use a usrloc hash table with at most 65536 slots.
+			This does not recover lost messages or arbitrate simultaneous writers.
+		</para>
+		<para>
+			<emphasis>Default value is <quote>0</quote> (disabled).</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>order_ruid</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("dmq_usrloc", "order_ruid", 1)
+...
+</programlisting>
+		</example>
+	</section>
 	<section id="usrloc_dmq.p.dmq_peer_id">
 		<title><varname>dmq_peer_id</varname> (string)</title>
 		<para>

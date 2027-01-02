@@ -69,6 +69,106 @@ extern str _dmq_usrloc_peer_id;
 extern int _dmq_usrloc_delete;
 extern int _dmq_usrloc_delete_expired;
 
+/* Pair-local revisions. The existing recursive AoR lock serializes callbacks,
+ * snapshots and inbound comparisons across processes. No receiver queue change. */
+#include <stdint.h>
+#include <sys/time.h>
+#include "../../core/mem/shm_mem.h"
+
+#define REV_SLOTS 65536
+#define REV_GRACE 600
+typedef struct rev_entry
+{
+	struct rev_entry *next;
+	uint64_t revision;
+	time_t until;
+	int alen, rlen;
+	char key[];
+} rev_entry;
+
+int order_ruid;
+static rev_entry **revisions;
+
+int revision_init(void)
+{
+	if(!order_ruid)
+		return 0;
+	if(dmq_ul.db_mode != WRITE_BACK)
+		return -1;
+	revisions = shm_malloc(REV_SLOTS * sizeof(*revisions));
+	if(!revisions)
+		return -1;
+	memset(revisions, 0, REV_SLOTS * sizeof(*revisions));
+	return 0;
+}
+
+static rev_entry *revision_find(udomain_t *d, str a, str r, time_t now)
+{
+	if(!d || d->size <= 0 || d->size > REV_SLOTS || a.len <= 0 || a.len > 1024
+			|| r.len <= 0 || r.len > 256)
+		return NULL;
+	rev_entry **head = &revisions[dmq_ul.get_aorhash(&a) & (d->size - 1)];
+	rev_entry **p = head, *e;
+	int count = 0;
+	while((e = *p)) {
+		if(e->until < now) {
+			*p = e->next;
+			shm_free(e);
+			continue;
+		}
+		if(e->alen == a.len && e->rlen == r.len && !memcmp(e->key, a.s, a.len)
+				&& !memcmp(e->key + a.len, r.s, r.len))
+			return e;
+		++count;
+		p = &e->next;
+	}
+	if(count >= 128)
+		return NULL;
+	e = shm_malloc(sizeof(*e) + a.len + r.len);
+	if(!e)
+		return NULL;
+	e->alen = a.len;
+	e->rlen = r.len;
+	memcpy(e->key, a.s, a.len);
+	memcpy(e->key + a.len, r.s, r.len);
+	e->revision = 0;
+	e->until = now + REV_GRACE;
+	e->next = *head;
+	*head = e;
+	return e;
+}
+
+/* Called with AoR locked. Reuse the original revision on bulk sync.
+ * Store as decimal text so JSON conversions cannot truncate the counter. */
+static void revision_emit(srjson_doc_t *doc, srjson_t *obj, str a,
+		ucontact_t *c, int local, int action)
+{
+	udomain_t *d;
+	struct timeval tv;
+	char digits[24];
+	if(!revisions || dmq_ul.get_udomain(_dmq_usrloc_domain.s, &d) < 0)
+		return;
+	gettimeofday(&tv, NULL);
+	rev_entry *e = revision_find(d, a, c->ruid, tv.tv_sec);
+	if(!e) {
+		LM_ERR("DMQ revision unavailable on send\n");
+		return;
+	}
+	if(local) {
+		uint64_t tick = (uint64_t)tv.tv_sec * 1000000 + tv.tv_usec;
+		e->revision = tick > e->revision ? tick : e->revision + 1;
+		e->until = (action == DMQ_UPDATE && c->expires > tv.tv_sec ? c->expires
+																   : tv.tv_sec)
+				   + REV_GRACE;
+	}
+	if(e->revision) {
+		int len = snprintf(digits, sizeof(digits), "%llu",
+				(unsigned long long)e->revision);
+		srjson_AddStrToObject(doc, obj, "mt_rev", digits, len);
+	}
+}
+
+
 static int add_contact(str aor, ucontact_info_t *ci)
 {
 	urecord_t *r = NULL;
@@ -104,12 +204,12 @@ static int add_contact(str aor, ucontact_info_t *ci)
 				return 0;
 			}
 			LM_DBG("Found contact\n");
-			dmq_ul.update_ucontact(r, c, ci);
+			res = dmq_ul.update_ucontact(r, c, ci);
 			LM_DBG("Release record\n");
 			dmq_ul.release_urecord(r);
 			LM_DBG("Unlock udomain\n");
 			dmq_ul.unlock_udomain(_d, &aor);
-			return 0;
+			return res < 0 ? -1 : 0;
 		}
 	}
 
@@ -126,7 +226,7 @@ static int add_contact(str aor, ucontact_info_t *ci)
 			LM_DBG("Not found contact\n");
 			contact.s = ci->c->s;
 			contact.len = ci->c->len;
-			dmq_ul.insert_ucontact(r, &contact, ci, &c);
+			res = dmq_ul.insert_ucontact(r, &contact, ci, &c);
 		} else if(res == 0) {
 			/* LWW: skip update if local contact is newer */
 			if(ci->last_modified > 0 && c->last_modified > ci->last_modified) {
@@ -138,7 +238,7 @@ static int add_contact(str aor, ucontact_info_t *ci)
 						(unsigned int)ci->last_modified);
 			} else {
 				LM_DBG("Found contact\n");
-				dmq_ul.update_ucontact(r, c, ci);
+				res = dmq_ul.update_ucontact(r, c, ci);
 			}
 		}
 	} else {
@@ -153,7 +253,7 @@ static int add_contact(str aor, ucontact_info_t *ci)
 		}
 		contact.s = ci->c->s;
 		contact.len = ci->c->len;
-		dmq_ul.insert_ucontact(r, &contact, ci, &c);
+		res = dmq_ul.insert_ucontact(r, &contact, ci, &c);
 		LM_DBG("Insert ucontact\n");
 	}
 
@@ -161,7 +261,7 @@ static int add_contact(str aor, ucontact_info_t *ci)
 	dmq_ul.release_urecord(r);
 	LM_DBG("Unlock udomain\n");
 	dmq_ul.unlock_udomain(_d, &aor);
-	return 0;
+	return res < 0 ? -1 : 0;
 error:
 	dmq_ul.unlock_udomain(_d, &aor);
 	return -1;
@@ -183,7 +283,7 @@ static int delete_contact(str aor, ucontact_info_t *ci)
 			   _d, dmq_ul.get_aorhash(&aor), &ci->ruid, &r, &c)
 			!= 0) {
 		LM_DBG("AOR/Contact [%.*s] not found\n", aor.len, aor.s);
-		return -1;
+		return 1;
 	}
 	/* LWW: skip delete if local contact is newer */
 	if(ci->last_modified > 0 && c->last_modified > ci->last_modified) {
@@ -384,6 +484,7 @@ static int usrloc_dmq_execute_action(srjson_t *jdoc_action, dmq_node_t *node)
 	static ucontact_info_t ci;
 	srjson_t *it = NULL;
 	struct socket_info *sock = 0;
+	uint64_t serial = 0;
 	unsigned int action, expires, cseq, flags, cflags, q, last_modified,
 			methods, reg_id, server_id, port, proto;
 	str aor = STR_NULL, ruid = STR_NULL, received = STR_NULL,
@@ -400,7 +501,18 @@ static int usrloc_dmq_execute_action(srjson_t *jdoc_action, dmq_node_t *node)
 		if(it->string == NULL)
 			continue;
 
-		if(strcmp(it->string, "action") == 0) {
+		if(strcmp(it->string, "mt_rev") == 0 && revisions) {
+			const char *v = it->valuestring;
+			if(!v || !*v || strlen(v) > 18 || serial)
+				goto invalid_rev;
+			while(*v) {
+				if(*v < '0' || *v > '9')
+					goto invalid_rev;
+				serial = 10 * serial + (*v++ - '0');
+			}
+			if(!serial)
+				goto invalid_rev;
+		} else if(strcmp(it->string, "action") == 0) {
 			action = SRJSON_GET_UINT(it);
 		} else if(strcmp(it->string, "aor") == 0) {
 			aor.s = it->valuestring;
@@ -505,13 +617,39 @@ static int usrloc_dmq_execute_action(srjson_t *jdoc_action, dmq_node_t *node)
 
 	switch(action) {
 		case DMQ_UPDATE:
-			LM_DBG("Received DMQ_UPDATE. Update contact info...\n");
-			add_contact(aor, &ci);
+		case DMQ_RM: {
+			udomain_t *d;
+			if(!revisions || !ruid.len) {
+				if(action == DMQ_UPDATE)
+					add_contact(aor, &ci);
+				else
+					delete_contact(aor, &ci);
+				break;
+			}
+			if(dmq_ul.get_udomain(_dmq_usrloc_domain.s, &d) < 0)
+				goto invalid_rev;
+			dmq_ul.lock_udomain(d, &aor);
+			time_t now = time(NULL);
+			rev_entry *e = revision_find(d, aor, ruid, now);
+			if(!e) {
+				dmq_ul.unlock_udomain(d, &aor);
+				LM_ERR("DMQ revision unavailable on receive\n");
+				goto invalid_rev;
+			}
+			if(!e->revision || serial > e->revision) {
+				int rc = action == DMQ_UPDATE ? add_contact(aor, &ci)
+											  : delete_contact(aor, &ci);
+				if(rc == 0 || (action == DMQ_RM && rc == 1)) {
+					e->revision = serial;
+					e->until = (action == DMQ_UPDATE && ci.expires > now
+											   ? ci.expires
+											   : now)
+							   + REV_GRACE;
+				}
+			}
+			dmq_ul.unlock_udomain(d, &aor);
 			break;
-		case DMQ_RM:
-			LM_DBG("Received DMQ_RM. Delete contact info...\n");
-			delete_contact(aor, &ci);
-			break;
+		}
 		case DMQ_SYNC:
 			LM_DBG("Received DMQ_SYNC. Sending all contacts...\n");
 			usrloc_get_all_ucontact(node);
@@ -520,6 +658,7 @@ static int usrloc_dmq_execute_action(srjson_t *jdoc_action, dmq_node_t *node)
 			LM_DBG("Received DMQ_NONE. Not used...\n");
 			break;
 		default:
+		invalid_rev:
 			if(xavp != NULL) {
 				xavp_destroy_list(&xavp);
 			}
@@ -772,6 +911,9 @@ int usrloc_dmq_send_multi_contact(
 			201; // json overhead ("":{"action":,"aor":"","ruid":"","c":""...)
 
 	srjson_AddNumberToObject(jdoc, jdoc_contact, "action", action);
+	revision_emit(jdoc, jdoc_contact, aor, ptr, 0, action);
+	if(revisions)
+		jdoc_contact_group.size += 36;
 	jdoc_contact_group.size += snprintf(NULL, 0, "%d", action);
 
 	srjson_AddStrToObject(jdoc, jdoc_contact, "aor", aor.s, aor.len);
@@ -860,6 +1002,7 @@ int usrloc_dmq_send_contact(
 	}
 
 	srjson_AddNumberToObject(&jdoc, jdoc.root, "action", action);
+	revision_emit(&jdoc, jdoc.root, aor, ptr, node == NULL, action);
 
 	srjson_AddStrToObject(&jdoc, jdoc.root, "aor", aor.s, aor.len);
 	srjson_AddStrToObject(&jdoc, jdoc.root, "ruid", ptr->ruid.s, ptr->ruid.len);
