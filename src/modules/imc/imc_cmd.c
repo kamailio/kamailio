@@ -1537,6 +1537,7 @@ int imc_handle_modify(struct sip_msg *msg, imc_cmd_t *cmd, struct imc_uri *src,
 	imc_room_p rm = 0;
 	imc_member_p member = 0;
 	int flag_member = 0;
+	int src_owner = 0;
 	str body;
 	struct imc_uri user, room;
 	int params = 0;
@@ -1584,7 +1585,7 @@ int imc_handle_modify(struct sip_msg *msg, imc_cmd_t *cmd, struct imc_uri *src,
 			}
 
 			if(build_imc_uri(&room,
-					   cmd->param[3].s ? cmd->param[3] : dst->parsed.user,
+					   cmd->param[2].s ? cmd->param[2] : dst->parsed.user,
 					   &dst->parsed))
 				goto error;
 			break;
@@ -1617,12 +1618,22 @@ int imc_handle_modify(struct sip_msg *msg, imc_cmd_t *cmd, struct imc_uri *src,
 				&rm->uri, &member->uri, build_headers(msg), &msg_modify_reject);
 		goto done;
 	}
+	src_owner = member->flags & IMC_MEMBER_OWNER;
 
 	member = imc_get_member(rm, &user.parsed.user, &user.parsed.host);
 	if(member == NULL) {
 		LM_ERR("User [%.*s] is not member of room [%.*s]!\n",
 				STR_FMT(&member->uri), STR_FMT(&room.uri));
 		goto error;
+	}
+
+	/* same as for remove and destroy, admins have no rights over the owner */
+	if(!src_owner && ((member->flags | flag_member) & IMC_MEMBER_OWNER)) {
+		LM_ERR("User [%.*s] has no right to modify the owner role!\n",
+				STR_FMT(&src->uri));
+		imc_send_message(
+				&rm->uri, &src->uri, build_headers(msg), &msg_modify_reject);
+		goto done;
 	}
 
 	rv = imc_modify_member(rm, &member->user, &member->domain, flag_member);

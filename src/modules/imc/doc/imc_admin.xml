@@ -528,11 +528,12 @@ if(is_method("MESSAGE)
 	 2)the role of the user
      3)the address of the room -if not present it will be considered
 	   to be the address in the To header of the message
-  -only certain users have the right to invite other user: the owner
+  -only certain users have the right to modify roles: the owner
     and the administrators
+  -only the owner can give the owner role or modify the role of an owner
   -roles: owner, admin, member
-  -eg: #invite sip:john@kamailio.org admin sip:chat-000@kamailio.org
-    or  #invite john@kamailio.org admin sent to sip:chat-000@kamailio.org
+  -eg: #modify sip:john@kamailio.org admin sip:chat-000@kamailio.org
+    or  #modify john@kamailio.org admin sent to sip:chat-000@kamailio.org
   -error case: return codes: -120 -- -129
 ...
 </programlisting>
