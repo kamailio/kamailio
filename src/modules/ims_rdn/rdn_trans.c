@@ -124,56 +124,77 @@ static int base16_encode_update(char *dst, size_t length, char *src)
 }
 
 
+/* fn->len is the size of fn->s on input, the length of the value on output */
 static int parse_uui(const str *uui_header, str *fn, int *pd)
 {
+	char *text = uui_header->s;
 	char *a;
 	int n;
 	int i = 0;
-	char text[280];
+	int hi, lo;
+	int type;
+	int octet;
 	int length = 0;
 
-	if(uui_header->len > 2) {
-		if((uui_header->s[0] == '0') && (uui_header->s[1] == '0')) {
-			a = strchr(uui_header->s, ';');
-			if(a != NULL) {
-				n = a - uui_header->s;
-				strncpy(text, uui_header->s, n);
-				text[n] = '\0';
-				i = 2;
-				while(i < (n - 3)) {
-					length = (RDN_DIGIT_2_SHORT(text[i + 2])) * 16
-							 + RDN_DIGIT_2_SHORT(text[i + 3]);
-					if(text[i] == '0' && text[i + 1] == '5') {
-						strncpy(fn->s, text + i + 4, (length * 2));
-						fn->len = (length * 2);
-						break;
-					} else {
-						i = i + 4 + (length * 2);
-						length = 0;
-					}
-				}
-				*pd = 0;
-				return (length * 2);
-			}
-		}
-		if((uui_header->s[0] == '0') && (uui_header->s[1] == '4')) {
-			a = strchr(uui_header->s, ';');
-			if(a != NULL) {
-				n = a - uui_header->s - 2;
-				fn->s = uui_header->s + 2;
+	/* the value must hold at least the one-octet discriminator (two hex
+	 * digits); decode it and accept only the two forms we understand */
+	if(uui_header->len <= 2) {
+		return 0;
+	}
+	hi = RDN_DIGIT_2_SHORT(text[0]);
+	lo = RDN_DIGIT_2_SHORT(text[1]);
+	if(hi < 0 || lo < 0) {
+		return 0;
+	}
+	octet = hi * 16 + lo;
+	if(octet != RDN_UUI_PD_LIST && octet != RDN_UUI_PD_DIRECT) {
+		return 0;
+	}
 
-				fn->len = n;
-				*pd = 4;
-				return n;
-			}
+	a = memchr(text, ';', uui_header->len);
+	if(a == NULL) {
+		return 0;
+	}
+	n = a - text;
+
+	if(octet == RDN_UUI_PD_DIRECT) {
+		/* the functional number is the value after the discriminator */
+		fn->s = text + 2;
+		fn->len = n - 2;
+		*pd = 4;
+		return fn->len;
+	}
+
+	/* RDN_UUI_PD_LIST: a list of elements, each a one-octet type and a
+	 * one-octet length (two hex digits each) followed by the value */
+	i = 2;
+	while(i < (n - 3)) {
+		type = RDN_DIGIT_2_SHORT(text[i]) * 16 + RDN_DIGIT_2_SHORT(text[i + 1]);
+		hi = RDN_DIGIT_2_SHORT(text[i + 2]);
+		lo = RDN_DIGIT_2_SHORT(text[i + 3]);
+		if(hi < 0 || lo < 0) {
+			LM_ERR("invalid element length in UUI header value\n");
+			return 0;
 		}
+		length = (hi * 16 + lo) * 2;
+		if(type == RDN_UUI_ELEM_FN) {
+			if(length > n - i - 4 || length > fn->len) {
+				LM_ERR("functional number does not fit (%d digits)\n", length);
+				return 0;
+			}
+			memcpy(fn->s, text + i + 4, length);
+			fn->len = length;
+			*pd = 0;
+			return length;
+		}
+		i = i + 4 + length;
 	}
 	return 0;
 }
 
 static int base16_decode_update(char *dst, str *src)
 {
-	char fn_text[64];
+	char fn_text[RDN_UUI_FN_MAX_DIGITS];
 	str fn_str = {0, 0};
 	fn_str.s = fn_text;
 	fn_str.len = sizeof(fn_text);
