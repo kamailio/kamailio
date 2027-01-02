@@ -653,8 +653,14 @@ dmq_node_t *dup_dmq_node(dmq_node_t *node, int shm)
 	}
 	memcpy(newnode, node, sizeof(dmq_node_t));
 	newnode->orig_uri.s = NULL;
-	if(shm_str_dup(&newnode->orig_uri, &node->orig_uri) < 0) {
-		goto error;
+	if (shm) {
+		if(shm_str_dup(&newnode->orig_uri, &node->orig_uri) < 0) {
+			goto error;
+		}
+	} else {
+		if(pkg_str_dup(&newnode->orig_uri, &node->orig_uri) < 0) {
+			goto error;
+		}
 	}
 	if(parse_uri(newnode->orig_uri.s, newnode->orig_uri.len, &newnode->uri)
 			< 0) {
