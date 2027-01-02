@@ -36,6 +36,15 @@
 		the delete is accepted, as the PCF may already have removed it.
 	</para>
 	<para>
+		The flow status (fStatus) of a media component follows the direction
+		attribute of the SDP answer, as in table 7.2.3-1 of TS 29.513, so a
+		call on hold closes the gate in the PCF: ENABLED-UPLINK or
+		ENABLED-DOWNLINK if the stream flows in one direction only, DISABLED
+		if either side said <emphasis>inactive</emphasis>, REMOVED if its
+		port is 0, else ENABLED. A stream with a=rtcp-mux on both sides or
+		over TCP is always ENABLED, as it needs both directions.
+	</para>
+	<para>
 		The PCF reports events with POST {notifUri}/notify and requests the
 		termination of an application session, e.g. when the PDU session is
 		released, with POST {notifUri}/terminate (TS 29.514 clauses 4.2.5.2 and

@@ -23,6 +23,8 @@
  * what ims_qos puts into the Rx Media-Component-Description AVPs:
  *  - one MediaComponent per RTP stream with a non-zero port on both sides;
  *    a stream with port 0 is sent with fStatus REMOVED;
+ *  - fStatus from the direction attribute of the SDP answer, so that the PCF
+ *    closes the gate in the direction a held stream does not use;
  *  - medType from the m= line, marBwDl/marBwUl from b=AS (else defaults);
  *  - one sub-component with an uplink and a downlink IPFilterRule. As on Rx
  *    (TS 29.214 clause 5.3.8), "out" is the downlink (far end -> UE) and
@@ -35,6 +37,7 @@
 
 #include "../../core/dprint.h"
 #include "../../core/parser/sdp/sdp.h"
+#include "../../core/parser/sdp/sdp_helpr_funcs.h"
 #include "n5_media.h"
 
 extern int n5_audio_default_bw;
@@ -79,6 +82,58 @@ static str n5_conn_ip(sdp_session_cell_t *sess, sdp_stream_cell_t *st)
 	return (st->ip_addr.len > 0) ? st->ip_addr : sess->ip_addr;
 }
 
+/* direction attribute of a stream: its own, else that of the session, else
+ * sendrecv (RFC 8866 clause 6.7) */
+static str n5_direction(sdp_session_cell_t *sess, sdp_stream_cell_t *st)
+{
+	static str sendrecv = str_init("sendrecv");
+
+	if(st->sendrecv_mode.len > 0)
+		return st->sendrecv_mode;
+	return (sess->sendrecv_mode.len > 0) ? sess->sendrecv_mode : sendrecv;
+}
+
+static int n5_has_rtcp_mux(sdp_stream_cell_t *st)
+{
+	static str mux = str_init("a=rtcp-mux");
+	char *p = st->raw_stream.s;
+	char *end = p + st->raw_stream.len;
+
+	while((p = find_next_sdp_line(p, end, 'a', NULL)) != NULL) {
+		if(end - p >= mux.len && strncmp(p, mux.s, mux.len) == 0
+				&& (end - p == mux.len || p[mux.len] == '\r'
+						|| p[mux.len] == '\n'))
+			return 1;
+	}
+	return 0;
+}
+
+/* Flow status of a stream in use (TS 29.513 table 7.2.3-1). The direction of
+ * the SDP answer counts (NOTE 5), and "inactive" of either side. */
+static const char *n5_flow_status(sdp_session_cell_t *us,
+		sdp_stream_cell_t *ust, sdp_session_cell_t *ps, sdp_stream_cell_t *pst,
+		int ue_answered)
+{
+	str ud = n5_direction(us, ust);
+	str pd = n5_direction(ps, pst);
+	str *ans = ue_answered ? &ud : &pd;
+	int sendonly;
+
+	/* TCP needs both directions for its feedback, multiplexed RTCP for its
+	 * reports (NOTE 12) */
+	if((ust->transport.len >= 3 && strncasecmp(ust->transport.s, "TCP", 3) == 0)
+			|| (n5_has_rtcp_mux(ust) && n5_has_rtcp_mux(pst)))
+		return "ENABLED";
+	if(strncasecmp(ud.s, "inactive", 8) == 0
+			|| strncasecmp(pd.s, "inactive", 8) == 0)
+		return "DISABLED";
+	sendonly = (strncasecmp(ans->s, "sendonly", 8) == 0);
+	if(!sendonly && strncasecmp(ans->s, "recvonly", 8) != 0)
+		return "ENABLED";
+	/* the UE only sends, or the far end only receives: uplink */
+	return (sendonly == ue_answered) ? "ENABLED-UPLINK" : "ENABLED-DOWNLINK";
+}
+
 static void n5_add_flows(json_t *fdescs, const char *proto, str *ue_ip,
 		int ue_port, str *peer_ip, int peer_port)
 {
@@ -93,7 +148,7 @@ static void n5_add_flows(json_t *fdescs, const char *proto, str *ue_ip,
 }
 
 json_t *n5_build_med_components(struct sip_msg *ue_sdp,
-		struct sip_msg *peer_sdp, char *ue_ip, int ue_ip_size)
+		struct sip_msg *peer_sdp, int ue_answered, char *ue_ip, int ue_ip_size)
 {
 	sdp_session_cell_t *us, *ps;
 	sdp_stream_cell_t *ust, *pst;
@@ -166,7 +221,6 @@ json_t *n5_build_med_components(struct sip_msg *ue_sdp,
 		sub = json_object();
 		json_object_set_new(sub, "fNum", json_integer(1));
 		json_object_set_new(sub, "fDescs", fdescs);
-		json_object_set_new(sub, "fStatus", json_string("ENABLED"));
 		subs = json_object();
 		json_object_set_new(subs, "1", sub);
 		if(n5_include_rtcp) {
@@ -188,7 +242,9 @@ json_t *n5_build_med_components(struct sip_msg *ue_sdp,
 			snprintf(bw, sizeof(bw), "%d Kbps", pbw);
 			json_object_set_new(comp, "marBwUl", json_string(bw));
 		}
-		json_object_set_new(comp, "fStatus", json_string("ENABLED"));
+		/* not in medSubComps, where it would override this one */
+		json_object_set_new(comp, "fStatus",
+				json_string(n5_flow_status(us, ust, ps, pst, ue_answered)));
 		json_object_set_new(comp, "medSubComps", subs);
 		json_object_set_new(comps, key, comp);
 	}
