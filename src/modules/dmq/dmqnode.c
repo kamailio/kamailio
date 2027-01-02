@@ -252,9 +252,9 @@ int dmq_replace_node_data(dmq_node_list_t *newlist)
 		// no other thread can be checking the same table as the pointers were
 		// swapped with the lock held
 		lock_release(global_dmq_node_data_lock);
-		LM_NOTICE("data is still locked after %d seconds\n", i);
-		sleep_us(i * 1000000);
 		i++;
+		sleep_us(i * 1000000);
+		LM_NOTICE("data is still locked after %d seconds\n", i);
 		lock_get(global_dmq_node_data_lock);
 	}
 	lock_release(global_dmq_node_data_lock);
