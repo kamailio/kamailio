@@ -584,17 +584,22 @@ int app_lua_dostring(sip_msg_t *msg, char *script)
 	int ret;
 	char *txt;
 	sip_msg_t *bmsg;
+	int ltop;
 
 	LM_DBG("executing Lua string: [[%s]]\n", script);
-	LM_DBG("lua top index is: %d\n", lua_gettop(_sr_L_env.L));
+	ltop = lua_gettop(_sr_L_env.L);
+	LM_DBG("lua top index is: %d\n", ltop);
 	bmsg = _sr_L_env.msg;
 	_sr_L_env.msg = msg;
 	ret = luaL_dostring(_sr_L_env.L, script);
 	if(ret != 0) {
 		txt = (char *)lua_tostring(_sr_L_env.L, -1);
 		LM_ERR("error from Lua: %s\n", (txt) ? txt : "unknown");
-		lua_pop(_sr_L_env.L, 1);
 	}
+	/* luaL_dostring() keeps any values returned by the chunk on the
+	 * stack; this API discards them, so restore the entry stack size
+	 * like app_lua_run_ex() does instead of leaking slots per call */
+	lua_settop(_sr_L_env.L, ltop);
 	_sr_L_env.msg = bmsg;
 	return (ret == 0) ? 1 : -1;
 }
@@ -607,17 +612,19 @@ int app_lua_dofile(sip_msg_t *msg, char *script)
 	int ret;
 	char *txt;
 	sip_msg_t *bmsg;
+	int ltop;
 
 	LM_DBG("executing Lua file: [[%s]]\n", script);
-	LM_DBG("lua top index is: %d\n", lua_gettop(_sr_L_env.L));
+	ltop = lua_gettop(_sr_L_env.L);
+	LM_DBG("lua top index is: %d\n", ltop);
 	bmsg = _sr_L_env.msg;
 	_sr_L_env.msg = msg;
 	ret = luaL_dofile(_sr_L_env.L, script);
 	if(ret != 0) {
 		txt = (char *)lua_tostring(_sr_L_env.L, -1);
 		LM_ERR("error from Lua: %s\n", (txt) ? txt : "unknown");
-		lua_pop(_sr_L_env.L, 1);
 	}
+	lua_settop(_sr_L_env.L, ltop);
 	_sr_L_env.msg = bmsg;
 	return (ret == 0) ? 1 : -1;
 }
@@ -630,6 +637,7 @@ int app_lua_runstring(sip_msg_t *msg, char *script)
 	int ret;
 	char *txt;
 	sip_msg_t *bmsg;
+	int ltop;
 
 	if(_sr_L_env.LL == NULL) {
 		LM_ERR("lua loading state not initialized (call: %s)\n", script);
@@ -637,15 +645,16 @@ int app_lua_runstring(sip_msg_t *msg, char *script)
 	}
 
 	LM_DBG("running Lua string: [[%s]]\n", script);
-	LM_DBG("lua top index is: %d\n", lua_gettop(_sr_L_env.LL));
+	ltop = lua_gettop(_sr_L_env.LL);
+	LM_DBG("lua top index is: %d\n", ltop);
 	bmsg = _sr_L_env.msg;
 	_sr_L_env.msg = msg;
 	ret = luaL_dostring(_sr_L_env.LL, script);
 	if(ret != 0) {
 		txt = (char *)lua_tostring(_sr_L_env.LL, -1);
 		LM_ERR("error from Lua: %s\n", (txt) ? txt : "unknown");
-		lua_pop(_sr_L_env.LL, 1);
 	}
+	lua_settop(_sr_L_env.LL, ltop);
 	_sr_L_env.msg = bmsg;
 	return (ret == 0) ? 1 : -1;
 }
