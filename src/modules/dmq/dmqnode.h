@@ -117,8 +117,6 @@ dmq_node_t *shm_dup_node(dmq_node_t *node);
 void destroy_dmq_node_data(void);
 void destroy_dmq_node_list(dmq_node_list_t *nlist, int shm);
 void destroy_dmq_node(dmq_node_t *node, int shm);
-void shm_free_node(dmq_node_t *node);
-void pkg_free_node(dmq_node_t *node);
 
 int set_dmq_node_params(dmq_node_t *node, param_t *params);
 str *dmq_get_status_str(int status);

@@ -457,6 +457,26 @@ void destroy_dmq_node_list(dmq_node_list_t *nlist, int shm) {
 }
 
 /**
+ * @brief free shm dmq node
+ */
+void shm_free_node(dmq_node_t *node)
+{
+	if(node->orig_uri.s != NULL)
+		shm_free(node->orig_uri.s);
+	shm_free(node);
+}
+
+/**
+ * @brief free pkg dmq node
+ */
+void pkg_free_node(dmq_node_t *node)
+{
+	if(node->orig_uri.s != NULL)
+		pkg_free(node->orig_uri.s);
+	pkg_free(node);
+}
+
+/**
  * @brief destroy dmq node
  */
 void destroy_dmq_node(dmq_node_t *node, int shm)
@@ -639,25 +659,6 @@ error:
 	return NULL;
 }
 
-/**
- * @brief free shm dmq node
- */
-void shm_free_node(dmq_node_t *node)
-{
-	if(node->orig_uri.s != NULL)
-		shm_free(node->orig_uri.s);
-	shm_free(node);
-}
-
-/**
- * @brief free pkg dmq node
- */
-void pkg_free_node(dmq_node_t *node)
-{
-	if(node->orig_uri.s != NULL)
-		pkg_free(node->orig_uri.s);
-	pkg_free(node);
-}
 
 /**
  * @brief delete dmq node with filter rules
