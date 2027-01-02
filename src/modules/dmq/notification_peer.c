@@ -310,7 +310,7 @@ dmq_node_t *add_server_and_notify(str_list_t *server_list)
 		while(server_list != NULL) {
 			LM_DBG("adding notification node %.*s\n", server_list->s.len,
 					server_list->s.s);
-			if(!find_dmq_node_uri(&server_list->s)) // check for duplicates
+			if(!check_dmq_node_uri(&server_list->s)) // check for duplicates
 				pfirst = add_dmq_node(&server_list->s, 0);
 			server_list = server_list->next;
 		}
@@ -336,7 +336,7 @@ dmq_node_t *add_server_and_notify(str_list_t *server_list)
 		for(index = 0; index < host_cnt; index++) {
 			pstr->s = puri_list[index];
 			pstr->len = strlen(puri_list[index]);
-			if(!find_dmq_node_uri(pstr)) { // check for duplicates
+			if(!check_dmq_node_uri(pstr)) { // check for duplicates
 				pnode = add_dmq_node(pstr, 0);
 				if(pnode && !pfirst) {
 					pfirst = pnode;

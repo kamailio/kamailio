@@ -102,6 +102,7 @@ dmq_node_t *add_dmq_node(str *uri, int no_peer_evt);
 dmq_node_t *find_dmq_node(dmq_node_t *node);
 dmq_node_t *find_dmq_node_uri(str *uri);
 dmq_node_t *find_dmq_node_ip(dmq_node_t *node);
+int check_dmq_node_uri(str *uri);
 int del_dmq_node(dmq_node_t *node);
 int dmq_node_del_by_uri(str *suri);
 int cmp_dmq_node(dmq_node_t *node, dmq_node_t *cmpnode);

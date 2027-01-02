@@ -523,6 +523,18 @@ dmq_node_t *find_dmq_node_ip(dmq_node_t *node)
 }
 
 /**
+ * @brief check if a dmq node exists with a similar uri
+ */
+int check_dmq_node_uri(str *uri)
+{
+	if(find_dmq_node_uri(uri) != NULL) {
+		return 1;
+	} else {
+		return 0;
+	}
+}
+
+/**
  * @brief duplicate dmq node list
  */
 dmq_node_list_t *shm_dup_node_list(dmq_node_list_t *oldlist)
