@@ -490,9 +490,9 @@ static int n5_create(struct sip_msg *rpl, str *dir, str *sid)
 				  || (ftag.len == dlg->from_tag.len
 						  && memcmp(ftag.s, dlg->from_tag.s, ftag.len) == 0);
 	if(orig == from_caller)
-		comps = n5_build_med_components(&req, rpl, ue_ip, sizeof(ue_ip));
+		comps = n5_build_med_components(&req, rpl, 0, ue_ip, sizeof(ue_ip));
 	else
-		comps = n5_build_med_components(rpl, &req, ue_ip, sizeof(ue_ip));
+		comps = n5_build_med_components(rpl, &req, 1, ue_ip, sizeof(ue_ip));
 	if(comps == NULL) {
 		LM_WARN("no media component to authorise\n");
 		goto done;

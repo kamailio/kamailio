@@ -26,10 +26,11 @@
 
 /* Build the medComponents map (TS 29.514 MediaComponent, keyed by medCompN)
  * from an SDP offer/answer pair. ue_sdp/peer_sdp are the messages carrying
- * the UE's and the far end's SDP. The UE's connection address is written
+ * the UE's and the far end's SDP; ue_answered is 1 if the UE's SDP is the
+ * answer, 0 if it is the offer. The UE's connection address is written
  * to ue_ip (buffer of ue_ip_size) when found. Returns a new JSON object, or
  * NULL if no media component could be derived. */
 json_t *n5_build_med_components(struct sip_msg *ue_sdp,
-		struct sip_msg *peer_sdp, char *ue_ip, int ue_ip_size);
+		struct sip_msg *peer_sdp, int ue_answered, char *ue_ip, int ue_ip_size);
 
 #endif
