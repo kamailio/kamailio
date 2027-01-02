@@ -250,13 +250,13 @@ modparam("cdp", "enable_tls", 1)
             </para>
           </listitem>
       </itemizedlist>
-      <para><emphasis> Default value is <quote>TLSv1.2</quote>. </emphasis></para>
+      <para><emphasis> Default value is <quote>TLSv1.2+</quote>. </emphasis></para>
 
       <example>
         <title>Set <varname>tls_method</varname> parameter</title>
 
         <programlisting format="linespecific">...
-modparam("tls", "tls_method", "TLSv1")
+modparam("cdp", "tls_method", "TLSv1.3+")
 ...
 	</programlisting>
       </example>
