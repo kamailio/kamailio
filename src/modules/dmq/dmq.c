@@ -533,8 +533,11 @@ void rpc_dmq_change_status(rpc_t *rpc, void *ctx)
 		rpc->rpl_printf(ctx, "Ok. DMQ node status is already %.*s.",
 				tstatus.len, tstatus.s);
 	} else {
-		node->status = status;
-		rpc->rpl_printf(ctx, "Ok. DMQ node status changed.");
+		if(update_dmq_node_status(node, status)) {
+			rpc->rpl_printf(ctx, "Ok. DMQ node status changed.");
+		} else {
+			rpc->fault(ctx, 500, "Could not change node status");
+		}
 	}
 }
 
