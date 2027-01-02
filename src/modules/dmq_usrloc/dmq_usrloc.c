@@ -45,6 +45,7 @@ int _dmq_usrloc_batch_usleep = 0;
 str _dmq_usrloc_domain = str_init("location");
 str _dmq_usrloc_peer_id = str_init("usrloc");
 int _dmq_usrloc_delete = 1;
+int dmq_replace_peer_ruid = 0;
 int _dmq_usrloc_delete_expired = 0;
 
 usrloc_api_t dmq_ul;
@@ -62,6 +63,7 @@ static param_export_t params[] = {
 	{"batch_size", PARAM_INT, &_dmq_usrloc_batch_size},
 	{"batch_usleep", PARAM_INT, &_dmq_usrloc_batch_usleep},
 	{"usrloc_domain", PARAM_STR, &_dmq_usrloc_domain},
+	{"replace_peer_ruid", PARAM_INT, &dmq_replace_peer_ruid},
 	{"usrloc_delete", PARAM_INT, &_dmq_usrloc_delete},
 	{"usrloc_delete_expired", PARAM_INT, &_dmq_usrloc_delete_expired},
 	{"dmq_peer_id", PARAM_STR, &_dmq_usrloc_peer_id},

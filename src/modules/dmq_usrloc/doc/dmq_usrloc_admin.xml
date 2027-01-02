@@ -368,6 +368,27 @@ modparam("dmq_usrloc", "usrloc_delete_expired", 1)
 </programlisting>
 		</example>
 	</section>
+	<section id="usrloc_dmq.p.replace_peer_ruid">
+		<title><varname>replace_peer_ruid</varname> (integer)</title>
+		<para>
+			Adopt a replacement RUID on reconnect for a replicated contact
+			from the same non-local server. Requires write-back mode and distinct
+			positive server IDs. Use with a single registration owner per contact.
+			A new Call-ID must have a later modification time. The old binding
+			is retired through normal write-back processing.
+		</para>
+		<para>
+			<emphasis>Default value is <quote>0</quote> (disabled).</emphasis>
+		</para>
+		<example>
+		<title>Set <varname>replace_peer_ruid</varname> parameter</title>
+		<programlisting format="linespecific">
+...
+modparam("dmq_usrloc", "replace_peer_ruid", 1)
+...
+</programlisting>
+		</example>
+	</section>
 	<section id="usrloc_dmq.p.dmq_peer_id">
 		<title><varname>dmq_peer_id</varname> (string)</title>
 		<para>
