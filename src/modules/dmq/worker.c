@@ -81,6 +81,7 @@ void worker_loop(int id)
 
 				ret_value = current_job->f(
 						current_job->msg, &peer_response, dmq_node);
+				destroy_dmq_node(dmq_node, 0);
 				if(ret_value < 0) {
 					LM_ERR("running job failed\n");
 					goto nextjob;

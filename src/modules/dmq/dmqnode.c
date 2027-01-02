@@ -426,23 +426,6 @@ error:
 }
 
 /**
- * @brief find dmq node by uri
- */
-dmq_node_t *find_dmq_node_uri(str *uri)
-{
-	dmq_node_t *ret, find;
-
-	LM_DBG("trying to find node by URI %.*s\n", uri->len, uri->s);
-	memset(&find, 0, sizeof(find));
-	if(parse_uri(uri->s, uri->len, &find.uri) < 0) {
-		LM_ERR("error parsing uri\n");
-		return NULL;
-	}
-	ret = find_dmq_node(&find);
-	return ret;
-}
-
-/**
  * @brief destroy dmq node list
  */
 void destroy_dmq_node_list(dmq_node_list_t *nlist, int shm) {
@@ -489,7 +472,24 @@ void destroy_dmq_node(dmq_node_t *node, int shm)
 }
 
 /**
- * @brief find dmq node
+ * @brief find dmq node by uri, allocates new pkg memory (from find_dmq_node)
+ */
+dmq_node_t *find_dmq_node_uri(str *uri)
+{
+	dmq_node_t *ret, find;
+
+	LM_DBG("trying to find node by URI %.*s\n", uri->len, uri->s);
+	memset(&find, 0, sizeof(find));
+	if(parse_uri(uri->s, uri->len, &find.uri) < 0) {
+		LM_ERR("error parsing uri\n");
+		return NULL;
+	}
+	ret = find_dmq_node(&find);
+	return ret;
+}
+
+/**
+ * @brief find dmq node, allocates new pkg memory
  */
 dmq_node_t *find_dmq_node(dmq_node_t *node)
 {
@@ -507,7 +507,7 @@ dmq_node_t *find_dmq_node(dmq_node_t *node)
 	while(cur) {
 		if(cmp_dmq_node(cur, node)) {
 			release_dmq_node_data(ndata);
-			return cur;
+			return dup_dmq_node(cur, 0);
 		}
 		cur = cur->next;
 	}
@@ -516,7 +516,7 @@ dmq_node_t *find_dmq_node(dmq_node_t *node)
 }
 
 /**
- * @brief find dmq node ip
+ * @brief find dmq node by ip, allocates new pkg memory
  */
 dmq_node_t *find_dmq_node_ip(dmq_node_t *node)
 {
@@ -534,7 +534,7 @@ dmq_node_t *find_dmq_node_ip(dmq_node_t *node)
 	while(cur) {
 		if(cmp_dmq_node_ip(cur, node)) {
 			release_dmq_node_data(ndata);
-			return cur;
+			return dup_dmq_node(cur, 0);
 		}
 		cur = cur->next;
 	}

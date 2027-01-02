@@ -494,7 +494,7 @@ void rpc_dmq_add(rpc_t *rpc, void *ctx)
 		rpc->fault(ctx, 500, "Invalid Parameters");
 		return;
 	}
-	if(find_dmq_node_uri(&taddr)) {
+	if(check_dmq_node_uri(&taddr)) {
 		rpc->fault(ctx, 500, "Node is already added");
 		return;
 	}
@@ -527,18 +527,24 @@ void rpc_dmq_change_status(rpc_t *rpc, void *ctx)
 	node = find_dmq_node_uri(&taddr);
 	if(node == NULL) {
 		rpc->fault(ctx, 500, "Node Not Found");
+		return;
 	} else if(node->local) {
 		rpc->fault(ctx, 500, "Node is local");
+		return;
 	} else if(node->status == status) {
 		rpc->rpl_printf(ctx, "Ok. DMQ node status is already %.*s.",
 				tstatus.len, tstatus.s);
+		return;
 	} else {
 		if(update_dmq_node_status(node, status)) {
 			rpc->rpl_printf(ctx, "Ok. DMQ node status changed.");
+			return;
 		} else {
 			rpc->fault(ctx, 500, "Could not change node status");
+			return;
 		}
 	}
+	destroy_dmq_node(node, 0);
 }
 
 static const char *rpc_dmq_change_status_doc[3] = {

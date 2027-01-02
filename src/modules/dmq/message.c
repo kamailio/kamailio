@@ -186,6 +186,7 @@ int ki_dmq_process_message_rc(sip_msg_t *msg, int returnval)
 	}
 
 	ret = peer->callback(msg, &peer_response, dmq_node);
+	destroy_dmq_node(dmq_node, 0);
 	if(ret < 0) {
 		LM_ERR("processing failed\n");
 		goto error;
@@ -367,6 +368,9 @@ error:
 	if(new_msg) {
 		free_sip_msg(new_msg);
 		pkg_free(new_msg);
+	}
+	if(dmq_node) {
+		destroy_dmq_node(dmq_node, 0);
 	}
 	return -1;
 }
