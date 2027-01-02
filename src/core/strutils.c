@@ -576,6 +576,9 @@ int cmp_str_params(str *s1, str *s2)
 	param_hooks_t phooks2;
 	param_t *pit2 = NULL;
 	int ret = 0;
+	int n1 = 0;
+	int n2 = 0;
+	int found = 0;
 
 	if(parse_params(s1, CLASS_ANY, &phooks1, &pl1) < 0)
 		return -1;
@@ -583,11 +586,21 @@ int cmp_str_params(str *s1, str *s2)
 		free_params(pl1);
 		return -1;
 	}
+	for(pit1 = pl1; pit1; pit1 = pit1->next)
+		n1++;
+	for(pit2 = pl2; pit2; pit2 = pit2->next)
+		n2++;
+	if(n1 != n2) {
+		ret = 1;
+		goto done;
+	}
 	for(pit1 = pl1; pit1; pit1 = pit1->next) {
+		found = 0;
 		for(pit2 = pl2; pit2; pit2 = pit2->next) {
 			if(pit1->name.len == pit2->name.len
 					&& strncasecmp(pit1->name.s, pit2->name.s, pit2->name.len)
 							   == 0) {
+				found = 1;
 				if(pit1->body.len != pit2->body.len
 						|| strncasecmp(
 								   pit1->body.s, pit2->body.s, pit2->body.len)
@@ -596,6 +609,10 @@ int cmp_str_params(str *s1, str *s2)
 					goto done;
 				}
 			}
+		}
+		if(!found) {
+			ret = 1;
+			goto done;
 		}
 	}
 done:
