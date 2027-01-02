@@ -499,7 +499,9 @@ int extract_node_list(struct sip_msg *msg)
 					break;
 			}
 		}
-		destroy_dmq_node(ret, 0);
+		if(ret) {
+			destroy_dmq_node(ret, 0);
+		}
 		destroy_dmq_node(find, 0);
 	}
 
