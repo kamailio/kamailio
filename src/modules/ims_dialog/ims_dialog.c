@@ -583,6 +583,16 @@ static int mod_init(void)
 		LM_ERR("cannot register post-script ctx callback\n");
 		return -1;
 	}
+	/* not every reply has a callback that sets its dialog: without a reset,
+	 * the script would get the one of the reply before */
+	if(register_script_cb(dlg_cfg_cb, POST_SCRIPT_CB | ONREPLY_CB, 0) < 0) {
+		LM_ERR("cannot register reply post-script ctx callback\n");
+		return -1;
+	}
+	if(register_script_cb(dlg_cfg_cb, POST_SCRIPT_CB | FAILURE_CB, 0) < 0) {
+		LM_ERR("cannot register failure post-script ctx callback\n");
+		return -1;
+	}
 
 	if(register_script_cb(spiral_detect_reset, POST_SCRIPT_CB | REQUEST_CB, 0)
 			< 0) {

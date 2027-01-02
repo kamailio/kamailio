@@ -1305,6 +1305,13 @@ void dlg_onreply(struct cell *t, int type, struct tmcb_params *param)
 		}
 	}
 
+	if((type & TMCB_ON_FAILURE)
+			&& t->uac[d_tmb.t_get_picked_branch()].on_failure == 0) {
+		/* no failure_route runs, so nobody needs the dialog context, and
+		 * nothing would reset it */
+		goto done;
+	}
+
 	if(type & (TMCB_RESPONSE_IN | TMCB_ON_FAILURE)) {
 		/* Set the dialog context so it is available in onreply_route and failure_route*/
 		set_current_dialog(req, dlg);
