@@ -343,6 +343,7 @@ int auth_xkeys_check(sip_msg_t *msg, str *hdr, str *key, str *alg, str *data)
 	str xdata;
 	auth_xkey_t *itc;
 	char xout[SHA512_DIGEST_STRING_LENGTH];
+	str sout;
 	str hbody;
 
 	if(_auth_xkeys_list == NULL || *_auth_xkeys_list == NULL) {
@@ -386,7 +387,37 @@ int auth_xkeys_check(sip_msg_t *msg, str *hdr, str *key, str *alg, str *data)
 		return -1;
 	}
 	xdata.s = pv_get_buffer();
+	sout.s = xout;
 	for(; itc; itc = itc->next) {
+		if(alg->len == 11 && strncasecmp(alg->s, "hmac-sha256", 11) == 0) {
+			if(hbody.len != SHA256_DIGEST_STRING_LENGTH - 1) {
+				LM_DBG("not matching hmac-sha256 digest size for [%.*s]\n",
+						hf->body.len, hf->body.s);
+				return -1;
+			}
+			if(cryptoapi.hmac_sha256 == NULL && gcryptapi.hmac_sha256 == NULL) {
+				LM_ERR("no HMAC engine was set\n");
+				return -1;
+			}
+			sout.len = SHA512_DIGEST_STRING_LENGTH;
+			if(cryptoapi.hmac_sha256 != NULL) {
+				if(cryptoapi.hmac_sha256(data, &itc->kvalue, &sout) < 0) {
+					LM_ERR("failed to compute crypto hmac-sha256\n");
+					return -1;
+				}
+			} else {
+				if(gcryptapi.hmac_sha256(data, &itc->kvalue, &sout) < 0) {
+					LM_ERR("failed to compute gcrypt hmac-sha256\n");
+					return -1;
+				}
+			}
+			if(strncasecmp(xout, hbody.s, hbody.len) == 0) {
+				LM_DBG("digest hmac-sha256 matched for key [%.*s:%.*s]\n",
+						key->len, key->s, itc->kname.len, itc->kname.s);
+				return 0;
+			}
+			continue;
+		}
 		xdata.len = data->len + itc->kvalue.len + 1;
 		if(xdata.len + 1 >= pv_get_buffer_size()) {
 			LM_WARN("size of data and key is too big - ignoring\n");
