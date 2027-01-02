@@ -73,4 +73,13 @@ unsigned char cmp_db_id(const struct db_id *id1, const struct db_id *id2);
 void free_db_id(struct db_id *id);
 
 
+/**
+ * Get a copy of a database URL for log messages, with the password replaced
+ * \param url database URL, valid or not
+ * \return zero-terminated string in a static buffer, overwritten by the next
+ * call; an URL without '@' is copied as it is
+ */
+char *db_url_hide_pass(const str *url);
+
+
 #endif /* _DB1_ID_H */

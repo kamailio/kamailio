@@ -311,7 +311,7 @@ db1_con_t *db_do_init2(const str *url, void *(*new_connection)(struct db_id *),
 
 	id = new_db_id(url, pooling);
 	if(!id) {
-		LM_ERR("cannot parse URL '%.*s'\n", url->len, url->s);
+		LM_ERR("cannot parse URL '%s'\n", db_url_hide_pass(url));
 		goto err;
 	}
 

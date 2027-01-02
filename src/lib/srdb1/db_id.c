@@ -34,6 +34,7 @@
 #include "../../core/resolve.h"
 #include "../../core/pt.h"
 #include "../../core/ut.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -378,7 +379,9 @@ struct db_id *new_db_id(const str *url, db_pooling_t pooling)
 	memset(ptr, 0, sizeof(struct db_id) + url->len + 1);
 
 	if(parse_db_url(ptr, url) < 0) {
-		LM_ERR("error while parsing database URL: '%.*s' \n", url->len, url->s);
+		LM_ERR("error while parsing database URL: '%s' \n",
+				db_url_hide_pass(url));
+		LM_DBG("the refused database URL is '%.*s'\n", url->len, url->s);
 		goto err;
 	}
 
@@ -468,4 +471,45 @@ void free_db_id(struct db_id *id)
 	if(id->database)
 		pkg_free(id->database);
 	pkg_free(id);
+}
+
+
+/**
+ * Get a copy of a database URL for log messages, with the password replaced
+ * \param url database URL, valid or not
+ * \return zero-terminated string in a static buffer, overwritten by the next
+ * call; an URL without '@' is copied as it is
+ */
+char *db_url_hide_pass(const str *url)
+{
+	/* the longest URL (1023) with an empty password gets 4 more, 'xxxx' */
+	static char buf[1024 + 4];
+	const char *p, *end, *pass, *tail = NULL;
+	int n;
+
+	if(!url || !url->s || url->len <= 0) {
+		return "";
+	}
+	end = url->s + url->len;
+
+	/* the password starts after the first ':' that is not the one of "://" */
+	pass = memchr(url->s, ':', url->len);
+	if(pass && end - pass > 2 && pass[1] == '/' && pass[2] == '/') {
+		pass = memchr(pass + 3, ':', end - pass - 3);
+	}
+
+	/* it ends at the last '@', like in parse_db_url() */
+	for(p = pass; p && p < end; p++) {
+		if(*p == '@') {
+			tail = p;
+		}
+	}
+
+	if(tail) {
+		n = snprintf(buf, sizeof(buf), "%.*sxxxx%.*s", (int)(pass + 1 - url->s),
+				url->s, (int)(end - tail), tail);
+	} else {
+		n = snprintf(buf, sizeof(buf), "%.*s", url->len, url->s);
+	}
+	return n < 0 ? "" : buf;
 }
