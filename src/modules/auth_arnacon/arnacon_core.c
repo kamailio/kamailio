@@ -714,6 +714,16 @@ static int arnacon_validate_timestamp(uint64_t timestamp, int max_age_seconds)
 		return -1;
 	}
 
+	/* a signature must not be valid for longer than the timeout, because its
+	 * timestamp is in the future */
+	if(timestamp_seconds > current_time
+			&& (timestamp_seconds - current_time) > (uint64_t)max_age_seconds) {
+		LM_ERR("Timestamp is %llu seconds in the future, max is %d seconds\n",
+				(unsigned long long)(timestamp_seconds - current_time),
+				max_age_seconds);
+		return -1;
+	}
+
 	LM_DBG("Timestamp validation passed\n");
 	return 0;
 }
